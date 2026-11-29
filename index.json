@@ -5,8 +5,8 @@
     "zh": "发现好插件 · 自研精选索引"
   },
   "description": {
-    "en": "Curated, local-first DeepSeek Harness plugins from @oxmumu3 with npm Provenance releases and dual 0.2.2 / 0.2.3-alpha.2 compatibility.",
-    "zh": "牛村木木山自研精选 DeepSeek Harness 插件索引：全部开源于 GitHub、通过 npm OIDC 签名发布，主力插件双兼容 0.2.2 与 0.2.3-alpha.2。"
+    "en": "Curated, local-first DeepSeek Harness plugins from @oxmumu3 with npm Provenance releases and dual 0.2.2 / 0.2.3-alpha.3 compatibility.",
+    "zh": "牛村木木山自研精选 DeepSeek Harness 插件索引：全部开源于 GitHub、通过 npm OIDC 签名发布，主力插件双兼容 0.2.2 与 0.2.3-alpha.3。"
   },
   "metadata": {
     "categories": {
@@ -96,13 +96,13 @@
       },
       "versions": [
         {
-          "version": "0.14.0",
-          "publishTimestamp": 1795865400,
+          "version": "0.14.1",
+          "publishTimestamp": 1795944900,
           "source": {
             "type": "npm"
           },
           "engines": {
-            "dsh": "0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.2.3-alpha.2"
+            "dsh": "0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.2.3-alpha.2 || 0.2.3-alpha.3"
           }
         }
       ]
@@ -143,13 +143,13 @@
       },
       "versions": [
         {
-          "version": "0.43.1",
-          "publishTimestamp": 1795400652,
+          "version": "0.43.2",
+          "publishTimestamp": 1795944720,
           "source": {
             "type": "npm"
           },
           "engines": {
-            "dsh": "0.2.0-rc.2 || 0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.2.3-alpha.2"
+            "dsh": "0.2.0-rc.2 || 0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.2.3-alpha.2 || 0.2.3-alpha.3"
           }
         }
       ]
@@ -235,13 +235,13 @@
       },
       "versions": [
         {
-          "version": "0.2.9",
-          "publishTimestamp": 1795400732,
+          "version": "0.2.10",
+          "publishTimestamp": 1795944600,
           "source": {
             "type": "npm"
           },
           "engines": {
-            "dsh": "0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.2.3-alpha.2"
+            "dsh": "0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.2.3-alpha.2 || 0.2.3-alpha.3"
           }
         }
       ]
@@ -331,8 +331,8 @@
       },
       "versions": [
         {
-          "version": "0.6.3",
-          "publishTimestamp": 1795688700,
+          "version": "0.6.4",
+          "publishTimestamp": 1795944360,
           "source": {
             "type": "npm"
           },
@@ -378,8 +378,8 @@
       },
       "versions": [
         {
-          "version": "0.1.0",
-          "publishTimestamp": 1795708320,
+          "version": "0.2.0",
+          "publishTimestamp": 1795874100,
           "source": {
             "type": "npm"
           },

@@ -6,7 +6,7 @@
 //   3. 保存开关、用户经验和每个会话的阶段记录，供面板和输入框上方的进度条读取。
 // 不改官方创造模式本身，不加审批、不拦截工具；用户可随时在面板或进度条上关闭。
 import {FinderError} from './contracts.js';
-import {supportsScopedTools} from './expert-session.js';
+import {supportsScopedTools, registerScopedTools} from './expert-session.js';
 
 export const CREATOR_PRESET = 'cordis';
 export const CREATOR_SECTION = 'finder:creator-assist';
@@ -171,43 +171,45 @@ export function registerCreatorAssist(ctx, assist, {defineTool} = {}) {
   try {
     const scoped = supportsScopedTools(ctx);
     disposers.push(ctx.systemPrompt.section({name: CREATOR_SECTION, order: 5120, interpolate: false, text: context => assist.sectionText(context, {tools: scoped})}));
-    // Without per-step conditions the tools would be visible to every session; keep only the prompt.
+    // Without per-step conditions or scoped ToolRegistry inclusion, the tools would be visible to every session; keep only the prompt.
     if (!scoped) { ctx.effect?.(() => release); return release; }
-    disposers.push(ctx.tools.register(defineTool({
-      name: CREATOR_TOOLS.guide,
-      description: '读取「发现好插件」整理的创造模式完整避坑清单，以及用户以前记下的插件经验。开始写插件前调用一次即可。只读。',
-      parameters: {},
-      output: text,
-      async execute(_args, exec) { guard(exec); return assist.guideText(); },
-      presentCall: () => ({card: 'generic', title: '读取创造经验', kind: 'read'}),
-    }), {when}));
-    disposers.push(ctx.tools.register(defineTool({
-      name: CREATOR_TOOLS.note,
-      description: '把一条插件开发经验存进「发现好插件」，之后所有创造模式会话都能读到。遇到这些情况就主动记，不用等用户提醒：同一问题改了 3 轮以上才解决、宿主或 CI 拒绝了本以为能用的东西、用户纠正了你的做法、发现了不明显的约束。一条只写「什么情况下该怎么做」，不写夸自己的话；不确定是否值得记时，记事实而不下结论。',
-      parameters: {text: {type: 'string', required: true, description: '一条经验，一句到三句话，最多500字。写清楚在什么情况下、该怎么做。'}},
-      output: text,
-      async execute(args, exec) {
-        guard(exec);
-        const result = await assist.addNote(args.text);
-        return result.duplicate ? `这条经验已经存过，现有 ${result.count} 条。` : `已记入插件经验，现有 ${result.count} 条；之后新开的创造模式会话都会读到。`;
-      },
-      presentCall: args => ({card: 'generic', title: '记入插件经验', kind: 'other', rawInput: args}),
-    }), {when}));
-    disposers.push(ctx.tools.register(defineTool({
-      name: CREATOR_TOOLS.step,
-      description: '记录这次创造进行到哪一步，更新输入框上方的进度条。进入新阶段时调用：search=查现成插件，design=设计已确认，skeleton=空架子跑通，feature=新增了一个功能，verify=已安装并核对效果，blocked=同一问题卡住。',
-      parameters: {
-        stage: {type: 'string', required: true, enum: [...CREATOR_STAGES], description: '当前阶段。'},
-        summary: {type: 'string', required: true, description: '一句话说明这一步的结果或卡点，最多300字；开新窗口时会作为交接内容。'},
-      },
-      output: text,
-      async execute(args, exec) {
-        guard(exec);
-        const result = await assist.recordStep(exec.agent.id, args);
-        return `已记录「${result.label}」。`;
-      },
-      presentCall: args => ({card: 'generic', title: `创造进度：${STAGE_LABEL[args?.stage] ?? '更新'}`, kind: 'other', rawInput: args}),
-    }), {when}));
+    disposers.push(registerScopedTools(ctx, [
+      defineTool({
+        name: CREATOR_TOOLS.guide,
+        description: '读取「发现好插件」整理的创造模式完整避坑清单，以及用户以前记下的插件经验。开始写插件前调用一次即可。只读。',
+        parameters: {},
+        output: text,
+        async execute(_args, exec) { guard(exec); return assist.guideText(); },
+        presentCall: () => ({card: 'generic', title: '读取创造经验', kind: 'read'}),
+      }),
+      defineTool({
+        name: CREATOR_TOOLS.note,
+        description: '把一条插件开发经验存进「发现好插件」，之后所有创造模式会话都能读到。遇到这些情况就主动记，不用等用户提醒：同一问题改了 3 轮以上才解决、宿主或 CI 拒绝了本以为能用的东西、用户纠正了你的做法、发现了不明显的约束。一条只写「什么情况下该怎么做」，不写夸自己的话；不确定是否值得记时，记事实而不下结论。',
+        parameters: {text: {type: 'string', required: true, description: '一条经验，一句到三句话，最多500字。写清楚在什么情况下、该怎么做。'}},
+        output: text,
+        async execute(args, exec) {
+          guard(exec);
+          const result = await assist.addNote(args.text);
+          return result.duplicate ? `这条经验已经存过，现有 ${result.count} 条。` : `已记入插件经验，现有 ${result.count} 条；之后新开的创造模式会话都会读到。`;
+        },
+        presentCall: args => ({card: 'generic', title: '记入插件经验', kind: 'other', rawInput: args}),
+      }),
+      defineTool({
+        name: CREATOR_TOOLS.step,
+        description: '记录这次创造进行到哪一步，更新输入框上方的进度条。进入新阶段时调用：search=查现成插件，design=设计已确认，skeleton=空架子跑通，feature=新增了一个功能，verify=已安装并核对效果，blocked=同一问题卡住。',
+        parameters: {
+          stage: {type: 'string', required: true, enum: [...CREATOR_STAGES], description: '当前阶段。'},
+          summary: {type: 'string', required: true, description: '一句话说明这一步的结果或卡点，最多300字；开新窗口时会作为交接内容。'},
+        },
+        output: text,
+        async execute(args, exec) {
+          guard(exec);
+          const result = await assist.recordStep(exec.agent.id, args);
+          return `已记录「${result.label}」。`;
+        },
+        presentCall: args => ({card: 'generic', title: `创造进度：${STAGE_LABEL[args?.stage] ?? '更新'}`, kind: 'other', rawInput: args}),
+      }),
+    ], agent => assist.isCreator(agent)));
   } catch (cause) { release(); throw cause; }
   ctx.effect?.(() => release);
   return release;

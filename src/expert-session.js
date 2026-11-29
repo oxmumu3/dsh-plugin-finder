@@ -152,9 +152,38 @@ export function createExpertSessions({store, readTask, now = () => new Date()} =
   });
 }
 
-/** 宿主能否按会话判断工具是否可见（0.2.2 起的 when 条件）。不支持时，作用域工具一律不注册，避免漏给所有会话。 */
+/** 宿主能否按会话判断工具是否可见（0.2.2 的 when 条件，或 0.2.3-alpha.3+ 的 ToolRegistry include）。不支持时，作用域工具一律不注册，避免漏给所有会话。 */
 export function supportsScopedTools(ctx) {
-  return typeof ctx?.tools?.resolve === 'function';
+  return typeof ctx?.tools?.resolve === 'function' || typeof ctx?.tools?.include === 'function';
+}
+
+/** 按宿主版本把一组会话作用域工具挂入 ToolRuntime：0.2.2/alpha.2 走 register(tool, {when})，0.2.3-alpha.3+ 走 tools.include(registry)。 */
+export function registerScopedTools(ctx, toolDefinitions, isVisible) {
+  if (typeof ctx?.tools?.resolve === 'function') {
+    const when = ({agent} = {}) => isVisible(agent);
+    const disposers = [];
+    try {
+      for (const definition of toolDefinitions) disposers.push(ctx.tools.register(definition, {when}));
+    } catch (error) {
+      for (const dispose of disposers.splice(0).reverse()) try { dispose(); } catch { /* 其余注册仍须释放 */ }
+      throw error;
+    }
+    return () => { for (const dispose of disposers.splice(0).reverse()) try { dispose(); } catch { /* 其余注册仍须释放 */ } };
+  }
+  if (typeof ctx?.tools?.include === 'function') {
+    const byName = new Map(toolDefinitions.map(definition => [definition.name, definition]));
+    return ctx.tools.include({
+      get(name, scope) {
+        if (scope !== undefined && !isVisible(scope)) return undefined;
+        return byName.get(name);
+      },
+      getAll(scope) {
+        if (scope !== undefined && !isVisible(scope)) return [];
+        return toolDefinitions;
+      },
+    });
+  }
+  return () => {};
 }
 const withoutLine = (text, needle) => text.split('\n').filter(line => !line.includes(needle)).join('\n');
 
@@ -185,7 +214,7 @@ export function registerExpertSession(ctx, experts, {defineTool} = {}) {
       },
       presentCall: args => ({card: 'generic', title: '更新方案卡片', kind: 'other', rawInput: args}),
     });
-    if (scoped) disposers.push(ctx.tools.register(tool, {when: ({agent} = {}) => experts.isExpertAgent(agent)}));
+    if (scoped) disposers.push(registerScopedTools(ctx, [tool], agent => experts.isExpertAgent(agent)));
   } catch (cause) { release(); throw cause; }
   ctx.effect?.(() => release);
   return release;
@@ -218,6 +247,9 @@ export async function verifyExpertSession(ctx, experts, sessionId, {signal} = {}
         result.toolVisible = ctx.tools.schemas(agent, toolSet).some(item => item?.name === EXPERT_TOOL);
         result.toolCheck = 'resolved-step-set';
       } finally { try { toolSet?.dispose?.(); toolSet?.[Symbol.dispose]?.(); } catch { /* 只读核验 */ } }
+    } else if (typeof ctx.tools?.getAll === 'function') {
+      result.toolVisible = ctx.tools.getAll(agent).some(item => item?.name === EXPERT_TOOL);
+      result.toolCheck = 'root-registry';
     } else {
       result.toolVisible = experts.isExpertAgent(agent);
       result.toolCheck = 'predicate-only';

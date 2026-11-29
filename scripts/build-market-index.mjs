@@ -66,8 +66,8 @@ export async function buildMarketIndex() {
       zh: '发现好插件 · 自研精选索引',
     },
     description: {
-      en: 'Curated, local-first DeepSeek Harness plugins from @oxmumu3 with npm Provenance releases and dual 0.2.2 / 0.2.3-alpha.2 compatibility.',
-      zh: '牛村木木山自研精选 DeepSeek Harness 插件索引：全部开源于 GitHub、通过 npm OIDC 签名发布，主力插件双兼容 0.2.2 与 0.2.3-alpha.2。',
+      en: 'Curated, local-first DeepSeek Harness plugins from @oxmumu3 with npm Provenance releases and dual 0.2.2 / 0.2.3-alpha.3 compatibility.',
+      zh: '牛村木木山自研精选 DeepSeek Harness 插件索引：全部开源于 GitHub、通过 npm OIDC 签名发布，主力插件双兼容 0.2.2 与 0.2.3-alpha.3。',
     },
     metadata: {
       categories: {
@@ -111,7 +111,7 @@ export async function buildMarketIndex() {
         versions: [
           versionEntry({
             version: finderPkg.version,
-            publishedAt: '2026-11-28T11:30:00.000Z',
+            publishedAt: '2026-11-29T09:35:00.000Z',
             dsh: finderPkg.engines.dsh,
           }),
         ],
@@ -138,9 +138,9 @@ export async function buildMarketIndex() {
         },
         versions: [
           versionEntry({
-            version: '0.43.1',
-            publishedAt: '2026-11-23T02:24:12.865Z',
-            dsh: '0.2.0-rc.2 || 0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.2.3-alpha.2',
+            version: '0.43.2',
+            publishedAt: '2026-11-29T09:32:00.000Z',
+            dsh: '0.2.0-rc.2 || 0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.2.3-alpha.2 || 0.2.3-alpha.3',
           }),
         ],
       },
@@ -194,9 +194,9 @@ export async function buildMarketIndex() {
         },
         versions: [
           versionEntry({
-            version: '0.2.9',
-            publishedAt: '2026-11-23T02:25:32.042Z',
-            dsh: '0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.2.3-alpha.2',
+            version: '0.2.10',
+            publishedAt: '2026-11-29T09:30:00.000Z',
+            dsh: '0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.2.3-alpha.2 || 0.2.3-alpha.3',
           }),
         ],
       },
@@ -250,8 +250,8 @@ export async function buildMarketIndex() {
         },
         versions: [
           versionEntry({
-            version: '0.6.3',
-            publishedAt: '2026-11-26T10:25:00.000Z',
+            version: '0.6.4',
+            publishedAt: '2026-11-29T09:26:00.000Z',
             dsh: '>=0.2.2-rc.2 <0.2.3-0 || >=0.2.3-alpha.0 <0.2.4-0',
           }),
         ],
@@ -278,8 +278,8 @@ export async function buildMarketIndex() {
         },
         versions: [
           versionEntry({
-            version: '0.1.0',
-            publishedAt: '2026-11-26T15:52:00.393Z',
+            version: '0.2.0',
+            publishedAt: '2026-11-28T13:55:00.000Z',
             dsh: '>=0.2.2-rc.2 <0.3.0',
           }),
         ],

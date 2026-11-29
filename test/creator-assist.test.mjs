@@ -153,19 +153,29 @@ test('real SystemPrompt and ToolRuntime: creator session gets one section and th
   t.after(() => ctx.fiber?.dispose?.());
   const systemPrompt = new SystemPrompt(ctx, {});
   const tools = new ToolRuntime(ctx);
-  if (typeof tools.setExecutor !== 'function' || typeof tools.resolve !== 'function') {
+  const hasRoot = typeof tools.setRoot === 'function' && typeof tools.include === 'function';
+  if (!hasRoot && (typeof tools.setExecutor !== 'function' || typeof tools.resolve !== 'function')) {
     // DSH 0.2.1: no per-step conditions, so the real registry must hold none of the creator tools.
     registerCreatorAssist({ tools, systemPrompt: { section: () => () => {} }, effect: () => {} }, make().assist, { defineTool });
     for (const name of Object.values(CREATOR_TOOLS)) assert.equal(tools.get(name), undefined);
     return;
   }
-  tools.setExecutor({ describe: definitions => ({ schemas: definitions.map(item => ({ name: item.name, description: item.description, parameters: { type: 'object', properties: {} } })) }), execute: async () => [] });
+  if (hasRoot) {
+    const { NativeToolRegistry } = await import('@deepseek-ai/dsh-tools/pipeline');
+    tools.setRoot(new NativeToolRegistry());
+  } else {
+    tools.setExecutor({ describe: definitions => ({ schemas: definitions.map(item => ({ name: item.name, description: item.description, parameters: { type: 'object', properties: {} } })) }), execute: async () => [] });
+  }
   const { assist } = make();
   registerCreatorAssist({ tools, systemPrompt, effect: () => {} }, assist, { defineTool });
   const look = async agent => {
     const assembly = await systemPrompt.assemble({ agent, scope: agent });
     const rendered = renderPrompt(assembly);
     const text = typeof rendered === 'string' ? rendered : JSON.stringify(rendered);
+    if (hasRoot) {
+      const visible = tools.getAll(agent).map(item => item.name);
+      return { sections: assembly.sections.filter(item => item.name === CREATOR_SECTION && item.text).length, markers: text.split(CREATOR_MARKER).length - 1, tools: Object.values(CREATOR_TOOLS).filter(name => visible.includes(name)).length };
+    }
     const set = await tools.resolve({ agent, signal: new AbortController().signal });
     try {
       const visible = tools.schemas(agent, set).map(item => item.name);

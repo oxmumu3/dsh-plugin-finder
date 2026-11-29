@@ -112,7 +112,8 @@ export function registerAgentTools(ctx,service,{defineTool,approveEscalation,sig
           return true;
         };
         const result=await service.activate(request,context.caller,{signal:context.signal,authorize});
-        return{...result,availableTools:ctx.tools.schemas(exec.agent).map(tool=>tool.name)};
+        const visibleTools=typeof ctx.tools.schemas==='function'?ctx.tools.schemas(exec.agent):ctx.tools.getAll(exec.agent);
+        return{...result,availableTools:visibleTools.map(tool=>tool.name)};
       },'准备方案能力'),
       definition(names[2],'先 finder_lookup；当 nextTool 指向 finder_create 时按原 requestId 在当前工作区生成并验证缺失能力。首次只传 requestId，拿到 creation.questions 后才补 answers（最多3项，逐字用已返回 id，不发明 id）。已完成未安装产物可凭调用方明确源码审查意见或已知失败回执带 feedback 修订（合计最多两次，不重派活跃或未知产物，不自动发布）。按返回 nextTool 继续。',{
         requestId:{type:'string',required:true},answers:{type:'array',description:'仅在返回 creation.questions 后补答；最多3项，逐字用已返回 id，不发明或重复 id。',items:{type:'object',additionalProperties:false,properties:{id:{type:'string',required:true},answer:{type:'string',required:true}}}},feedback:{type:'string',description:'对已完成未安装产物的调用方源码审查意见，或已知创建/安装失败回执，最多3000字。'},

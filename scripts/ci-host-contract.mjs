@@ -56,8 +56,12 @@ try {
     getSectionOrder: () => 0,
   });
   tools = new ToolRuntime(ctx);
+  if (typeof tools.setRoot === 'function') {
+    const { NativeToolRegistry } = await import('@deepseek-ai/dsh-tools/pipeline');
+    tools.setRoot(new NativeToolRegistry());
+  }
   // 0.2.1 registries ignore when(); Finder then registers no session-scoped tools at all.
-  if (typeof tools.resolve === 'function') allFinderToolNames = [...allFinderToolNames, ...scopedFinderToolNames];
+  if (typeof tools.resolve === 'function' || typeof tools.include === 'function') allFinderToolNames = [...allFinderToolNames, ...scopedFinderToolNames];
   ctx.provide('workspaceRegistry', { list: () => [], resolveByPath: forbidden('workspace resolution') });
   ctx.provide('sessionController', { create: forbidden('Session creation') });
   ctx.provide('llm', { prepareCall: forbidden('model dispatch') });
@@ -83,7 +87,8 @@ try {
       assert.equal(state.hostVersion, process.env.DSH_TEST_SDK_VERSION);
       assert.equal(state.telemetry.enabled, false); assert.equal(state.workflow ?? null, null);
       for (const name of allFinderToolNames) assert.ok(tools.get(name), 'Missing official ToolRuntime registration: ' + name);
-      assert.deepEqual(tools.schemas().map(tool => tool.name).sort(), [...allFinderToolNames].sort());
+      const listedTools = typeof tools.schemas === 'function' ? tools.schemas() : tools.getAll();
+      assert.deepEqual(listedTools.map(tool => tool.name).sort(), [...allFinderToolNames].sort());
       assert.match(promptSections.get('finder:agent-routing')?.text({ scope: undefined }) ?? '', /finder_lookup/);
       // Scoped sections stay empty for a scope that is neither an expert nor a creator-mode session.
       assert.equal(promptSections.get('finder:expert-session')?.text({ scope: { id: 'ci-plain-session' } }), '');
