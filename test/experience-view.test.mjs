@@ -667,3 +667,15 @@ test('generic source limits and 401 keep their own wording', () => {
   assert.doesNotMatch(unauthorized.message, /HTTP 403/);
   assert.match(unauthorized.message, /这次一个都没找到/);
 });
+
+test('home renders quiet GitHub colophon footer with GitHub, Releases, and Issues links', () => {
+  const { view } = render(fixture({ view: 'home', homeRequest: '', plan: null, taskId: null, request: '' }));
+  const footer = nodes(view).find(node => node.type === 'footer' && node.props['data-testid'] === 'pf8-colophon');
+  assert.ok(footer, 'pf8-colophon footer must render');
+  const links = nodes(footer).filter(node => node.type === 'a');
+  assert.deepEqual(links.map(a => [a.props.href, a.props.target, a.props.rel]), [
+    ['https://github.com/oxmumu3/dsh-plugin-finder', '_blank', 'noopener noreferrer'],
+    ['https://github.com/oxmumu3/dsh-plugin-finder/releases', '_blank', 'noopener noreferrer'],
+    ['https://github.com/oxmumu3/dsh-plugin-finder/issues', '_blank', 'noopener noreferrer'],
+  ]);
+});

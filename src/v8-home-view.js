@@ -314,8 +314,13 @@ export function createHomeView(React) {
             h('span', null, text(entry.summary) || '作者尚未提供用途说明。'))))))))
             : h('p', { className: 'pf8_fine' }, '社区目录这次没读到，稍后可以再打开看看。')),
 
-        h('p', { className: 'pf8_foot' },
-          snapshotDate ? `社区目录来自 ${snapshotDate} 的快照。` : '社区目录来自社区索引快照。',
-          '插件介绍是作者自己写的，装之前我会再核对一遍。')));
+        h('footer', { className: 'pf8_foot pf8_colophon', 'data-testid': 'pf8-colophon' },
+          h('span', null,
+            snapshotDate ? `社区目录来自 ${snapshotDate} 的快照。` : '社区目录来自社区索引快照。',
+            '插件介绍是作者自己写的，装之前我会再核对一遍。'),
+          h('nav', { className: 'pf8_colophon_links', 'aria-label': '开源项目链接' },
+            h('a', { href: 'https://github.com/oxmumu3/dsh-plugin-finder', target: '_blank', rel: 'noopener noreferrer' }, 'GitHub 开源页'),
+            h('a', { href: 'https://github.com/oxmumu3/dsh-plugin-finder/releases', target: '_blank', rel: 'noopener noreferrer' }, '更新日志'),
+            h('a', { href: 'https://github.com/oxmumu3/dsh-plugin-finder/issues', target: '_blank', rel: 'noopener noreferrer' }, '问题反馈')))));
   };
 }

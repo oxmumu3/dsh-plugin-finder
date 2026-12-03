@@ -1458,21 +1458,21 @@ var featuredCatalog = [
     topics: ["twin"],
     scenario: "\u6211\u60F3\u628A\u9009\u5B9A\u9879\u76EE\u91CC\u7684\u96F6\u6563\u8D44\u6599\u6574\u7406\u6210\u81EA\u5DF1\u7684 AI \u5206\u8EAB\u77E5\u8BC6\uFF0C\u4FDD\u7559\u6BCF\u6761\u5224\u65AD\u7684\u6765\u6E90\u548C\u7F3A\u53E3\uFF0C\u5E76\u660E\u786E\u5B83\u80FD\u56DE\u7B54\u4EC0\u4E48\u3001\u4F55\u65F6\u4EA4\u7ED9\u6211\u51B3\u5B9A\u3002\u5148\u51C6\u5907\u6750\u6599\u548C\u53EA\u8BFB\u6838\u5BF9\u3002",
     requirements: ["DeepSeek Harness 0.2.2-rc.2 \u81F3 0.2.3-alpha.3\u3001Node.js 22+\uFF1B\u5176\u4ED6\u5BBF\u4E3B\u7248\u672C\u9700\u53E6\u884C\u6838\u5BF9", "\u660E\u786E\u9009\u62E9\u53EF\u8BFB\u53D6\u7684\u5DE5\u4F5C\u533A\u76EE\u5F55\uFF1B\u63A5\u5165\u98DE\u4E66\u3001\u4F01\u5FAE\u6216\u4E2A\u4EBA\u5FAE\u4FE1\u9700\u5B8C\u6210\u5BF9\u5E94\u901A\u9053\u6388\u6743"],
-    limitations: ["0.6.4 \u4E3A\u516C\u5F00\u53D1\u884C\u7248\u672C\uFF1B\u672C\u6B21\u53EA\u6838\u5BF9\u53D1\u884C\u8D44\u4EA7\u3001\u5305\u54C8\u5E0C\u4E0E\u517C\u5BB9\u58F0\u660E\uFF0C\u4E0D\u7B49\u4E8E\u5B9E\u9645\u529F\u80FD\u9A8C\u6536", "\u5177\u4F53\u8D44\u6599\u8303\u56F4\u3001\u516C\u5F00\u4F53\u9A8C\u5F00\u5173\u4E0E\u5916\u90E8\u6D88\u606F\u901A\u9053\u7531\u63D2\u4EF6\u5185\u914D\u7F6E\uFF1B\u672C\u9875\u672A\u9A8C\u8BC1\u5404\u901A\u9053\u8FDE\u63A5\u3001\u5916\u53D1\u6216\u6301\u7EED\u670D\u52A1"],
+    limitations: ["0.6.5 \u4E3A\u516C\u5F00\u53D1\u884C\u7248\u672C\uFF1B\u672C\u6B21\u53EA\u6838\u5BF9\u53D1\u884C\u8D44\u4EA7\u3001\u5305\u54C8\u5E0C\u4E0E\u517C\u5BB9\u58F0\u660E\uFF0C\u4E0D\u7B49\u4E8E\u5B9E\u9645\u529F\u80FD\u9A8C\u6536", "\u5177\u4F53\u8D44\u6599\u8303\u56F4\u3001\u516C\u5F00\u4F53\u9A8C\u5F00\u5173\u4E0E\u5916\u90E8\u6D88\u606F\u901A\u9053\u7531\u63D2\u4EF6\u5185\u914D\u7F6E\uFF1B\u672C\u9875\u672A\u9A8C\u8BC1\u5404\u901A\u9053\u8FDE\u63A5\u3001\u5916\u53D1\u6216\u6301\u7EED\u670D\u52A1"],
     components: ["@oxmumu3/dsh-agent-twin"],
     hosts: ["0.2.2-rc.2", "0.2.2-rc.3", "0.2.2-rc.4", "0.2.2-rc.5", "0.2.3-alpha.2", "0.2.3-alpha.3"],
     status: "available",
-    version: "0.6.4",
-    checkedAt: "2026-11-29T09:30:00Z",
+    version: "0.6.5",
+    checkedAt: "2026-12-03T17:40:00Z",
     sourceUrls: [
       "https://github.com/oxmumu3/ai-twin-starter",
-      "https://github.com/oxmumu3/ai-twin-starter/releases/tag/v0.6.4"
+      "https://www.npmjs.com/package/@oxmumu3/dsh-agent-twin/v/0.6.5"
     ],
     install: {
-      spec: "https://registry.npmjs.org/@oxmumu3/dsh-agent-twin/-/dsh-agent-twin-0.6.4.tgz",
-      version: "0.6.4",
-      sha256: "f482726e70aa57f336573d61a42a79c4e39745c30ae3bbd679229d042ee8fe5c",
-      verifiedAt: "2026-11-29T09:30:00Z"
+      spec: "https://registry.npmjs.org/@oxmumu3/dsh-agent-twin/-/dsh-agent-twin-0.6.5.tgz",
+      version: "0.6.5",
+      sha256: "fb00ed61a188466dc5e289009cbbd191c68d3d591b5022ea29bd14bafddc8ed4",
+      verifiedAt: "2026-12-03T17:40:00Z"
     }
   },
   {
@@ -1485,21 +1485,21 @@ var featuredCatalog = [
     topics: ["family"],
     scenario: "\u6211\u60F3\u7ED9\u591A\u4F4D\u5BB6\u4EBA\u5206\u522B\u51C6\u5907\u5FAE\u4FE1\u91CC\u7684\u65E5\u5E38\u804A\u5929\u3001\u63D0\u9192\u548C\u8D44\u8BAF\u5C0F\u52A9\u624B\uFF0C\u5404\u81EA\u4FDD\u7559\u4EA4\u6D41\u504F\u597D\u3001\u65F6\u533A\u548C\u8BB0\u5F55\u3002\u7BA1\u7406\u8005\u53EA\u67E5\u770B\u6210\u5458\u540C\u610F\u5206\u4EAB\u7684\u5185\u5BB9\uFF0C\u5148\u4E86\u89E3\u8FDE\u63A5\u524D\u63D0\u4E0E\u53EF\u9A8C\u8BC1\u7684\u8303\u56F4\u3002",
     requirements: ["DeepSeek Harness 0.2.1-rc.2 \u81F3 0.2.3-alpha.3\u3001Node.js 22.13+ \u548C\u5DF2\u914D\u7F6E\u7684\u5BBF\u4E3B\u6A21\u578B", "\u6BCF\u4F4D\u6210\u5458\u672C\u4EBA\u626B\u7801\u6388\u6743\uFF0C\u5206\u522B\u9009\u62E9\u8BB0\u5F55\u5206\u4EAB\u8303\u56F4\uFF1B\u7535\u8111\u4E0E\u5BBF\u4E3B\u9700\u5728\u7EBF"],
-    limitations: ["0.2.10 \u4E3A\u516C\u5F00\u53D1\u884C\u7248\u672C\uFF1B\u5DF2\u6838\u5BF9\u53D1\u884C\u8D44\u4EA7\u3001\u5305\u54C8\u5E0C\u4E0E\u5BBF\u4E3B\u517C\u5BB9\u58F0\u660E\uFF0C\u4E0D\u7B49\u4E8E\u5404\u9879\u529F\u80FD\u5747\u5B8C\u6210\u9A8C\u6536", "\u672C\u6B21\u4F9D\u636E\u9879\u76EE\u8BF4\u660E\u6838\u5BF9\u8EAB\u4EFD\u4E0E\u8BBE\u8BA1\uFF1B\u771F\u5B9E\u626B\u7801\u3001\u6A21\u578B\u8C03\u7528\u3001\u5B9A\u65F6\u6295\u9012\u548C\u624B\u673A\u663E\u793A\u9700\u5206\u522B\u9A8C\u6536", "\u5E73\u53F0\u4F1A\u8BDD\u6709\u6548\u671F\u4E0E\u79BB\u7EBF\u72B6\u6001\u4F1A\u5F71\u54CD\u63D0\u9192\uFF1B\u63A5\u53E3\u63A5\u6536\u56DE\u6267\u4E0D\u4EE3\u8868\u624B\u673A\u6536\u5230\u6216\u5DF2\u8BFB"],
+    limitations: ["0.2.11 \u4E3A\u516C\u5F00\u53D1\u884C\u7248\u672C\uFF1B\u5DF2\u6838\u5BF9\u53D1\u884C\u8D44\u4EA7\u3001\u5305\u54C8\u5E0C\u4E0E\u5BBF\u4E3B\u517C\u5BB9\u58F0\u660E\uFF0C\u4E0D\u7B49\u4E8E\u5404\u9879\u529F\u80FD\u5747\u5B8C\u6210\u9A8C\u6536", "\u672C\u6B21\u4F9D\u636E\u9879\u76EE\u8BF4\u660E\u6838\u5BF9\u8EAB\u4EFD\u4E0E\u8BBE\u8BA1\uFF1B\u771F\u5B9E\u626B\u7801\u3001\u6A21\u578B\u8C03\u7528\u3001\u5B9A\u65F6\u6295\u9012\u548C\u624B\u673A\u663E\u793A\u9700\u5206\u522B\u9A8C\u6536", "\u5E73\u53F0\u4F1A\u8BDD\u6709\u6548\u671F\u4E0E\u79BB\u7EBF\u72B6\u6001\u4F1A\u5F71\u54CD\u63D0\u9192\uFF1B\u63A5\u53E3\u63A5\u6536\u56DE\u6267\u4E0D\u4EE3\u8868\u624B\u673A\u6536\u5230\u6216\u5DF2\u8BFB"],
     components: ["@oxmumu3/dsh-family-assistant"],
     hosts: ["0.2.1-rc.2", "0.2.1-rc.3", "0.2.1-rc.4", "0.2.1-rc.5", "0.2.2-rc.1", "0.2.2-rc.2", "0.2.2-rc.3", "0.2.2-rc.4", "0.2.2-rc.5", "0.2.3-alpha.2", "0.2.3-alpha.3"],
     status: "available",
-    version: "0.2.10",
-    checkedAt: "2026-11-29T09:30:00Z",
+    version: "0.2.11",
+    checkedAt: "2026-12-03T17:40:00Z",
     sourceUrls: [
       "https://github.com/oxmumu3/dsh-family-assistant",
-      "https://github.com/oxmumu3/dsh-family-assistant/releases/tag/v0.2.10"
+      "https://www.npmjs.com/package/@oxmumu3/dsh-family-assistant/v/0.2.11"
     ],
     install: {
-      spec: "https://registry.npmjs.org/@oxmumu3/dsh-family-assistant/-/dsh-family-assistant-0.2.10.tgz",
-      version: "0.2.10",
-      sha256: "74b00ab5d77c135f472b8580f3b2e78f8704b47d4a57c15421f3dbcdba601b49",
-      verifiedAt: "2026-11-29T09:30:00Z"
+      spec: "https://registry.npmjs.org/@oxmumu3/dsh-family-assistant/-/dsh-family-assistant-0.2.11.tgz",
+      version: "0.2.11",
+      sha256: "dc2a75181ff9392309b076f5de38a2486d3859e9f9c2b9f801318f9092d1b447",
+      verifiedAt: "2026-12-03T17:40:00Z"
     }
   },
   {
@@ -1512,21 +1512,21 @@ var featuredCatalog = [
     topics: ["projects"],
     scenario: "\u6211\u60F3\u4ECE\u624B\u673A\u5FAE\u4FE1\u91CC\u67E5\u770B\u9009\u5B9A\u9879\u76EE\u7684\u53D8\u5316\u3001\u963B\u585E\u548C\u4E0B\u4E00\u6B65\uFF0C\u5728\u660E\u786E\u4EA4\u529E\u540E\u628A\u4EFB\u52A1\u4EA4\u7ED9\u5BF9\u5E94\u9879\u76EE\uFF0C\u5E76\u63A5\u56DE\u6267\u884C\u56DE\u590D\u3002\u5148\u505A\u4E00\u6B21\u53EA\u8BFB\u9879\u76EE\u7B80\u62A5\uFF0C\u533A\u5206\u5DF2\u63A5\u6536\u3001\u6267\u884C\u56DE\u590D\u548C\u5B9E\u9645\u9001\u8FBE\u3002",
     requirements: ["\u5B98\u65B9 DeepSeek Harness 0.2.0-rc.2\u30010.2.1-rc.2 \u81F3 0.2.3-alpha.3\u3001Node.js 22.13+\u3001\u5DF2\u914D\u7F6E\u6A21\u578B\u548C\u53EF\u7528\u9879\u76EE\u4F1A\u8BDD", "\u914D\u5957\u5FAE\u4FE1\u6865\u63A5 dsh-wechat \u6216\u672C\u673A\u5B88\u62A4\u6865\u9700\u6309\u6307\u5F15\u6388\u6743\uFF1B\u7535\u8111\u3001\u5BBF\u4E3B\u4E0E\u901A\u9053\u4FDD\u6301\u53EF\u7528"],
-    limitations: ["0.43.2 \u4E3A\u516C\u5F00\u53D1\u884C\u7248\u672C\uFF1B\u5DF2\u6838\u5BF9\u53D1\u884C\u8D44\u4EA7\u3001\u5305\u54C8\u5E0C\u4E0E\u517C\u5BB9\u58F0\u660E\uFF0C\u4E0D\u7B49\u4E8E\u5B9E\u9645\u529F\u80FD\u9A8C\u6536", "\u672C\u9875\u5B89\u88C5\u9879\u76EE\u52A9\u7406\uFF0C\u4E0D\u7B49\u4E8E\u5FAE\u4FE1\u6216\u624B\u673A\u901A\u9053\u5DF2\u8FDE\u63A5\uFF1B\u914D\u5957\u6865\u63A5\u4E0E\u6388\u6743\u9700\u5728\u63D2\u4EF6\u4E2D\u6838\u5BF9", "\u771F\u5B9E\u624B\u673A\u6062\u590D\u3001\u6301\u7EED\u8FD0\u884C\u548C\u5404\u8D44\u6599\u6765\u6E90\u9700\u5206\u522B\u9A8C\u6536\uFF1B\u53D1\u9001\u56DE\u6267\u4E0D\u4EE3\u8868\u624B\u673A\u6536\u5230\u6216\u5DF2\u8BFB"],
+    limitations: ["0.44.2 \u4E3A\u516C\u5F00\u53D1\u884C\u7248\u672C\uFF1B\u5DF2\u6838\u5BF9\u53D1\u884C\u8D44\u4EA7\u3001\u5305\u54C8\u5E0C\u4E0E\u517C\u5BB9\u58F0\u660E\uFF0C\u4E0D\u7B49\u4E8E\u5B9E\u9645\u529F\u80FD\u9A8C\u6536", "\u672C\u9875\u5B89\u88C5\u9879\u76EE\u52A9\u7406\uFF0C\u4E0D\u7B49\u4E8E\u5FAE\u4FE1\u6216\u624B\u673A\u901A\u9053\u5DF2\u8FDE\u63A5\uFF1B\u914D\u5957\u6865\u63A5\u4E0E\u6388\u6743\u9700\u5728\u63D2\u4EF6\u4E2D\u6838\u5BF9", "\u771F\u5B9E\u624B\u673A\u6062\u590D\u3001\u6301\u7EED\u8FD0\u884C\u548C\u5404\u8D44\u6599\u6765\u6E90\u9700\u5206\u522B\u9A8C\u6536\uFF1B\u53D1\u9001\u56DE\u6267\u4E0D\u4EE3\u8868\u624B\u673A\u6536\u5230\u6216\u5DF2\u8BFB"],
     components: ["@oxmumu3/dsh-project-companion", "dsh-wechat\uFF08\u914D\u5957\u5FAE\u4FE1\u6865\u63A5\uFF0C\u6309\u9700\u914D\u7F6E\uFF09"],
     hosts: ["0.2.0-rc.2", "0.2.1-rc.2", "0.2.1-rc.3", "0.2.1-rc.4", "0.2.1-rc.5", "0.2.2-rc.1", "0.2.2-rc.2", "0.2.2-rc.3", "0.2.2-rc.4", "0.2.2-rc.5", "0.2.3-alpha.2", "0.2.3-alpha.3"],
     status: "available",
-    version: "0.43.2",
-    checkedAt: "2026-11-29T09:30:00Z",
+    version: "0.44.2",
+    checkedAt: "2026-12-03T17:40:00Z",
     sourceUrls: [
       "https://github.com/oxmumu3/dsh-project-companion",
-      "https://github.com/oxmumu3/dsh-project-companion/releases/tag/v0.43.2"
+      "https://www.npmjs.com/package/@oxmumu3/dsh-project-companion/v/0.44.2"
     ],
     install: {
-      spec: "https://registry.npmjs.org/@oxmumu3/dsh-project-companion/-/dsh-project-companion-0.43.2.tgz",
-      version: "0.43.2",
-      sha256: "7dfe0e1779ce7d6b4d86eac4b628cb3a5b3ea370834ad31921d62a69bd6a10c5",
-      verifiedAt: "2026-11-29T09:30:00Z"
+      spec: "https://registry.npmjs.org/@oxmumu3/dsh-project-companion/-/dsh-project-companion-0.44.2.tgz",
+      version: "0.44.2",
+      sha256: "b66baea394d3278be66f0a8d6a04dda51bf1cc1b5b6f16e5b1310035a553d7b4",
+      verifiedAt: "2026-12-03T17:40:00Z"
     }
   },
   {
@@ -1566,21 +1566,21 @@ var featuredCatalog = [
     topics: ["learning"],
     scenario: "\u6211\u60F3\u5728\u5E73\u65F6\u63A8\u8FDB\u5DE5\u4F5C\u65F6\uFF0C\u628A\u6D89\u53CA\u754C\u9762\u4F53\u9A8C\u3001\u5DE5\u7A0B\u67B6\u6784\u3001\u534F\u4F5C\u63D0\u793A\u8BCD\u548C\u4EA7\u54C1\u7B56\u7565\u7684\u5173\u952E\u53D6\u820D\u987A\u624B\u8BB0\u4E0B\u6765\uFF0C\u4E0D\u6253\u65AD\u5F53\u524D\u5BF9\u8BDD\uFF0C\u6709\u7A7A\u518D\u6309\u5206\u7C7B\u590D\u4E60\u548C\u81EA\u6D4B\u638C\u63E1\u7A0B\u5EA6\u3002\u5148\u770B\u6E05\u81EA\u52A8\u5B58\u6863\u548C\u5B66\u4E60\u8BB0\u5F55\u7684\u4FDD\u5B58\u8FB9\u754C\u3002",
     requirements: ["DeepSeek Harness 0.2.2-rc.2 \u81F3 0.2.3-alpha.3\u3001Node.js 22.0+\uFF1B\u5C55\u5F00\u5B66\u4E0E\u5BF9\u8BDD\u672B\u5C3E\u5B66\u4E60\u5361\u9700\u5BBF\u4E3B\u5DF2\u914D\u7F6E\u53EF\u7528\u6A21\u578B", "\u9ED8\u8BA4\u96F6\u8017\u989D\u5EA6\u7684\u4E09\u6B65\u56FE\u89E3\u4E0E\u793A\u4F8B\u6548\u679C\u53EF\u76F4\u63A5\u6D4F\u89C8\uFF1B\u8DE8\u5DE5\u5177\u547D\u4EE4\u884C\u5199\u5165\u5171\u4EAB\u540C\u4E00\u672C\u673A\u8D26\u672C"],
-    limitations: ["0.2.0 \u4E3A\u516C\u5F00\u53D1\u884C\u7248\u672C\uFF1B\u672C\u9875\u53EA\u6838\u5BF9\u53D1\u884C\u8D44\u4EA7\u3001\u5305\u54C8\u5E0C\u4E0E\u5BBF\u4E3B\u517C\u5BB9\u58F0\u660E\uFF0C\u4E0D\u7B49\u4E8E\u5B9E\u9645\u5BF9\u8BDD\u751F\u6210\u8D28\u91CF\u6216\u5B66\u4E60\u6548\u679C\u9A8C\u6536", "\u662F\u5426\u9644\u5E26\u987A\u5E26\u5B66\u4E60\u5361\u53D6\u51B3\u4E8E\u5F53\u8F6E\u5BF9\u8BDD\u662F\u5426\u51FA\u73B0\u5B9E\u8D28\u53D6\u820D\u53CA\u6240\u9009\u6A21\u578B\u9075\u5FAA\u60C5\u51B5\uFF0C\u666E\u901A\u95EE\u7B54\u4FDD\u6301\u9759\u9ED8\u4E0D\u6253\u6270", "\u6280\u80FD\u8D26\u672C\u4E0E\u81EA\u52A8\u5B58\u6863\u4FDD\u5B58\u5728\u672C\u673A\u5F53\u524D\u73AF\u5883\u76EE\u5F55\uFF0C\u91CD\u88C5\u7CFB\u7EDF\u6216\u8DE8\u8BBE\u5907\u4E0D\u4F1A\u81EA\u52A8\u4E91\u540C\u6B65"],
+    limitations: ["0.2.1 \u4E3A\u516C\u5F00\u53D1\u884C\u7248\u672C\uFF1B\u672C\u9875\u53EA\u6838\u5BF9\u53D1\u884C\u8D44\u4EA7\u3001\u5305\u54C8\u5E0C\u4E0E\u5BBF\u4E3B\u517C\u5BB9\u58F0\u660E\uFF0C\u4E0D\u7B49\u4E8E\u5B9E\u9645\u5BF9\u8BDD\u751F\u6210\u8D28\u91CF\u6216\u5B66\u4E60\u6548\u679C\u9A8C\u6536", "\u662F\u5426\u9644\u5E26\u987A\u5E26\u5B66\u4E60\u5361\u53D6\u51B3\u4E8E\u5F53\u8F6E\u5BF9\u8BDD\u662F\u5426\u51FA\u73B0\u5B9E\u8D28\u53D6\u820D\u53CA\u6240\u9009\u6A21\u578B\u9075\u5FAA\u60C5\u51B5\uFF0C\u666E\u901A\u95EE\u7B54\u4FDD\u6301\u9759\u9ED8\u4E0D\u6253\u6270", "\u6280\u80FD\u8D26\u672C\u4E0E\u81EA\u52A8\u5B58\u6863\u4FDD\u5B58\u5728\u672C\u673A\u5F53\u524D\u73AF\u5883\u76EE\u5F55\uFF0C\u91CD\u88C5\u7CFB\u7EDF\u6216\u8DE8\u8BBE\u5907\u4E0D\u4F1A\u81EA\u52A8\u4E91\u540C\u6B65"],
     components: ["@oxmumu3/dsh-incidental-learn"],
     hosts: ["0.2.2-rc.2", "0.2.2-rc.3", "0.2.2-rc.4", "0.2.2-rc.5", "0.2.3-alpha.2", "0.2.3-alpha.3"],
     status: "available",
-    version: "0.2.0",
-    checkedAt: "2026-11-28T11:00:00Z",
+    version: "0.2.1",
+    checkedAt: "2026-12-03T17:40:00Z",
     sourceUrls: [
       "https://github.com/oxmumu3/dsh-incidental-learn",
-      "https://github.com/oxmumu3/dsh-incidental-learn/releases/tag/v0.2.0"
+      "https://github.com/oxmumu3/dsh-incidental-learn/releases/tag/v0.2.1"
     ],
     install: {
-      spec: "https://registry.npmjs.org/@oxmumu3/dsh-incidental-learn/-/dsh-incidental-learn-0.2.0.tgz",
-      version: "0.2.0",
-      sha256: "013a1c643d9ee263df9fb8d0e02798662963141aafc33cc3769bd3fd9cf2215e",
-      verifiedAt: "2026-11-28T11:00:00Z"
+      spec: "https://registry.npmjs.org/@oxmumu3/dsh-incidental-learn/-/dsh-incidental-learn-0.2.1.tgz",
+      version: "0.2.1",
+      sha256: "d15a029623d75fe6718d6ae6f502f146deedea0ddaea64e8b727727ee60b79de",
+      verifiedAt: "2026-12-03T17:40:00Z"
     }
   },
   {
@@ -1593,21 +1593,21 @@ var featuredCatalog = [
     topics: ["connections", "learning"],
     scenario: "\u6211\u5E73\u65F6\u4F1A\u540C\u65F6\u4F7F\u7528\u597D\u51E0\u4E2A AI \u5DE5\u5177\u505A\u540C\u4E00\u4E2A\u9879\u76EE\uFF0C\u6BCF\u6B21\u5207\u5DE5\u5177\u90FD\u8981\u91CD\u65B0\u8BB2\u80CC\u666F\u548C\u89C4\u77E9\u3002\u60F3\u8981\u4E00\u4E2A\u5B58\u5728\u672C\u673A\u7684\u660E\u6587\u8BB0\u5FC6\u5E93\uFF0C\u80FD\u81EA\u52A8\u68C0\u7D22\u76F8\u5173\u4E0A\u4E0B\u6587\u3001\u968F\u65F6\u624B\u52A8\u5BA1\u9605\u548C\u4FEE\u6539\u3002",
     requirements: ["DeepSeek Harness 0.2.2-rc.2 \u81F3 0.2.3-alpha.3\u3001Node.js 22.0+", "\u8DE8\u5DE5\u5177\u540C\u6B65\u9700\u6309\u6307\u5F15\u4E3A\u5176\u4ED6\u672C\u673A\u5BA2\u6237\u7AEF\u63A5\u5165\u914D\u5957 MCP \u6216 Hook"],
-    limitations: ["0.2.0 \u4E3A\u516C\u5F00\u53D1\u884C\u7248\u672C\uFF1B\u672C\u9875\u53EA\u6838\u5BF9\u53D1\u884C\u8D44\u4EA7\u3001\u5305\u54C8\u5E0C\u4E0E\u5BBF\u4E3B\u517C\u5BB9\u58F0\u660E\uFF0C\u4E0D\u7B49\u4E8E\u5B9E\u9645\u8DE8\u5BA2\u6237\u7AEF\u63A5\u5165\u9A8C\u6536", "\u5B89\u88C5\u672C\u63D2\u4EF6\u4E0D\u4EE3\u8868\u5916\u90E8\u5DE5\u5177\u5DF2\u81EA\u52A8\u8FDE\u63A5\uFF1B\u5404\u5BA2\u6237\u7AEF\u914D\u7F6E\u4E0E\u672C\u673A\u76EE\u5F55\u6743\u9650\u9700\u5206\u522B\u6838\u5BF9"],
+    limitations: ["0.2.1 \u4E3A\u516C\u5F00\u53D1\u884C\u7248\u672C\uFF1B\u672C\u9875\u53EA\u6838\u5BF9\u53D1\u884C\u8D44\u4EA7\u3001\u5305\u54C8\u5E0C\u4E0E\u5BBF\u4E3B\u517C\u5BB9\u58F0\u660E\uFF0C\u4E0D\u7B49\u4E8E\u5B9E\u9645\u8DE8\u5BA2\u6237\u7AEF\u63A5\u5165\u9A8C\u6536", "\u5B89\u88C5\u672C\u63D2\u4EF6\u4E0D\u4EE3\u8868\u5916\u90E8\u5DE5\u5177\u5DF2\u81EA\u52A8\u8FDE\u63A5\uFF1B\u5404\u5BA2\u6237\u7AEF\u914D\u7F6E\u4E0E\u672C\u673A\u76EE\u5F55\u6743\u9650\u9700\u5206\u522B\u6838\u5BF9"],
     components: ["@oxmumu3/dot-memory"],
     hosts: ["0.2.2-rc.2", "0.2.2-rc.3", "0.2.2-rc.4", "0.2.2-rc.5", "0.2.3-alpha.2", "0.2.3-alpha.3"],
     status: "available",
-    version: "0.2.0",
-    checkedAt: "2026-11-29T09:30:00Z",
+    version: "0.2.1",
+    checkedAt: "2026-12-03T17:40:00Z",
     sourceUrls: [
       "https://github.com/oxmumu3/dot-memory",
-      "https://github.com/oxmumu3/dot-memory/releases/tag/v0.2.0"
+      "https://github.com/oxmumu3/dot-memory/releases/tag/v0.2.1"
     ],
     install: {
-      spec: "https://registry.npmjs.org/@oxmumu3/dot-memory/-/dot-memory-0.2.0.tgz",
-      version: "0.2.0",
-      sha256: "bbb41162f9ba1c57cf463cda689e2c1589cd10344fd7e0b6dfa00a5e001c0587",
-      verifiedAt: "2026-11-29T09:30:00Z"
+      spec: "https://registry.npmjs.org/@oxmumu3/dot-memory/-/dot-memory-0.2.1.tgz",
+      version: "0.2.1",
+      sha256: "de2e1df4f35d4b8b8ec7c4505787568caf678ef42963b300a787fe218c9a2d74",
+      verifiedAt: "2026-12-03T17:40:00Z"
     }
   },
   {
@@ -3585,10 +3585,21 @@ function createHomeView(React2) {
           ))) : h("p", { className: "pf8_fine" }, "\u793E\u533A\u76EE\u5F55\u8FD9\u6B21\u6CA1\u8BFB\u5230\uFF0C\u7A0D\u540E\u53EF\u4EE5\u518D\u6253\u5F00\u770B\u770B\u3002")
         ),
         h(
-          "p",
-          { className: "pf8_foot" },
-          snapshotDate ? `\u793E\u533A\u76EE\u5F55\u6765\u81EA ${snapshotDate} \u7684\u5FEB\u7167\u3002` : "\u793E\u533A\u76EE\u5F55\u6765\u81EA\u793E\u533A\u7D22\u5F15\u5FEB\u7167\u3002",
-          "\u63D2\u4EF6\u4ECB\u7ECD\u662F\u4F5C\u8005\u81EA\u5DF1\u5199\u7684\uFF0C\u88C5\u4E4B\u524D\u6211\u4F1A\u518D\u6838\u5BF9\u4E00\u904D\u3002"
+          "footer",
+          { className: "pf8_foot pf8_colophon", "data-testid": "pf8-colophon" },
+          h(
+            "span",
+            null,
+            snapshotDate ? `\u793E\u533A\u76EE\u5F55\u6765\u81EA ${snapshotDate} \u7684\u5FEB\u7167\u3002` : "\u793E\u533A\u76EE\u5F55\u6765\u81EA\u793E\u533A\u7D22\u5F15\u5FEB\u7167\u3002",
+            "\u63D2\u4EF6\u4ECB\u7ECD\u662F\u4F5C\u8005\u81EA\u5DF1\u5199\u7684\uFF0C\u88C5\u4E4B\u524D\u6211\u4F1A\u518D\u6838\u5BF9\u4E00\u904D\u3002"
+          ),
+          h(
+            "nav",
+            { className: "pf8_colophon_links", "aria-label": "\u5F00\u6E90\u9879\u76EE\u94FE\u63A5" },
+            h("a", { href: "https://github.com/oxmumu3/dsh-plugin-finder", target: "_blank", rel: "noopener noreferrer" }, "GitHub \u5F00\u6E90\u9875"),
+            h("a", { href: "https://github.com/oxmumu3/dsh-plugin-finder/releases", target: "_blank", rel: "noopener noreferrer" }, "\u66F4\u65B0\u65E5\u5FD7"),
+            h("a", { href: "https://github.com/oxmumu3/dsh-plugin-finder/issues", target: "_blank", rel: "noopener noreferrer" }, "\u95EE\u9898\u53CD\u9988")
+          )
         )
       )
     );
@@ -5527,6 +5538,10 @@ var v8Css = `
 .pf_v8 .pf8_cat code { display: block; font: 500 13px/1.5 var(--mono); color: var(--ink); overflow-wrap: anywhere; }
 .pf_v8 .pf8_cat li span { display: block; font-size: 13px; color: var(--ink2); }
 .pf_v8 .pf8_foot { margin-top: 56px; font-size: 12px; color: var(--ink3); }
+.pf_v8 .pf8_foot.pf8_colophon { padding-top: 14px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.pf_v8 .pf8_colophon_links { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.pf_v8 .pf8_colophon_links a { color: inherit; text-decoration: underline; text-decoration-color: var(--line2); text-underline-offset: 3px; }
+.pf_v8 .pf8_colophon_links a:hover { color: var(--ink); }
 @container finder (max-width: 900px) { .pf_v8 .pf8_cats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 32px; } }
 @container finder (max-width: 560px) { .pf_v8 .pf8_cats { grid-template-columns: minmax(0, 1fr); } }
 

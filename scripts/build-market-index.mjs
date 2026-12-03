@@ -111,7 +111,7 @@ export async function buildMarketIndex() {
         versions: [
           versionEntry({
             version: finderPkg.version,
-            publishedAt: '2026-11-29T09:35:00.000Z',
+            publishedAt: '2026-12-03T17:40:00.000Z',
             dsh: finderPkg.engines.dsh,
           }),
         ],
@@ -138,8 +138,8 @@ export async function buildMarketIndex() {
         },
         versions: [
           versionEntry({
-            version: '0.43.2',
-            publishedAt: '2026-11-29T09:32:00.000Z',
+            version: '0.44.2',
+            publishedAt: '2026-12-03T17:18:39.000Z',
             dsh: '0.2.0-rc.2 || 0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.2.3-alpha.2 || 0.2.3-alpha.3',
           }),
         ],
@@ -194,8 +194,8 @@ export async function buildMarketIndex() {
         },
         versions: [
           versionEntry({
-            version: '0.2.10',
-            publishedAt: '2026-11-29T09:30:00.000Z',
+            version: '0.2.11',
+            publishedAt: '2026-12-03T17:39:50.000Z',
             dsh: '0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.2.3-alpha.2 || 0.2.3-alpha.3',
           }),
         ],
@@ -222,8 +222,8 @@ export async function buildMarketIndex() {
         },
         versions: [
           versionEntry({
-            version: '0.2.0',
-            publishedAt: '2026-11-19T13:45:33.886Z',
+            version: '0.2.1',
+            publishedAt: '2026-12-03T17:37:00.000Z',
             dsh: '>=0.2.2-rc.2 <0.3.0',
           }),
         ],
@@ -250,8 +250,8 @@ export async function buildMarketIndex() {
         },
         versions: [
           versionEntry({
-            version: '0.6.4',
-            publishedAt: '2026-11-29T09:26:00.000Z',
+            version: '0.6.5',
+            publishedAt: '2026-12-03T17:22:35.000Z',
             dsh: '>=0.2.2-rc.2 <0.2.3-0 || >=0.2.3-alpha.0 <0.2.4-0',
           }),
         ],
@@ -278,8 +278,8 @@ export async function buildMarketIndex() {
         },
         versions: [
           versionEntry({
-            version: '0.2.0',
-            publishedAt: '2026-11-28T13:55:00.000Z',
+            version: '0.2.1',
+            publishedAt: '2026-12-03T17:36:30.000Z',
             dsh: '>=0.2.2-rc.2 <0.3.0',
           }),
         ],

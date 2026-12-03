@@ -1,10 +1,31 @@
 # 发现好插件 · DSH Plugin Finder
 
+[![npm version](https://img.shields.io/npm/v/@oxmumu3/dsh-plugin-finder?color=2563eb&label=npm)](https://www.npmjs.com/package/@oxmumu3/dsh-plugin-finder)
+[![npm downloads](https://img.shields.io/npm/dm/@oxmumu3/dsh-plugin-finder?color=059669&label=downloads)](https://www.npmjs.com/package/@oxmumu3/dsh-plugin-finder)
+[![GitHub stars](https://img.shields.io/github/stars/oxmumu3/dsh-plugin-finder?style=flat&color=f59e0b)](https://github.com/oxmumu3/dsh-plugin-finder/stargazers)
+[![License: MIT](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
+![DSH 0.2.1 - 0.2.3](https://img.shields.io/badge/DeepSeek_Harness-0.2.1--0.2.3-1e293b)
+
+> [更新日志 / Releases](https://github.com/oxmumu3/dsh-plugin-finder/releases) · [问题反馈 / Issues](https://github.com/oxmumu3/dsh-plugin-finder/issues) · [官方市场源 `index.json`](https://raw.githubusercontent.com/oxmumu3/dsh-plugin-finder/main/index.json)
+
 **你说想做什么，它先找现成的；不够的，再帮你补齐，最后接回原任务。**
 
 不用先逛 11,900+ 个插件目录，也不用先学会写插件。
 
 作者：牛村木木山 · MIT · 社区开源项目，非 DeepSeek 官方产品。
+
+## 界面预览
+
+![发现好插件首页日常视图（亮色）](https://raw.githubusercontent.com/oxmumu3/dsh-plugin-finder/main/.github/images/home-light.png)
+
+<details>
+<summary>查看更多截图：混合拼装解法卡 & 暗色首屏</summary>
+
+![现有能力拼装与缺口补齐混合解法卡](https://raw.githubusercontent.com/oxmumu3/dsh-plugin-finder/main/.github/images/plan-hybrid.png)
+
+![发现好插件首次使用暗色首屏](https://raw.githubusercontent.com/oxmumu3/dsh-plugin-finder/main/.github/images/home-dark.png)
+
+</details>
 
 ## 不用读插件目录
 
@@ -61,7 +82,7 @@
 
 ## 版本与兼容
 
-`@oxmumu3/dsh-plugin-finder@latest`（当前已验证版本以 npm 与 [GitHub Releases](https://github.com/oxmumu3/dsh-plugin-finder/releases) 为准）支持官方 Harness `0.2.1-rc.5`、`0.2.2-rc.1`、`0.2.2-rc.2`、`0.2.2-rc.3`、`0.2.2-rc.4`、`0.2.2-rc.5` 和 `0.2.3-alpha.2`，插件的 Node 范围为 `^22.19.0 || >=24.0.0`。请使用各官方宿主发行版所配套的 SDK 和 Node。当前兼容范围以[安装说明](docs/install.md)为准。
+`@oxmumu3/dsh-plugin-finder@latest`（当前已验证版本以 npm 与 [GitHub Releases](https://github.com/oxmumu3/dsh-plugin-finder/releases) 为准）支持官方 Harness `0.2.1-rc.5`、`0.2.2-rc.1`、`0.2.2-rc.2`、`0.2.2-rc.3`、`0.2.2-rc.4`、`0.2.2-rc.5`、`0.2.3-alpha.2` 和 `0.2.3-alpha.3`，插件的 Node 范围为 `^22.19.0 || >=24.0.0`。请使用各官方宿主发行版所配套的 SDK 和 Node。当前兼容范围以[安装说明](docs/install.md)为准。
 
 本仓库根目录同时提供官方 `format: 1` 插件市场索引 `index.json`，可在 DSH `0.2.3+`「插件 → 发现」中直接订阅 `https://raw.githubusercontent.com/oxmumu3/dsh-plugin-finder/main/index.json`（或仓库地址 `https://github.com/oxmumu3/dsh-plugin-finder`）。
 
@@ -78,3 +99,26 @@ Finder 沿用宿主配置的模型与账户，无需另填模型 Key；理解需
 源码开发：`npm ci --ignore-scripts --legacy-peer-deps`、`npm test`、`npm run build`。安装包包含预构建客户端，SDK 由宿主提供；源码、候选构建、公开发布与市场索引同步分别记录。
 
 作者：牛村木木山。代码归属 [oxmumu3/dsh-plugin-finder](https://github.com/oxmumu3/dsh-plugin-finder)，[MIT License](LICENSE)。
+
+---
+
+## 反馈、更新与牛村木木山 DSH 生态（@oxmumu3）
+
+- **觉得有帮助欢迎点个 Star**：[oxmumu3/dsh-plugin-finder](https://github.com/oxmumu3/dsh-plugin-finder)
+- **发布记录 / 更新日志**：[GitHub Releases](https://github.com/oxmumu3/dsh-plugin-finder/releases)
+- **Bug 反馈与功能建议**：[GitHub Issues](https://github.com/oxmumu3/dsh-plugin-finder/issues)
+
+<details>
+<summary>牛村木木山 DSH 插件生态一览（@oxmumu3）</summary>
+
+| 项目 | 定位 | 仓库 |
+| --- | --- | --- |
+| **发现好插件** (`@oxmumu3/dsh-plugin-finder`) | 需求倒推检索、方案拼装与创造模式补齐 | [dsh-plugin-finder](https://github.com/oxmumu3/dsh-plugin-finder) |
+| **DSH Dot** (`@oxmumu3/dsh-project-companion`) | 电脑与手机微信/App 随身项目参谋 | [dsh-project-companion](https://github.com/oxmumu3/dsh-project-companion) |
+| **乐乐家庭助手** (`@oxmumu3/dsh-family-assistant`) | 家庭成员隔离微信日常小助手 | [dsh-family-assistant](https://github.com/oxmumu3/dsh-family-assistant) |
+| **AI 分身工作台** (`@oxmumu3/dsh-agent-twin`) | 满血隔离 AI 分身与 `/try` 体验大厅 | [ai-twin-starter](https://github.com/oxmumu3/ai-twin-starter) |
+| **顺带私教** (`@oxmumu3/dsh-incidental-learn`) | 日常协作防刷屏微学习卡与技能手账 | [dsh-incidental-learn](https://github.com/oxmumu3/dsh-incidental-learn) |
+| **Dot 记忆总线** (`@oxmumu3/dot-memory`) | 跨 AI 工具共享明文 Markdown 记忆库 | [dot-memory](https://github.com/oxmumu3/dot-memory) |
+| **Super Agent** (`@oxmumu3/dsh-superagent`) | 智能任务拆单分诊与多 Worktree 派工 | [dsh-superagent](https://github.com/oxmumu3/dsh-superagent) |
+
+</details>

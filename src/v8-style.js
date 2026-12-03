@@ -198,6 +198,10 @@ export const v8Css = `
 .pf_v8 .pf8_cat code { display: block; font: 500 13px/1.5 var(--mono); color: var(--ink); overflow-wrap: anywhere; }
 .pf_v8 .pf8_cat li span { display: block; font-size: 13px; color: var(--ink2); }
 .pf_v8 .pf8_foot { margin-top: 56px; font-size: 12px; color: var(--ink3); }
+.pf_v8 .pf8_foot.pf8_colophon { padding-top: 14px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.pf_v8 .pf8_colophon_links { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.pf_v8 .pf8_colophon_links a { color: inherit; text-decoration: underline; text-decoration-color: var(--line2); text-underline-offset: 3px; }
+.pf_v8 .pf8_colophon_links a:hover { color: var(--ink); }
 @container finder (max-width: 900px) { .pf_v8 .pf8_cats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 32px; } }
 @container finder (max-width: 560px) { .pf_v8 .pf8_cats { grid-template-columns: minmax(0, 1fr); } }
 

@@ -1,3 +1,7 @@
+# 0.14.2（2026-12-03）
+
+- **GitHub 展示主页全面升级与端内 Quiet Colophon 页脚**：`README.md` 新增深浅双模界面实机截图、shields.io 状态徽章、`0.2.3-alpha.3` 兼容说明、Issues/Releases 反馈入口与 `@oxmumu3` 生态矩阵；Finder 首页底部升级为 Quiet Colophon（保留社区快照免责声明并新增 `GitHub 开源页` / `更新日志` / `问题反馈` 链接）；`featured-catalog.js` 与 `index.json` 同步至 6 大核心自研插件最新公开发行版与 npm tarball SHA-256。
+
 # 0.14.0（2026-11-28）
 
 - **全量精选焕新与 `0.2.3-alpha.2` 首屏恢复**：`featured-catalog.js` 与官方市场索引 `index.json` 全面同步至实测公开发行版（`AI 分身工作台 0.6.3`、`乐乐家庭助手 0.2.9`、`DSH Dot 0.43.1`、`Super Agent 0.3.0`、`顺带私教 0.2.0`、`Dot 记忆总线 0.1.0` 及历史兼容 `Dot 连接管理`），解决 `0.2.3-alpha.2` 下精选整栏和默认建议卡因旧宿主白名单被过滤消失的问题；`catalog-detail.js` 新增官方 npm tarball + SHA-256 双源核验，`index.json` 全员补齐内联 SVG 图标。
