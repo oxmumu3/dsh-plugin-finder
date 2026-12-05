@@ -640,4 +640,83 @@ dialog.pf_modal.pf_modal_ledger { width: min(540px, calc(100vw - 32px)); }
 .pf_v8 .pf8_store_ver { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ink3); white-space: nowrap; }
 .pf_v8 .pf8_store_foot_links { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 
+/* —— v0.15.0 已装插件与智能更新 —— */
+.pf_v8 .pf8_nav_count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 5px; border-radius: 999px; background: color-mix(in srgb, var(--have) 14%, var(--card)); border: 1px solid color-mix(in srgb, var(--have) 42%, var(--line)); color: var(--have); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; vertical-align: 1px; }
+.pf_v8 .pf8_auto_notice { margin-top: 16px; padding: 12px 16px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--ok) 36%, var(--line)); background: color-mix(in srgb, var(--ok) 7%, var(--card)); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; font-size: 13px; color: var(--ink2); }
+.pf_v8 .pf8_auto_notice strong { color: var(--ink); font-weight: 500; }
+.pf_v8 .pf8_auto_notice_actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pf_v8 .pf8_brick_btn { position: relative; display: flex; align-items: center; justify-content: center; border-radius: 6px; padding: 2px; transition: transform .15s var(--ease); }
+.pf_v8 .pf8_brick_btn:hover { transform: translateY(-2px); }
+.pf_v8 .pf8_mine_cta { margin-top: 12px; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 17px; border: 1px solid color-mix(in srgb, var(--have) 45%, var(--line2)); background: color-mix(in srgb, var(--have) 8%, var(--card)); color: var(--ink); font-size: 13px; font-weight: 500; }
+.pf_v8 .pf8_mine_cta:hover:not(:disabled) { background: color-mix(in srgb, var(--have) 14%, var(--card)); }
+.pf_v8 .pf8_mine_cta.is_calm { border-color: var(--line2); background: var(--card); color: var(--ink2); font-weight: 400; }
+.pf_v8 .pf8_btn.pf8_sm { height: 30px; padding: 0 12px; border-radius: 15px; font-size: 12.5px; }
+.pf_v8 .pf8_upd_head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px 20px; margin-top: 10px; }
+.pf_v8 .pf8_upd_head h1 { font: 400 clamp(24px, 3.6cqw, 34px)/1.35 var(--serif); }
+.pf_v8 .pf8_upd_meta { margin-top: 6px; font-size: 13px; color: var(--ink3); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.pf_v8 .pf8_upd_meta code { font: 500 12px var(--mono); color: var(--ink2); }
+.pf_v8 .pf8_banner_row { margin-top: 18px; padding: 12px 16px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--build) 42%, var(--line)); background: color-mix(in srgb, var(--build) 7%, var(--card)); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; font-size: 13px; color: var(--ink2); }
+.pf_v8 .pf8_banner_row strong { color: var(--ink); font-weight: 500; }
+.pf_v8 .pf8_banner_actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pf_v8 .pf8_toolbar { margin-top: 20px; padding: 14px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.pf_v8 .pf8_toolbar_left, .pf_v8 .pf8_toolbar_right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pf_v8 .pf8_auto_pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line2); background: var(--card); font-size: 12.5px; color: var(--ink2); }
+.pf_v8 .pf8_auto_pill:hover { background: var(--hover); color: var(--ink); }
+.pf_v8 .pf8_auto_dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ink4); }
+.pf_v8 .pf8_auto_dot.is_on { background: var(--ok); }
+.pf_v8 .pf8_progress_box { margin-top: 18px; padding: 16px 18px; border-radius: 16px; border: 1px solid var(--line2); background: var(--card); }
+.pf_v8 .pf8_progress_top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; font-size: 13.5px; }
+.pf_v8 .pf8_progress_track { margin-top: 10px; height: 6px; border-radius: 999px; background: var(--subtle); overflow: hidden; }
+.pf_v8 .pf8_progress_fill { height: 100%; background: var(--have); transition: width .25s var(--ease); }
+.pf_v8 .pf8_progress_steps { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 10px; font-size: 12px; color: var(--ink3); }
+.pf_v8 .pf8_progress_step.is_active { color: var(--have); font-weight: 500; }
+.pf_v8 .pf8_progress_step.is_done { color: var(--ok); }
+.pf_v8 .pf8_tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.pf_v8 .pf8_tab { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--line); color: var(--ink2); font-size: 13px; }
+.pf_v8 .pf8_tab:hover { background: var(--hover); color: var(--ink); }
+.pf_v8 .pf8_tab[aria-selected="true"] { background: var(--ink); border-color: var(--ink); color: var(--on-primary); }
+.pf_v8 .pf8_tab_n { font-size: 11.5px; opacity: .78; font-variant-numeric: tabular-nums; }
+.pf_v8 .pf8_upd_list { margin-top: 12px; border-top: 1px solid var(--line); }
+.pf_v8 .pf8_upd_row { padding: 18px 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 10px 16px; align-items: start; }
+.pf_v8 .pf8_upd_row.is_highlighted { background: color-mix(in srgb, var(--have) 6%, transparent); padding-left: 10px; padding-right: 10px; border-radius: 12px; }
+.pf_v8 .pf8_upd_check { padding-top: 3px; }
+.pf_v8 .pf8_upd_check input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--have); cursor: pointer; }
+.pf_v8 .pf8_upd_check input[disabled] { cursor: not-allowed; opacity: .45; }
+.pf_v8 .pf8_upd_main { min-width: 0; }
+.pf_v8 .pf8_upd_title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.pf_v8 .pf8_upd_title b { font-size: 15px; font-weight: 600; }
+.pf_v8 .pf8_upd_title code { font: 500 12.5px var(--mono); color: var(--ink3); overflow-wrap: anywhere; }
+.pf_v8 .pf8_ver_line { margin-top: 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.pf_v8 .pf8_ver_mono { font: 500 12.5px var(--mono); color: var(--ink); }
+.pf_v8 .pf8_notes_box { margin-top: 10px; padding: 10px 13px; border-radius: 12px; background: var(--subtle); border: 1px solid var(--line); font-size: 13px; line-height: 1.65; color: var(--ink2); }
+.pf_v8 .pf8_notes_head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; font-size: 12px; color: var(--ink3); }
+.pf_v8 .pf8_ai_brief { margin-top: 8px; padding: 9px 12px; border-radius: 10px; border-left: 2px solid var(--have); background: color-mix(in srgb, var(--have) 7%, var(--card)); font-size: 13px; color: var(--ink); }
+.pf_v8 .pf8_ai_brief small { display: block; margin-top: 3px; font-size: 11.5px; color: var(--ink3); }
+.pf_v8 .pf8_upd_actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.pf_v8 .pf8_tag.is_have { border-color: color-mix(in srgb, var(--have) 42%, var(--line)); background: color-mix(in srgb, var(--have) 10%, var(--card)); color: var(--have); }
+.pf_v8 .pf8_tag.is_build { border-color: color-mix(in srgb, var(--build) 42%, var(--line)); background: color-mix(in srgb, var(--build) 10%, var(--card)); color: var(--build); }
+.pf_v8 .pf8_tag.is_ok { border-color: color-mix(in srgb, var(--ok) 42%, var(--line)); background: color-mix(in srgb, var(--ok) 10%, var(--card)); color: var(--ok); }
+.pf_v8 .pf8_tag.is_err { border-color: color-mix(in srgb, var(--err) 42%, var(--line)); background: color-mix(in srgb, var(--err) 10%, var(--card)); color: var(--err); }
+.pf_v8 .pf8_empty { padding: 36px 16px; text-align: center; color: var(--ink3); font-size: 14px; }
+@container finder (max-width: 700px) {
+  .pf_v8 .pf8_upd_row { grid-template-columns: 24px minmax(0, 1fr); }
+  .pf_v8 .pf8_upd_actions { grid-column: 2; justify-content: flex-start; margin-top: 4px; }
+}
+dialog.pf8_dialog { margin: auto; border: 1px solid var(--line2); border-radius: 20px; background: var(--card); color: var(--ink); box-shadow: var(--f-modal-shadow); padding: 0; width: min(560px, calc(100vw - 24px)); max-height: min(86vh, 760px); overflow: auto; }
+dialog.pf8_dialog::backdrop { background: rgba(15, 17, 21, .42); }
+.pf8_dlg_head { padding: 20px 22px 14px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pf8_dlg_head h2 { font: 400 20px/1.35 var(--serif); margin: 0; }
+.pf8_dlg_body { padding: 18px 22px; display: grid; gap: 16px; font-size: 13.5px; }
+.pf8_dlg_opt { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line2); cursor: pointer; }
+.pf8_dlg_opt.is_selected { border-color: var(--have); background: color-mix(in srgb, var(--have) 6%, var(--card)); }
+.pf8_dlg_opt input { margin-top: 3px; accent-color: var(--have); }
+.pf8_dlg_opt b { display: block; font-weight: 600; font-size: 14px; }
+.pf8_dlg_opt small { display: block; margin-top: 2px; color: var(--ink3); font-size: 12.5px; line-height: 1.55; }
+.pf8_trust_pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.pf8_trust_pill { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--line2); font-size: 12px; color: var(--ink2); background: var(--bg); }
+.pf8_trust_pill[aria-pressed="true"] { border-color: color-mix(in srgb, var(--ok) 50%, var(--line)); background: color-mix(in srgb, var(--ok) 12%, var(--card)); color: var(--ink); }
+.pf8_guardrails { padding: 12px 14px; border-radius: 14px; background: var(--subtle); border: 1px solid var(--line); font-size: 12.5px; color: var(--ink2); display: grid; gap: 6px; }
+.pf8_guardrails strong { color: var(--ink); font-size: 12.5px; }
+.pf8_dlg_foot { padding: 14px 22px 18px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; }
+
 `;

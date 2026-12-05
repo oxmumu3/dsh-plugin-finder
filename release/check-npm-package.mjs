@@ -16,14 +16,14 @@ export const publicFiles = new Set([
   ...['install', 'verification', 'first-use-case', 'experiment', 'data-sharing',
     'creator-preview', 'featured-preview', 'single-flow-preview', 'experience-v2-preview',
     'workspace-flow-preview', 'community-browse-preview', 'proactive-discovery', 'rc3-compatibility', 'agent-entry'].map(name => `docs/${name}.md`),
-  ...['client-style', 'client', 'catalog-archive', 'catalog-inventory', 'catalog-detail', 'catalog-install-service', 'plugin-detail-view', 'community-catalog-client-stub', 'community-catalog-data', 'community-catalog',
+  ...['client-style', 'client', 'catalog-archive', 'catalog-inventory', 'catalog-detail', 'catalog-install-service', 'plugin-detail-view', 'plugin-updates', 'community-catalog-client-stub', 'community-catalog-data', 'community-catalog',
     'community-presentation', 'community-refresh', 'community-selection', 'community-view', 'contracts',
     'creation-guide', 'creation', 'creator-feedback', 'creator-handoff', 'discovery',
     'eligibility', 'execution-conversation-view', 'execution-markdown', 'execution-preparation', 'expert-session', 'creator-assist', 'creator-strip',
     'experience-style', 'experience-view', 'featured-catalog', 'featured-view', 'featured',
     'feedback', 'history', 'lifecycle', 'model', 'plugin-installation', 'agent-finder-service', 'agent-tools', 'agent-creator', 'agent-created-installation', 'agent-model', 'provenance', 'routes', 'progress',
     'runtime-context', 'service', 'brand-mark', 'search-history', 'opportunities', 'opportunity-api', 'opportunity-client', 'opportunity-context', 'opportunity-origin', 'opportunity-view', 'supply', 'telemetry-api', 'telemetry-config',
-    'telemetry-contract', 'telemetry', 'token-savings', 'workspace-execution',
+    'telemetry-contract', 'telemetry', 'token-savings', 'updates-view', 'workspace-execution',
     // v8 界面层：首页装配、积木、样式、变量。全部只读状态、无宿主依赖。
     'v8-home-view', 'v8-home', 'v8-history-view', 'v8-lego', 'v8-menu', 'v8-plan-view', 'v8-style', 'v8-tokens'].map(name => `src/${name}.js`),
 ]);

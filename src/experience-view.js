@@ -6,6 +6,7 @@ import { rankFeatured, visibleFeatured } from './featured.js';
 import { createCommunityView } from './community-view.js';
 import { getCommunityEntry, getCommunityOverview } from './community-catalog.js';
 import { createHomeView } from './v8-home-view.js';
+import { createUpdatesView } from './updates-view.js';
 import { createPlanSurface, hybridInstallCopy } from './v8-plan-view.js';
 import { createLego } from './v8-lego.js';
 import { estimatePlanSavings } from './token-savings.js';
@@ -100,6 +101,7 @@ function prerequisites(plan, candidates) {
 export function createExperienceView(React) {
   const h = React.createElement;
   const CommunityView = createCommunityView(React);
+  const UpdatesView = createUpdatesView(React);
   // HomeView 直接当函数调用：测试会自己遍历元素树，包一层组件就看不见里面的结构了。
   const renderHomeV8 = createHomeView(React);
   const Lego = createLego(React);
@@ -200,9 +202,13 @@ export function createExperienceView(React) {
       featuredSettings: renderFeaturedView({ h, state, controller, copyText, busy, mode: 'settings' }),
       featuredWarning: state.featuredWarning,
       onCommunity: intent => controller.showCommunity?.(intent),
+      onOpenUpdates: id => controller.showUpdates?.(undefined, id),
     });
 
     // 商店是独立一页：打开时首页不显示，返回时由 controller 还原原来的滚动位置（SPEC 5.6）。
+    if (state.updatesOpen && !state.searching && state.view === 'home') {
+      return h(UpdatesView, { state, controller, busy: locked, more, onRequestConfirm });
+    }
     if (state.communityOpen && !state.searching && state.view === 'home') {
       return h('div', { className: 'pf_v8 pf8_storepage' }, h(CommunityView, {
         controller, busy: locked, modelReady, intent: state.communityIntent,

@@ -8,7 +8,7 @@ import { createExecutionFileOpener, createExecutionPreviewSurface, executionPrev
 import { featuredCatalog } from './featured-catalog.js';
 import { getActiveCommunityCatalog, getCommunityEntry, rememberCommunityEntries, setActiveCommunityCatalog, setCommunityOverview } from './community-catalog.js';
 import { communityPluginRequest, rememberReturnPoint, restoreReturnPoint } from './community-view.js';
-import { normalizeFeaturedPreferences, featuredTopics } from './featured.js';
+import { isNewerVersion, normalizeFeaturedPreferences, featuredTopics } from './featured.js';
 import { renderFeaturedView } from './featured-view.js';
 import { renderCreationGuide } from './creation-guide.js';
 import { createHistoryView } from './v8-history-view.js';
@@ -166,12 +166,15 @@ export function createFinderController(ctx, options = {}) {
   let catalogRead = null;
   let catalogReturnPoint = null;
   let communityReturnPoint = null;
+  let updatesReturnPoint = null;
   let communityRefreshTimer = null;
+  let updatesPollTimer = null;
   const catalogControllers = new Set();
   const catalogInstalls = new Map();
   let state = Object.freeze({
     catalogOpen: false, catalogSelection: null, catalogDetail: null, catalogBusy: '', catalogError: '',
     communityOpen: false, communityIntent: null,
+    updatesOpen: false, updatesTab: 'updatable', updatesHighlightId: null, updatesSummary: null, updatesData: null, updatesBusy: '', updatesError: '',
     opportunity: null, opportunityBusy: '', opportunityError: '', opportunityEditing: false, opportunityFiles: [], opportunityDraft: null, productIntroVisible: false,
     execution: null, executionReference: null, executions: [], executionWorkspaceLabel: '',
     expert: null, expertReference: null, expertPhase: '', expertError: '', expertVerification: null,
@@ -287,6 +290,9 @@ export function createFinderController(ctx, options = {}) {
       if (Array.isArray(value?.installedPlugins)) {
         publish({ installedPlugins: strings(value.installedPlugins) });
       }
+      if (value?.updatesSummary && typeof value.updatesSummary === 'object') {
+        publish({ updatesSummary: value.updatesSummary });
+      }
       const detail = catalogValue(value, selection, detailId);
       publish({ catalogDetail: detail, catalogError: '' });
       return true;
@@ -301,6 +307,69 @@ export function createFinderController(ctx, options = {}) {
       if (catalogRead === controller) catalogRead = null;
       if (catalogCurrent(generation, selection)) publish({ catalogBusy: '' });
     }
+  };
+  const stopUpdatesPoll = () => {
+    if (updatesPollTimer) {
+      globalThis.clearInterval?.(updatesPollTimer);
+      updatesPollTimer = null;
+    }
+  };
+  const summaryFromUpdatesStatus = data => {
+    if (!data || typeof data !== 'object') return null;
+    const list = Array.isArray(data.items) ? data.items : [];
+    return {
+      available: Boolean(data.available),
+      totalCount: list.length,
+      updatableCount: Number.isSafeInteger(data.updatableCount) ? data.updatableCount : 0,
+      pendingRestartCount: Number.isSafeInteger(data.pendingRestartCount) ? data.pendingRestartCount : 0,
+      lastCheckedAt: data.lastCheckedAt ?? null,
+      lastAutoRunSummary: data.lastAutoRunSummary ?? null,
+      items: list.map(item => {
+        const target = item.targetVersion ?? (item.incompatibleReason ? (item.bestCompatibleVersion || null) : (item.bestCompatibleVersion || item.latestVersion || null));
+        const hasUpdate = typeof item.hasUpdate === 'boolean'
+          ? item.hasUpdate
+          : (!['official', 'link', 'file-private'].includes(item.sourceKind)
+            && Boolean(target && item.installed && isNewerVersion(target, item.installed) && item.ignoredVersion !== target));
+        return {
+          id: item.id,
+          title: item.title,
+          installed: item.installed,
+          targetVersion: target,
+          sourceKind: item.sourceKind,
+          startupCritical: item.startupCritical,
+          selfUpdate: item.selfUpdate,
+          incompatibleReason: item.incompatibleReason ?? null,
+          hasUpdate,
+          justUpdated: Boolean(item.justUpdated),
+        };
+      }),
+    };
+  };
+  const updatesRequest = async (path, body) => {
+    const response = await fetchRequest(endpoint + path, {
+      method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
+      ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+    });
+    const value = await response.json();
+    if (!response.ok) {
+      const safe = typeof value?.error?.message === 'string' && value.error.message.length <= 600 ? value.error.message : '操作未完成，请稍后重试。';
+      const err = new Error(safe); err.safeForUser = true; throw err;
+    }
+    return value;
+  };
+  const scheduleUpdatesPoll = () => {
+    if (closed || updatesPollTimer || typeof globalThis.setInterval !== 'function') return;
+    updatesPollTimer = globalThis.setInterval(async () => {
+      if (closed) { stopUpdatesPoll(); return; }
+      try {
+        const data = await updatesRequest('updates-status');
+        if (closed) { stopUpdatesPoll(); return; }
+        publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data), updatesError: '' });
+        if (!data?.activeRun || data.activeRun.done) stopUpdatesPoll();
+      } catch {
+        stopUpdatesPoll();
+      }
+    }, 500);
   };
   const rememberCatalogReturnPoint = origin => {
     const focus = origin || globalThis.document?.activeElement;
@@ -790,7 +859,7 @@ export function createFinderController(ctx, options = {}) {
       let communitySync = null;
       return run('bootstrap', 'bootstrap', undefined, value => {
         if (typeof value?.model?.configured !== 'boolean') throw new Error('invalid bootstrap');
-        const { workflow, workflowWarning: warningValue, communitySync: syncValue, communityOverview: overviewValue, installedPlugins: installedValue, tokenSavings: _tokenSavings, ...bootstrap } = value;
+        const { workflow, workflowWarning: warningValue, communitySync: syncValue, communityOverview: overviewValue, installedPlugins: installedValue, updatesSummary: updatesValue, tokenSavings: _tokenSavings, ...bootstrap } = value;
         communitySync = syncValue ?? null;
         if (overviewValue && typeof overviewValue === 'object' && Array.isArray(overviewValue.categories)) {
           setCommunityOverview(overviewValue);
@@ -801,6 +870,7 @@ export function createFinderController(ctx, options = {}) {
           bootstrap, bootstrapLoaded: true, modelLabel: text(value.model.label), storageWarning: warning,
           ...(overviewValue && typeof overviewValue === 'object' && Array.isArray(overviewValue.categories) ? { communityOverview: overviewValue } : {}),
           ...(Array.isArray(installedValue) ? { installedPlugins: strings(installedValue) } : {}),
+          ...(updatesValue && typeof updatesValue === 'object' ? { updatesSummary: updatesValue } : {}),
           ...historyPatch(value), ...(warning ? { notice: warning } : {}),
         });
         if (firstRead && revision === 0 && draftRevision === revision && !state.request.trim() && state.stage === 'describe' && workflow) {
@@ -922,9 +992,174 @@ export function createFinderController(ctx, options = {}) {
     showHome() {
       if (!closed && state.catalogOpen) this.closeCatalogPlugin();
       if (!closed && state.communityOpen) this.closeCommunity();
+      if (!closed && state.updatesOpen) this.closeUpdates();
       if (closed || operation || state.searching) return Promise.resolve(false);
       publish({ view: 'home', featuredId: null, notice: '' });
       return opportunityClient.methods.refreshOpportunityStatus();
+    },
+    async showUpdates(tab = 'updatable', highlightId = null) {
+      if (closed) return false;
+      if (state.communityOpen) this.closeCommunity();
+      if (!state.updatesOpen) updatesReturnPoint = rememberScrollPoint();
+      const requestedTab = typeof tab === 'string' && tab ? tab : 'updatable';
+      const targetId = typeof highlightId === 'string' && highlightId ? highlightId : null;
+      publish({
+        updatesOpen: true,
+        updatesTab: requestedTab,
+        updatesHighlightId: targetId,
+        updatesError: '',
+        updatesBusy: state.updatesData ? '' : 'status',
+      });
+      try {
+        const data = await updatesRequest('updates-status');
+        if (closed) return false;
+        let resolvedTab = requestedTab;
+        if (targetId && requestedTab === 'updatable' && Array.isArray(data?.items)) {
+          const hit = data.items.find(item => item?.id === targetId);
+          if (hit) {
+            const target = hit.incompatibleReason ? (hit.bestCompatibleVersion || '') : (hit.bestCompatibleVersion || hit.latestVersion || '');
+            const ignored = Boolean(hit.ignoredVersion && (target || hit.latestVersion) && hit.ignoredVersion === (target || hit.latestVersion));
+            const actionable = !['official', 'link', 'file-private'].includes(hit.sourceKind) && Boolean(target && hit.installed && isNewerVersion(target, hit.installed)) && !ignored;
+            if (['official', 'link', 'file-private'].includes(hit.sourceKind)) resolvedTab = 'local';
+            else if ((hit.selfUpdate && actionable) || hit.incompatibleReason || ignored) resolvedTab = 'attention';
+            else if (actionable) resolvedTab = 'updatable';
+            else resolvedTab = 'uptodate';
+          }
+        }
+        publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data), updatesTab: resolvedTab, updatesBusy: '', updatesError: '' });
+        if (data?.activeRun && !data.activeRun.done) scheduleUpdatesPoll();
+        return true;
+      } catch (error) {
+        if (!closed) publish({ updatesBusy: '', updatesError: error?.safeForUser ? error.message : '暂时无法读取已装插件更新状态。' });
+        return false;
+      }
+    },
+    closeUpdates() {
+      if (closed) return false;
+      const point = updatesReturnPoint; updatesReturnPoint = null;
+      publish({ updatesOpen: false, updatesError: '', view: 'home' });
+      const restore = () => restoreScrollPoint(point);
+      if (typeof globalThis.requestAnimationFrame === 'function') globalThis.requestAnimationFrame(restore);
+      else restore();
+      return true;
+    },
+    setUpdatesTab(tab) {
+      if (!closed && typeof tab === 'string' && tab) publish({ updatesTab: tab });
+    },
+    async refreshUpdates() {
+      if (closed) return false;
+      publish({ updatesBusy: 'check', updatesError: '' });
+      try {
+        const data = await updatesRequest('updates-check', {});
+        if (closed) return false;
+        publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data), updatesBusy: '' });
+        return true;
+      } catch (error) {
+        if (!closed) publish({ updatesBusy: '', updatesError: error?.safeForUser ? error.message : '检查更新失败，请稍后重试。' });
+        return false;
+      }
+    },
+    async applyUpdates(payload = {}) {
+      if (closed) return false;
+      publish({ updatesBusy: 'apply', updatesError: '' });
+      try {
+        const res = await updatesRequest('updates-apply', { ...payload, background: true });
+        if (closed) return false;
+        const data = res?.status || await updatesRequest('updates-status');
+        publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data), updatesBusy: '' });
+        if (data?.activeRun && !data.activeRun.done) scheduleUpdatesPoll();
+        return true;
+      } catch (error) {
+        if (!closed) publish({ updatesBusy: '', updatesError: error?.safeForUser ? error.message : '更新未能开始，请稍后重试。' });
+        return false;
+      }
+    },
+    async cancelUpdates() {
+      if (closed) return false;
+      try {
+        const data = await updatesRequest('updates-cancel', {});
+        if (!closed) publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data) });
+        return true;
+      } catch { return false; }
+    },
+    async rollbackUpdate(historyId) {
+      if (closed || !historyId) return false;
+      publish({ updatesBusy: 'rollback', updatesError: '' });
+      try {
+        const data = await updatesRequest('updates-rollback', { historyId });
+        if (closed) return false;
+        publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data), updatesBusy: '' });
+        return true;
+      } catch (error) {
+        if (!closed) publish({ updatesBusy: '', updatesError: error?.safeForUser ? error.message : '回退未完成，请稍后重试。' });
+        return false;
+      }
+    },
+    async requestUpdateBrief(packageName) {
+      if (closed || !packageName) return false;
+      try {
+        const res = await updatesRequest('updates-brief', { packageName });
+        if (closed || !res?.brief || !state.updatesData?.items) return false;
+        const items = state.updatesData.items.map(item => item.id === packageName ? { ...item, aiBrief: res.brief } : item);
+        publish({ updatesData: { ...state.updatesData, items } });
+        return true;
+      } catch (error) {
+        if (!closed) publish({ updatesError: error?.safeForUser ? error.message : '提炼更新重点失败，请确认模型已配置。' });
+        return false;
+      }
+    },
+    async saveUpdateSettings(patch) {
+      if (closed) return false;
+      publish({ updatesBusy: 'settings', updatesError: '' });
+      try {
+        const data = await updatesRequest('updates-settings', patch || {});
+        if (closed) return false;
+        publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data), updatesBusy: '' });
+        return true;
+      } catch (error) {
+        if (!closed) publish({ updatesBusy: '', updatesError: error?.safeForUser ? error.message : '保存自动更新设置失败。' });
+        return false;
+      }
+    },
+    async ignorePluginUpdate(packageName, version = null) {
+      if (closed || !packageName) return false;
+      try {
+        const data = await updatesRequest('updates-ignore', { packageName, version });
+        if (!closed) publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data) });
+        return true;
+      } catch { return false; }
+    },
+    async dismissAutoUpdateNotice() {
+      if (closed) return false;
+      try {
+        const data = await updatesRequest('updates-dismiss-notice', {});
+        if (!closed) publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data) });
+        return true;
+      } catch { return false; }
+    },
+    async upgradeCatalogPlugin({ packageName, targetVersion }) {
+      if (closed || !packageName) return false;
+      publish({ catalogBusy: 'install', catalogError: '' });
+      try {
+        const res = await updatesRequest('updates-apply', {
+          items: [{ packageName, ...(targetVersion ? { targetVersion } : {}) }],
+          confirmSwitch: true,
+          confirmSelf: true,
+          background: false,
+        });
+        if (closed) return false;
+        const data = res?.status;
+        if (data) publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data) });
+        if (res?.queued) {
+          publish({ catalogBusy: '', catalogError: '当前有活跃会话运行中，已加入空闲队列，任务结束后将自动升级。' });
+          return true;
+        }
+        await this.refreshCatalogPlugin();
+        return true;
+      } catch (error) {
+        if (!closed) publish({ catalogBusy: '', catalogError: error?.safeForUser ? error.message : '升级未能完成，原有插件已保留。' });
+        return false;
+      }
     },
     closeCommunity() {
       if (closed) return false;
@@ -1446,6 +1681,7 @@ export function createFinderController(ctx, options = {}) {
     close() {
       if (closed) return;
       opportunityClient.close();
+      stopUpdatesPoll();
       if (communityRefreshTimer) { clearTimeout(communityRefreshTimer); communityRefreshTimer = null; }
       catalogGeneration += 1; for (const controller of catalogControllers) controller.abort('disposed'); catalogControllers.clear();
       closed = true; sequence += 1; searchGeneration += 1;

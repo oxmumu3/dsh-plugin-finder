@@ -95,8 +95,8 @@ export async function buildMarketIndex() {
           zh: '发现好插件',
         },
         description: {
-          en: 'Search 11,979+ community plugins by task intent, reuse installed bundles first, assemble verifiable plans, and enter Creator Mode with lessons learned when a gap remains.',
-          zh: '按真实任务需求倒推检索 11,979+ 社区插件与本机已装能力；差最后 20% 缺口时带避坑经验进创造模式补齐并回原工作区交付。',
+          en: 'Search 11,979+ community plugins by task intent, reuse & batch-update installed bundles safely, enter Creator Mode with lessons learned when a gap remains.',
+          zh: '按真实任务需求倒推检索 11,979+ 社区插件与本机已装能力，支持智能批量升级、空闲自动更新与一键回退；差最后 20% 缺口时带避坑经验进创造模式补齐并回原工作区交付。',
         },
         icon: finderIconUrl,
         author: AUTHOR,
@@ -104,14 +104,14 @@ export async function buildMarketIndex() {
         repository: { url: 'https://github.com/oxmumu3/dsh-plugin-finder' },
         metadata: {
           category: 'discovery',
-          keywords: ['discovery', 'catalog', 'creator', 'npm', 'token-savings', '发现好插件'],
+          keywords: ['discovery', 'catalog', 'creator', 'npm', 'token-savings', 'updates', '发现好插件'],
           labels: ['dual-023', 'local-first'],
           sortKeys: { featured: 1 },
         },
         versions: [
           versionEntry({
             version: finderPkg.version,
-            publishedAt: '2026-12-03T17:40:00.000Z',
+            publishedAt: '2026-12-05T00:35:00.000Z',
             dsh: finderPkg.engines.dsh,
           }),
         ],

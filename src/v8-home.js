@@ -83,7 +83,43 @@ export function renderExamples({ h, Lego, onPick, onStore, disabled }) {
 }
 
 /** 右边：你的 DSH 现在装着几个插件。拿不到清单就整块不显示（SPEC 5.1）。 */
-export function renderMine({ h, Lego, installed }) {
+export function renderMine({ h, Lego, installed, updatesSummary = null, onOpenUpdates = null }) {
+  const summaryItems = items(updatesSummary?.items).filter(item => item && text(item.id));
+  if (summaryItems.length && typeof onOpenUpdates === 'function') {
+    const updatableCount = Number.isSafeInteger(updatesSummary.updatableCount)
+      ? updatesSummary.updatableCount
+      : summaryItems.filter(item => item.hasUpdate).length;
+    const brickKind = item => {
+      if (item.justUpdated) return 'done';
+      if (item.hasUpdate) return item.sourceKind === 'file' || item.startupCritical || item.selfUpdate || item.incompatibleReason ? 'build' : 'have';
+      return 'seen';
+    };
+    const brickLabel = item => {
+      const name = text(item.title) || item.id;
+      if (item.justUpdated) return `${name}（${item.installed} · 刚刚更新）`;
+      if (item.hasUpdate) return `${name}（${item.installed} → ${item.targetVersion || ''} 可更新）`;
+      return `${name}（${item.installed || '已安装'}）`;
+    };
+    return h('div', { className: 'pf8_mine', 'aria-label': '你的 DSH 现在装着的插件' },
+      h('div', { className: 'pf8_rows' },
+        ...summaryItems.map((item, index) => h('button', {
+          key: `${item.id}-${index}`,
+          type: 'button',
+          className: 'pf8_brick_btn',
+          title: brickLabel(item),
+          'aria-label': brickLabel(item),
+          onClick: () => onOpenUpdates(item.id),
+        }, h(Lego, { kinds: [brickKind(item)], label: brickLabel(item) }))),
+        h(Lego, { kinds: ['slot'], label: '空着的位置' })),
+      h('p', null,
+        '你的 DSH 现在装着 ', h('b', null, String(summaryItems.length)), ' 个插件，',
+        updatableCount > 0 ? h('span', null, '其中 ', h('b', null, String(updatableCount)), ' 个有新版。') : '全部已是最新。'),
+      h('button', {
+        type: 'button',
+        className: `pf8_mine_cta${updatableCount > 0 ? '' : ' is_calm'}`,
+        onClick: () => onOpenUpdates(),
+      }, updatableCount > 0 ? '查看更新与一键升级 ›' : '管理已装插件与记录 ›'));
+  }
   const list = items(installed).filter(name => text(name).trim());
   if (!list.length) return null;
   return h('div', { className: 'pf8_mine', 'aria-label': '你的 DSH 现在装着的插件' },

@@ -25,7 +25,7 @@ test('Host entry retains existing domains and UI routes while owning one indepen
     storageDomain:{async open(spec){opened.push(spec);const tables=new Map();return{table(name){if(!tables.has(name))tables.set(name,new Map());const table=tables.get(name);return{get:id=>table.get(id),put:(id,row)=>table.set(id,row),delete:id=>table.delete(id),entries:()=>table.entries()};},global:{get:()=>structuredClone(spec.global?.initial??null),set:()=>{}},async close(){closed.push(spec.name);}};}},
   };
   await module.exports.apply(ctx);
-  assert.deepEqual(opened.map(spec=>spec.name),['plugin_finder','plugin_finder_history','plugin_finder_telemetry','plugin_finder_opportunities','plugin_finder_agent_requests','plugin_finder_catalog_installs','plugin_finder_search','plugin_finder_expert','plugin_finder_creator']);
+  assert.deepEqual(opened.map(spec=>spec.name),['plugin_finder','plugin_finder_history','plugin_finder_telemetry','plugin_finder_opportunities','plugin_finder_agent_requests','plugin_finder_catalog_installs','plugin_finder_search','plugin_finder_expert','plugin_finder_creator','plugin_finder_updates']);
   for(const spec of opened)assert.equal(spec.version,1);
   assert.equal(tools.size,9);assert.equal(registered[0].name,'finder:agent-routing');
   // The expert prompt and tool exist globally but only resolve for a bound expert session.
@@ -46,8 +46,10 @@ test('Host entry retains existing domains and UI routes while owning one indepen
   assert.equal(detail.entryId,'dot-harness');assert.equal(detail.installable,false);assert.equal(detail.installation.status,'unknown');
   assert.ok(routes.some(route=>route.path==='/api/plugin_finder/catalog-install'));
   assert.ok(routes.some(route=>route.path==='/api/plugin_finder/catalog-status'));
+  assert.ok(routes.some(route=>route.path==='/api/plugin_finder/updates-status'));
+  assert.ok(routes.some(route=>route.path==='/api/plugin_finder/updates-apply'));
   for(const cleanup of effects.reverse())await cleanup?.();
-  assert.equal(tools.size,0);assert.equal(new Set(closed).size,9);
+  assert.equal(tools.size,0);assert.equal(new Set(closed).size,10);
 });
 
 test('entry routes fixed plan issues from both factories through the official default logger exporter and buffer',async t=>{

@@ -64,7 +64,7 @@ export function createHomeView(React) {
   return function HomeView({
     state, controller, busy, modelReady, locked, homeInput, shortcut, resumeView,
     opportunityCard, opportunitySettings, fallbackIdea, featured, onFeatured, featuredSettings,
-    featuredWarning, onCommunity, overview, homeCommunityName, more, tokenSavings = null, onOpenLedger = null,
+    featuredWarning, onCommunity, onOpenUpdates = null, overview, homeCommunityName, more, tokenSavings = null, onOpenLedger = null,
   }) {
     // 「你交代过的事」和「全部 N 件」用的是同一份记录：本机保存的方案。
     // 查找记录（searchHistory）只用于回溯检索，不再冒充方案数量。
@@ -85,6 +85,11 @@ export function createHomeView(React) {
       .sort((left, right) => right.count - left.count)
       .slice(0, 6);
     const installed = items(state.installedPlugins).filter(name => text(name).trim());
+    const updatesSummary = state.updatesSummary && typeof state.updatesSummary === 'object' ? state.updatesSummary : null;
+    const updatableCount = Number.isSafeInteger(updatesSummary?.updatableCount) ? updatesSummary.updatableCount : 0;
+    const autoRecap = updatesSummary?.lastAutoRunSummary && !updatesSummary.lastAutoRunSummary.dismissed && updatesSummary.lastAutoRunSummary.count > 0
+      ? updatesSummary.lastAutoRunSummary
+      : null;
     // 只有真的有行可回看时才写数量；总数只取同一份保存方案的分页总数。
     const stories = history.length
       ? Number.isSafeInteger(state.historyTotal) && state.historyTotal >= history.length ? state.historyTotal : history.length
@@ -170,7 +175,9 @@ export function createHomeView(React) {
     const legendKinds = new Set();
     if (featuredList) legendKinds.add('have');
     if (!opportunityCard && fallbackIdea) legendKinds.add('build');
-    if (installed.length) { legendKinds.add('seen'); legendKinds.add('slot'); }
+    if (installed.length || items(updatesSummary?.items).length) { legendKinds.add('seen'); legendKinds.add('slot'); }
+    if (items(updatesSummary?.items).some(item => item.hasUpdate)) { legendKinds.add('have'); legendKinds.add('build'); }
+    if (items(updatesSummary?.items).some(item => item.justUpdated)) legendKinds.add('done');
     for (const record of history.slice(0, 4)) legendKinds.add(historyState(record).lego);
     if (!used) for (const way of HOME_WAYS) for (const block of way.blocks) for (const kind of block.kinds) legendKinds.add(kind);
 
@@ -197,6 +204,9 @@ export function createHomeView(React) {
           h('strong', null, '发现好插件'),
           h('nav', null,
             h('button', { type: 'button', className: 'pf8_lk', onClick: () => (controller.showHistory || controller.showFind)?.() }, '我交代过的事'),
+            typeof controller.showUpdates === 'function' ? h('button', {
+              type: 'button', className: 'pf8_lk', onClick: () => (onOpenUpdates ? onOpenUpdates() : controller.showUpdates()),
+            }, '已装与更新', updatableCount > 0 ? h('span', { className: 'pf8_nav_count' }, String(updatableCount)) : null) : null,
             h('button', { type: 'button', className: 'pf8_lk', 'data-pf-return-key': 'home-store-nav', onClick: () => openCommunity({ categoryId: '' }) }, '插件商店'),
             more || null)),
 
@@ -205,6 +215,13 @@ export function createHomeView(React) {
             h('div', null,
               eyebrowMeta,
               hero,
+              autoRecap ? h('div', { className: 'pf8_auto_notice', role: 'status' },
+                h('div', null,
+                  h('strong', null, '空闲自动更新已完成：'),
+                  `最近已为你更新 ${autoRecap.count} 个插件（${items(autoRecap.items).map(x => `${text(x.title) || text(x.pluginId)} ${text(x.from)}→${text(x.to)}`).join('、')}）· 重启 DSH 后完整生效`),
+                h('div', { className: 'pf8_auto_notice_actions' },
+                  h('button', { type: 'button', className: 'pf8_lk', onClick: () => controller.showUpdates?.('history') }, '查看明细与回退'),
+                  h('button', { type: 'button', className: 'pf8_btn pf8_sm', onClick: () => controller.dismissAutoUpdateNotice?.() }, '知道了'))) : null,
               h('span', { className: 'pf8_sr', id: 'pfv_expert_title' }, '插件专家'),
               h('p', { className: 'pf8_sr', id: 'pf8_lead' }, '说一件你想做成的事，我先去找现成的；没有就陪你做。'),
               resumeView,
@@ -245,7 +262,7 @@ export function createHomeView(React) {
               state.bootstrapLoaded && !modelReady ? h('div', { className: 'pf8_meta' },
                 '先在 DSH 设置中配置默认模型，再开始查找。',
                 h('button', { type: 'button', className: 'pf8_lk', disabled: busy, onClick: () => controller.bootstrap?.() }, '重新读取配置')) : null),
-            renderMine({ h, Lego, installed })),
+            renderMine({ h, Lego, installed, updatesSummary, onOpenUpdates: onOpenUpdates || (typeof controller.showUpdates === 'function' ? id => controller.showUpdates(undefined, id) : null) })),
 
           renderLegend({ h, Lego, kinds: [...legendKinds] }),
           guess ? h('section', { className: 'pf8_sec', 'aria-label': '猜你需要' },

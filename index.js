@@ -30,6 +30,7 @@ import {createCreatorAssist,registerCreatorAssist,hostPresetReader} from './src/
 import {createCommunityRefresher} from './src/community-refresh.js';
 import {browseCommunity,getCommunityOverview} from './src/community-catalog.js';
 import {summarizeTokenSavingsLedger} from './src/token-savings.js';
+import {createPluginUpdateManager} from './src/plugin-updates.js';
 export const name='plugin-finder';
 export const inject=['connection','storageDomain','tools','systemPrompt','workspaceRegistry','workingDirectory','sandboxPolicy'];
 const feedback=z.object({id:z.string().uuid(),createdAt:z.string().datetime(),outcome:z.enum(['complete','partial','blocked']),pluginIds:z.array(z.string().max(200)).max(4),note:z.string().max(1500),stage:z.string().max(80)}).strict();
@@ -59,8 +60,9 @@ const expertDomain=defineDomain({name:'plugin_finder_expert',version:1,tables:{s
 const creatorRow=z.object({id:z.string().min(1).max(200),serialized:z.string().max(32000)}).strict();
 const creatorGlobal=z.object({enabled:z.boolean()}).strict();
 const creatorDomain=defineDomain({name:'plugin_finder_creator',version:1,global:{schema:creatorGlobal,initial:{enabled:true}},tables:{notes:domainTable(creatorRow),steps:domainTable(creatorRow)}});
+const updatesDomain=defineDomain({name:'plugin_finder_updates',version:1,tables:{},global:{schema:telemetryGlobal,initial:{serialized:'null'}}});
 export async function apply(ctx){
-  return withOwnedDomains(ctx,[domain,historyDomain,telemetryDomain,opportunityDomain,agentRequestDomain,catalogInstallDomain,searchHistoryDomain,expertDomain,creatorDomain],async([store,historyStoreHandle,telemetryHandle,opportunityHandle,agentHandle,catalogHandle,searchHistoryHandle,expertHandle,creatorHandle])=>{
+  return withOwnedDomains(ctx,[domain,historyDomain,telemetryDomain,opportunityDomain,agentRequestDomain,catalogInstallDomain,searchHistoryDomain,expertDomain,creatorDomain,updatesDomain],async([store,historyStoreHandle,telemetryHandle,opportunityHandle,agentHandle,catalogHandle,searchHistoryHandle,expertHandle,creatorHandle,updatesHandle])=>{
   const table=store.table('feedback');
   const feedbackStore=createFeedbackStore({read:()=>table.get('entries'),write:row=>table.put('entries',state.parse(row))});
   const lifetime=new AbortController();
@@ -84,8 +86,11 @@ export async function apply(ctx){
   };
   let core;
   const telemetryStore={read:async()=>JSON.parse((await telemetryHandle.global.get()).serialized),write:value=>telemetryHandle.global.set({serialized:JSON.stringify(value)})};
+  const updatesStore={read:async()=>JSON.parse((await updatesHandle.global.get()).serialized),write:value=>updatesHandle.global.set({serialized:JSON.stringify(value)})};
   const telemetry=createTelemetry({store:telemetryStore,endpoint:COLLECTOR_URL,listPending:epoch=>core.pendingTelemetry(epoch),clientVersion:CLIENT_VERSION,hostVersion:getDshRuntimeVersion()});
   const model=createHostModel(ctx);
+  const updateManager=createPluginUpdateManager({ctx,store:updatesStore,model,hostVersion:getDshRuntimeVersion(),nodeVersion:process.versions.node,platform:process.platform,signal:lifetime.signal});
+  await updateManager.init().catch(()=>{});
   const onPlanValidationIssue=issue=>{const safe=safePlanValidationIssue(issue);if(safe)try{ctx.logger?.info?.('finder.plan_validation_issue '+JSON.stringify(safe));}catch{}};
   const runtimeContext=createRuntimeContextReader(ctx,{signal:lifetime.signal});
   const readInstalledPlugins=async signal=>{
@@ -156,21 +161,31 @@ export async function apply(ctx){
     catalogDetail:body=>catalogService.detail(body),catalogInstall:body=>catalogService.install(body),catalogStatus:body=>catalogService.status(body)};
   const savingsWrapped=Object.fromEntries(['history','open','reset','importBackup','feedback','handoff','creatorClaim','creatorRecord','executionClaim','executionPrepare','executionSubmitClaim','executionCancelClaim','executionRecord','catalogInstall','catalogStatus'].filter(key=>typeof baseService[key]==='function').map(key=>[key,withTokenSavings(baseService[key].bind(baseService))]));
   const service={...baseService,...savingsWrapped,
+    updatesStatus:body=>updateManager.status(body),
+    updatesCheck:body=>updateManager.scan({force:true,signal:body?.signal}),
+    updatesApply:body=>updateManager.applyUpdates(body),
+    updatesCancel:()=>updateManager.cancelActive(),
+    updatesRollback:body=>updateManager.rollback(body),
+    updatesBrief:body=>updateManager.summarizeBrief(body),
+    updatesSettings:body=>updateManager.updateSettings(body),
+    updatesIgnore:body=>updateManager.setIgnored(body),
+    updatesDismissAutoNotice:()=>updateManager.dismissAutoNotice(),
     async bootstrap(body={}){
-      const[state,communitySync,installedPlugins]=await Promise.all([
+      const[state,communitySync,installedPlugins,updatesSummary]=await Promise.all([
         baseService.bootstrap(),
         communityRefresher.maybeRefresh().catch(()=>communityRefresher.status()),
         readInstalledPlugins(body?.signal),
+        updateManager.summary({triggerBackground:true}).catch(()=>null),
       ]);
-      return{...state,communitySync,communityOverview:getCommunityOverview(),installedPlugins,tokenSavings:computeTokenSavings()};
+      return{...state,communitySync,communityOverview:getCommunityOverview(),installedPlugins,updatesSummary,tokenSavings:computeTokenSavings()};
     },
     async catalogInstall(body){
       const result=await savingsWrapped.catalogInstall(body);
-      return{...result,installedPlugins:await readInstalledPlugins(body?.signal)};
+      return{...result,installedPlugins:await readInstalledPlugins(body?.signal),updatesSummary:await updateManager.summary({triggerBackground:false,refreshLocal:true}).catch(()=>null)};
     },
     async catalogStatus(body){
       const result=await savingsWrapped.catalogStatus(body);
-      return{...result,installedPlugins:await readInstalledPlugins(body?.signal)};
+      return{...result,installedPlugins:await readInstalledPlugins(body?.signal),updatesSummary:await updateManager.summary({triggerBackground:false,refreshLocal:true}).catch(()=>null)};
     },
     async communityBrowse(body={}){
       if(!body||typeof body!=='object'||Array.isArray(body))throw new FinderError('INVALID_INPUT');
@@ -214,6 +229,7 @@ export async function apply(ctx){
   const stopRoutes=registerFinderRoutes(ctx,service);
   return async()=>{
     lifetime.abort();
+    updateManager.close();
     communityRefresher.close();
     try{stopRoutes();}finally{
       try{await stopAgentTools();}finally{try{stopExpert();stopCreator();}finally{try{await catalogService.close();}finally{service.close();discovery.close();}}}

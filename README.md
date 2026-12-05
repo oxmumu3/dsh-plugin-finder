@@ -27,6 +27,15 @@
 
 </details>
 
+## Acknowledgments & Design Inspiration
+
+本项目的「已装插件与智能更新」交互与安全护栏设计，在零源码复制、独立洁净室实现的前提下，吸收了 DeepSeek Harness 开源社区以下项目的机制灵感与工程实践思考：
+
+- [darkings/dsh-plugin-update-center](https://github.com/darkings/dsh-plugin-update-center)（MIT）：活跃会话避让队列、自更新隔离、启动关键组件提示与 Host 级待重启状态语义；
+- [zuwenyin/dsh-plugin-upgrader](https://github.com/zuwenyin/dsh-plugin-upgrader)（MIT）：版本历史与一键回退心智；
+- [createjy/dsh-plugin-update-entry](https://github.com/createjy/dsh-plugin-update-entry)（MIT）：直接在列表层展示发布说明的轻量交互；
+- [awesome-dsh-plugin/awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin)（CC0-1.0）：社区插件目录与更新信息生态基础设施。
+
 ## 不用读插件目录
 
 三个真实会遇到的场景：
@@ -76,9 +85,15 @@
 - 输入框上方附着轻量毛玻璃「创造向导」条（查现成 → 定设计 → 空架子 → 加功能 → 验证）：老项目或直奔主题的步骤自动标为「免走」，按当前进度提供可点击提问胶囊（安全追加到输入框，不会覆盖草稿或自动发送），普通聊天首轮后自动退场。
 - 点浮条右侧 `×` 只收起当前会话的前端浮条，后台省 Token 规矩继续生效；完全不需要时，可在展开面板点「全局关闭」或在 Finder 底部「创造模式经验」里一并停用。
 
-## 精选与插件商店
+## 精选、插件商店与已装插件智能更新
 
-首页保留一个需求输入、同屏一张建议，下面是精选和六类插件商店。浏览插件时先看用途、作者、版本和前提，再决定装不装；浏览与安装本身不调用模型。社区目录沿用六类基线快照（当前 11,979 条），并支持宿主后台每 24 小时静默热更新且保留本机离线兜底快照，这是已记录的目录规模，不是实时活跃插件数，也不是运行质量认证。
+首页保留一个需求输入、同屏一张建议，右侧积木阵实时亮出已装插件的版本状态（蓝色=有新版可直升、橙色=本地 `.tgz` 切源或需留意、绿色=刚刚更新），下面是精选和六类插件商店：
+
+- **默认后台感知 + 手动一键/批量更新**：定时静默扫描新版并附带公开更新说明（支持按需「✨ 帮我划重点」），支持勾选一键批量串行更新、忽略指定版本与一键回退旧版；
+- **全来源打通 + 详情页就地升级**：本地 `.tgz` 安装的公开插件可确认后一键切回 npm 官方源升级，商店/精选详情页已装旧版可直接就地升级；
+- **可选空闲自动静默更新（带四道安全护栏）**：默认关闭，开启后可限定信任名单与仅升 Patch/Minor 小版本，自动避让活跃会话、跳过 `immediately` 启动关键组件与自身更新，绝不擅自强杀重启宿主。
+
+浏览插件时先看用途、作者、版本和前提，再决定装不装；浏览、版本核对与安装本身不调用模型。社区目录沿用六类基线快照（当前 11,979 条），并支持宿主后台每 24 小时静默热更新且保留本机离线兜底快照，这是已记录的目录规模，不是实时活跃插件数，也不是运行质量认证。
 
 ## 版本与兼容
 
@@ -122,3 +137,12 @@ Finder 沿用宿主配置的模型与账户，无需另填模型 Key；理解需
 | **Super Agent** (`@oxmumu3/dsh-superagent`) | 智能任务拆单分诊与多 Worktree 派工 | [dsh-superagent](https://github.com/oxmumu3/dsh-superagent) |
 
 </details>
+
+## Acknowledgments & Design Inspiration
+
+本项目的「已装插件与智能更新」交互与安全护栏设计，在零源码复制、独立洁净室实现的前提下，吸收了 DeepSeek Harness 开源社区以下项目的机制灵感与工程实践思考：
+
+- [darkings/dsh-plugin-update-center](https://github.com/darkings/dsh-plugin-update-center)（MIT）：活跃会话避让队列、自更新隔离、启动关键组件提示与 Host 级待重启状态语义；
+- [zuwenyin/dsh-plugin-upgrader](https://github.com/zuwenyin/dsh-plugin-upgrader)（MIT）：版本历史与一键回退心智；
+- [createjy/dsh-plugin-update-entry](https://github.com/createjy/dsh-plugin-update-entry)（MIT）：直接在列表层展示发布说明的轻量交互；
+- [awesome-dsh-plugin/awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin)（CC0-1.0）：社区插件目录与更新信息生态基础设施。

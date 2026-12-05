@@ -1,6 +1,6 @@
 {
   "name": "@oxmumu3/dsh-plugin-finder",
-  "version": "0.14.2",
+  "version": "0.15.0",
   "description": "Describe a need, find a usable plan, and run or create in the same DeepSeek Harness workspace",
   "icon": "./icon.svg",
   "author": "牛村木木山",
@@ -91,6 +91,7 @@
     "src/opportunity-view.js",
     "src/plugin-detail-view.js",
     "src/plugin-installation.js",
+    "src/plugin-updates.js",
     "src/progress.js",
     "src/provenance.js",
     "src/routes.js",
@@ -103,6 +104,7 @@
     "src/telemetry-contract.js",
     "src/telemetry.js",
     "src/token-savings.js",
+    "src/updates-view.js",
     "src/v8-home-view.js",
     "src/v8-home.js",
     "src/v8-history-view.js",
