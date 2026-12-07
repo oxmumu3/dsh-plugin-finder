@@ -1,6 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Plugin Finder">
-  <rect width="64" height="64" rx="14" fill="#4d6bfe"/>
-  <circle cx="27" cy="27" r="12.5" fill="none" stroke="#ffffff" stroke-width="4.5"/>
-  <path d="M36.5 36.5 49 49" fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round"/>
-  <path d="M27 21v12M21 27h12" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity="0.92"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="发现好插件">
+  <rect width="64" height="64" rx="14" fill="#162c22"/>
+  <ellipse cx="32" cy="51.2" rx="18" ry="6.2" fill="#08130e" fill-opacity="0.45"/>
+  <path d="M12.5 31.1L34.7 43.3V51.4L12.5 39.2Z" fill="#259661" stroke="#5be09d" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M51.5 29.8L34.7 43.3V51.4L51.5 37.9Z" fill="#1e7d50" stroke="#5be09d" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M29.3 17.6L51.5 29.8L34.7 43.3L12.5 31.1Z" fill="#3ac482" stroke="#7cebb3" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M23.5 27.6V30.1A2.6 1.45 0 0 0 28.7 30.1V27.6" fill="#2fa36b" stroke="#7cebb3" stroke-width="1.35" stroke-linejoin="round"/>
+  <ellipse cx="26.1" cy="27.6" rx="2.6" ry="1.45" fill="#7cebb3" stroke="#baf5d7" stroke-width="1.2"/>
+  <path d="M33.7 33.2V35.7A2.6 1.45 0 0 0 38.9 35.7V33.2" fill="#2fa36b" stroke="#7cebb3" stroke-width="1.35" stroke-linejoin="round"/>
+  <ellipse cx="36.3" cy="33.2" rx="2.6" ry="1.45" fill="#7cebb3" stroke="#baf5d7" stroke-width="1.2"/>
 </svg>

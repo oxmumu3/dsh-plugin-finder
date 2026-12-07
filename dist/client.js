@@ -266,7 +266,7 @@ function createOpportunityClient({ getState, publish, fetchRequest = globalThis.
   const edit = (change) => patch({ opportunityDraft: { ...draft(), ...change }, opportunityError: "" });
   async function metadata(workspaceId) {
     if (!workspaceId) return false;
-    return call("opportunity-context", { workspaceId }, (value) => patch({ opportunityFiles: choices(value.files).filter((f) => typeof f?.path === "string"), opportunityFilesTruncated: value.truncated === true }));
+    return call("opportunity-context", { workspaceId }, (value) => patch({ opportunityFiles: choices(value.files).filter((f2) => typeof f2?.path === "string"), opportunityFilesTruncated: value.truncated === true }));
   }
   const methods = {
     async refreshOpportunityStatus() {
@@ -3041,7 +3041,6 @@ function renderCreationGuide({ h, state, controller, busy = false }) {
 }
 
 // src/v8-lego.js
-var BRICK_PATH = "M3 7H3.4V5.3a1.1 1.1 0 0 1 1.1-1.1h3a1.1 1.1 0 0 1 1.1 1.1V7h2.8V5.3a1.1 1.1 0 0 1 1.1-1.1h3a1.1 1.1 0 0 1 1.1 1.1V7H17a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3v-7a3 3 0 0 1 3-3Z";
 var LEGO_LABELS = Object.freeze({
   have: "\u73B0\u6210\u7684\uFF0C\u80FD\u76F4\u63A5\u7528",
   build: "\u8FD8\u6CA1\u6709\uFF0C\u8981\u4E00\u8D77\u505A",
@@ -3051,28 +3050,332 @@ var LEGO_LABELS = Object.freeze({
   slot: "\u7A7A\u7740\u7684\u4F4D\u7F6E\uFF0C\u6216\u6CA1\u8BFB\u5230",
   mark: "\u53D1\u73B0\u597D\u63D2\u4EF6"
 });
-var STEP = 21.6;
 var KINDS = new Set(Object.keys(LEGO_LABELS));
 function normaliseKinds(input) {
   const list3 = Array.isArray(input) ? input : [input];
   const kinds = list3.filter((kind) => KINDS.has(kind));
   return kinds.length ? kinds : ["have"];
 }
-function legoGeometry(count2 = 1) {
-  const width = (count2 - 1) * STEP + 20;
-  return { step: STEP, width, viewBox: `-3 0.6 ${width + 6} 22.6` };
+var GREEN_PALETTE = Object.freeze({
+  s: "var(--ok)",
+  top: "color-mix(in srgb, var(--ok) 24%, var(--card))",
+  left: "color-mix(in srgb, var(--ok) 40%, var(--card))",
+  right: "color-mix(in srgb, var(--ok) 28%, var(--card))"
+});
+var ISO_PALETTE = Object.freeze({
+  ok: GREEN_PALETTE,
+  done: GREEN_PALETTE,
+  mark: GREEN_PALETTE,
+  have: {
+    s: "var(--have)",
+    top: "color-mix(in srgb, var(--have) 22%, var(--card))",
+    left: "color-mix(in srgb, var(--have) 38%, var(--card))",
+    right: "color-mix(in srgb, var(--have) 26%, var(--card))"
+  },
+  build: {
+    s: "var(--build)",
+    top: "color-mix(in srgb, var(--build) 16%, var(--card))",
+    left: "color-mix(in srgb, var(--build) 28%, var(--card))",
+    right: "color-mix(in srgb, var(--build) 18%, var(--card))",
+    dashed: true
+  },
+  slot: {
+    s: "var(--line2)",
+    top: "var(--subtle)",
+    left: "var(--line)",
+    right: "var(--line)",
+    dashed: true
+  },
+  ghost: {
+    s: "var(--line2)",
+    top: "var(--subtle)",
+    left: "var(--line)",
+    right: "var(--line)",
+    dashed: true
+  },
+  seen: {
+    s: "var(--ink3)",
+    top: "var(--subtle)",
+    left: "var(--line)",
+    right: "var(--line2)"
+  }
+});
+var f = (n) => Number(n.toFixed(2));
+function getRectBrickMetrics(a, lhOverride = null) {
+  const ux = a * 1.24;
+  const uy = a * 0.68;
+  const vx = a * 0.66;
+  const vy = a * 0.37;
+  const lh = lhOverride != null ? lhOverride : Math.round(a * 0.45 * 10) / 10;
+  return {
+    ux,
+    uy,
+    vx,
+    vy,
+    lh,
+    studs: [[0.27, 0.5], [0.73, 0.5]],
+    rx: a * 0.145,
+    ry: a * 0.145 * 0.56,
+    sh: Math.max(1.4, a * 0.095)
+  };
+}
+function renderIsoBrickLayer(h, { key, cx, y, a, kind, flatBase = false, animRole = "", snapDy = 0 }) {
+  const p = ISO_PALETTE[kind] || ISO_PALETTE.have;
+  const m = getRectBrickMetrics(a, flatBase ? Math.round(a * 0.45 * 0.45 * 10) / 10 : null);
+  const { ux, uy, vx, vy, lh, studs, rx, ry, sh } = m;
+  const x0 = cx - (ux - vx) / 2;
+  const p00 = [x0, y];
+  const p10 = [x0 + ux, y + uy];
+  const p11 = [x0 + ux - vx, y + uy + vy];
+  const p01 = [x0 - vx, y + vy];
+  const sw = a < 18 ? 1.15 : 1.25;
+  const studSw = Number((sw * 0.72).toFixed(2));
+  const prismDash = p.dashed ? "3.4 2.3" : void 0;
+  const studOpacity = p.dashed ? 0.9 : 1;
+  const groupProps = {
+    key,
+    "data-kind": kind,
+    opacity: p.dashed ? 0.94 : 1,
+    ...flatBase ? { "data-flat-base": "1" } : { "data-brick-layer": "1" },
+    ...animRole === "top" ? { className: "iso-loop-top", style: { "--snap-dy": `${snapDy}px` } } : {},
+    ...animRole === "mid" ? { className: "iso-loop-mid", style: { "--snap-mid-dy": `${snapDy}px` } } : {}
+  };
+  const children = [
+    h("path", {
+      key: "left",
+      d: `M${f(p01[0])} ${f(p01[1])}L${f(p11[0])} ${f(p11[1])}V${f(p11[1] + lh)}L${f(p01[0])} ${f(p01[1] + lh)}Z`,
+      fill: p.left,
+      stroke: p.s,
+      strokeWidth: sw,
+      strokeLinejoin: "round",
+      ...prismDash ? { strokeDasharray: prismDash } : {}
+    }),
+    h("path", {
+      key: "right",
+      d: `M${f(p10[0])} ${f(p10[1])}L${f(p11[0])} ${f(p11[1])}V${f(p11[1] + lh)}L${f(p10[0])} ${f(p10[1] + lh)}Z`,
+      fill: p.right,
+      stroke: p.s,
+      strokeWidth: sw,
+      strokeLinejoin: "round",
+      ...prismDash ? { strokeDasharray: prismDash } : {}
+    }),
+    h("path", {
+      key: "top",
+      d: `M${f(p00[0])} ${f(p00[1])}L${f(p10[0])} ${f(p10[1])}L${f(p11[0])} ${f(p11[1])}L${f(p01[0])} ${f(p01[1])}Z`,
+      fill: p.top,
+      stroke: p.s,
+      strokeWidth: sw,
+      strokeLinejoin: "round",
+      ...prismDash ? { strokeDasharray: prismDash } : {}
+    })
+  ];
+  if (!flatBase) {
+    studs.forEach(([u, v], idx) => {
+      const sx = x0 + u * ux - v * vx;
+      const sy = y + u * uy + v * vy;
+      children.push(
+        h("path", {
+          key: `stud-body-${idx}`,
+          opacity: studOpacity,
+          d: `M${f(sx - rx)} ${f(sy - sh)}V${f(sy)}A${f(rx)} ${f(ry)} 0 0 0 ${f(sx + rx)} ${f(sy)}V${f(sy - sh)}`,
+          fill: p.left,
+          stroke: p.s,
+          strokeWidth: studSw,
+          strokeLinejoin: "round"
+        }),
+        h("ellipse", {
+          key: `stud-cap-${idx}`,
+          className: "iso-stud-cap",
+          opacity: studOpacity,
+          cx: f(sx),
+          cy: f(sy - sh),
+          rx: f(rx),
+          ry: f(ry),
+          fill: p.top,
+          stroke: p.s,
+          strokeWidth: studSw
+        })
+      );
+    });
+  }
+  return h("g", groupProps, ...children);
+}
+function buildLayersFromKinds(list3, { compact = true, loop = false } = {}) {
+  const dy = compact ? 13 : 17;
+  if (list3.length === 1) {
+    const k = list3[0];
+    if (loop) {
+      return [
+        { kind: "slot", yOffset: 0, flatBase: true },
+        { kind: k, yOffset: compact ? 8 : 10, hoverGap: 11, animRole: "top", snapDy: 11 }
+      ];
+    }
+    return [{ kind: k, yOffset: 0 }];
+  }
+  const capped = list3.slice(0, 3);
+  return capped.map((kind, idx) => {
+    const isTop = idx === capped.length - 1;
+    const isMid = capped.length >= 3 && idx === 1;
+    const shouldHover = isTop && (kind === "build" || loop);
+    return {
+      kind,
+      yOffset: idx * dy,
+      hoverGap: shouldHover ? compact ? 9 : 14 : 0,
+      animRole: loop ? isTop ? "top" : isMid ? "mid" : "" : "",
+      snapDy: loop ? isTop ? capped.length === 2 ? 12 : 14 : isMid ? 4 : 0 : 0
+    };
+  });
+}
+function renderIsoStackSvg(h, { layers, a, totalCount = 0, compact = false, loop = false, className = "", role, ariaLabel }) {
+  const m = getRectBrickMetrics(a);
+  const halfW = (m.ux + m.vx) / 2;
+  const diamondH = m.uy + m.vy;
+  const totalSpan = Math.max(0, ...layers.map((l) => (l.yOffset || 0) + (l.hoverGap || 0)));
+  const padTop = compact ? 7 : 14;
+  const cx = Math.ceil(halfW + (compact ? 6 : 14));
+  const baseBottomY = padTop + totalSpan + diamondH + m.lh;
+  const W = cx * 2;
+  const showCountPill = totalCount >= 4 && !compact;
+  const H = Math.ceil(baseBottomY + (showCountPill ? 22 : compact ? 6 : 10));
+  const children = [
+    h("ellipse", {
+      key: "shadow",
+      className: loop ? "iso-loop-shadow" : void 0,
+      cx,
+      cy: f(baseBottomY + 2),
+      rx: f(halfW * 0.84),
+      ry: f(diamondH * 0.26),
+      fill: "var(--ink)",
+      fillOpacity: 0.06
+    }),
+    ...layers.map((layer, idx) => {
+      const lh = layer.flatBase ? Math.round(m.lh * 0.45 * 10) / 10 : m.lh;
+      const y = baseBottomY - ((layer.yOffset || 0) + (layer.hoverGap || 0)) - diamondH - lh;
+      return renderIsoBrickLayer(h, {
+        key: `layer-${idx}`,
+        cx,
+        y,
+        a,
+        kind: layer.kind,
+        flatBase: Boolean(layer.flatBase),
+        animRole: layer.animRole || "",
+        snapDy: layer.snapDy || 0
+      });
+    })
+  ];
+  if (showCountPill) {
+    children.push(
+      h("rect", {
+        key: "count-bg",
+        x: cx - 24,
+        y: H - 18,
+        width: 48,
+        height: 16,
+        rx: 8,
+        fill: "var(--card)",
+        stroke: "var(--line2)",
+        strokeWidth: 1
+      }),
+      h("text", {
+        key: "count-txt",
+        x: cx,
+        y: H - 7,
+        textAnchor: "middle",
+        fontSize: 10.5,
+        fontWeight: 600,
+        fill: "var(--ink2)"
+      }, `\u5171 ${totalCount} \u5757`)
+    );
+  }
+  return h("svg", {
+    className: `pf8_pc pf8_iso_svg ${className}`.trim(),
+    viewBox: `0 0 ${W} ${H}`,
+    ...layers.length > 1 || !compact ? { width: W, height: H } : {},
+    ...role ? { role } : {},
+    ...ariaLabel ? { "aria-label": ariaLabel } : { "aria-hidden": "true" }
+  }, ...children);
 }
 function createLego(React2) {
   const h = React2.createElement;
   return function Lego({ kinds = ["have"], className = "", label }) {
     const list3 = normaliseKinds(kinds);
-    const { step, viewBox } = legoGeometry(list3.length);
-    const text16 = label || [...new Set(list3.map((kind) => LEGO_LABELS[kind]))].join("\uFF0C");
-    return h(
-      "svg",
-      { className: `pf8_pc ${className}`.trim(), viewBox, role: "img", "aria-label": text16 },
-      ...list3.map((kind, index) => h("path", { key: index, className: kind, transform: `translate(${index * step})`, d: BRICK_PATH }))
-    );
+    const text16 = label !== void 0 ? label : [...new Set(list3.map((kind) => LEGO_LABELS[kind]))].join("\uFF0C");
+    const ariaProps = text16 ? { role: "img", ariaLabel: text16 } : { role: "img", ariaLabel: void 0 };
+    if (list3.length === 1) {
+      const a = 14.2;
+      const m = getRectBrickMetrics(a);
+      const halfW = (m.ux + m.vx) / 2;
+      const cx = Math.ceil(halfW + 6);
+      const padTop = Math.ceil(m.sh + 5.5);
+      const baseBottom = padTop + m.uy + m.vy + m.lh;
+      const W = cx * 2;
+      const H = Math.ceil(baseBottom + 4.5);
+      return h(
+        "svg",
+        {
+          className: `pf8_pc pf8_iso_svg ${className}`.trim(),
+          viewBox: `0 0 ${W} ${H}`,
+          role: "img",
+          "aria-label": text16 || LEGO_LABELS[list3[0]] || "\u79EF\u6728"
+        },
+        h("ellipse", {
+          key: "shadow",
+          cx,
+          cy: f(baseBottom + 1.8),
+          rx: f(halfW * 0.82),
+          ry: f((m.uy + m.vy) * 0.25),
+          fill: "var(--ink)",
+          fillOpacity: 0.06
+        }),
+        renderIsoBrickLayer(h, { key: "single", cx, y: padTop, a, kind: list3[0] })
+      );
+    }
+    const layers = buildLayersFromKinds(list3, { compact: true, loop: false });
+    return renderIsoStackSvg(h, {
+      layers,
+      a: 16.5,
+      totalCount: list3.length,
+      compact: true,
+      loop: false,
+      className: `pf8_iso_stack ${className}`.trim(),
+      role: "img",
+      ariaLabel: ariaProps.ariaLabel || LEGO_LABELS[list3[0]] || "\u62FC\u88C5\u79EF\u6728"
+    });
+  };
+}
+function createIsoStack(React2) {
+  const h = React2.createElement;
+  return function IsoStack({ blocks = [], planKind = "", compact = false, loop = true, className = "" }) {
+    if (planKind === "native") {
+      const w = compact ? 56 : 112;
+      const ht = compact ? 48 : 88;
+      return h(
+        "svg",
+        {
+          className: `pf8_iso_native ${className}`.trim(),
+          width: w,
+          height: ht,
+          viewBox: "0 0 112 88",
+          fill: "none",
+          "aria-hidden": "true"
+        },
+        h("circle", { cx: 56, cy: 40, r: 24, stroke: "var(--line2)", strokeWidth: 2, fill: "var(--card)" }),
+        h("circle", { cx: 56, cy: 40, r: 11, stroke: "var(--ink2)", strokeWidth: 2, fill: "var(--subtle)" }),
+        h("text", { x: 56, y: 79, textAnchor: "middle", fontSize: 11, fill: "var(--ink3)" }, "\u5BBF\u4E3B\u81EA\u5E26 \xB7 \u514D\u88C5\u63D2\u4EF6")
+      );
+    }
+    const mappedKinds = (Array.isArray(blocks) ? blocks : []).filter((b) => b && b.kind !== "native").map((b) => b.kind === "have" && b.installed ? "done" : KINDS.has(b.kind) ? b.kind : "have");
+    const fallbackKinds = planKind === "gap" ? ["build"] : planKind === "combo" ? ["have", "have"] : planKind === "hybrid" ? ["done", "have", "build"] : ["have"];
+    const list3 = mappedKinds.length ? mappedKinds : fallbackKinds;
+    const layers = buildLayersFromKinds(list3, { compact, loop });
+    return renderIsoStackSvg(h, {
+      layers,
+      a: compact ? 17 : 32,
+      totalCount: list3.length,
+      compact,
+      loop,
+      className: `pf8_iso_stack ${className}`.trim()
+    });
   };
 }
 
@@ -3100,14 +3403,21 @@ var HOME_LEGEND = Object.freeze([
   { kind: "ghost", text: "\u4E0D\u7528\u88C5\uFF0C\u6216\u8FD8\u6CA1\u8F6E\u5230" },
   { kind: "slot", text: "\u7A7A\u7740\u7684\u4F4D\u7F6E\uFF0C\u6216\u6CA1\u8BFB\u5230" }
 ]);
-function renderLegend({ h, Lego, kinds }) {
-  const visible = new Set(items2(kinds));
-  const rows = HOME_LEGEND.filter((item) => visible.has(item.kind));
-  if (!rows.length) return null;
+function renderLegend({ h, Lego }) {
+  const rows = [
+    { kind: "done", text: "\u672C\u673A\u5DF2\u88C5\u597D" },
+    { kind: "have", text: "\u793E\u533A\u73B0\u6210\u53EF\u76F4\u88C5" },
+    { kind: "build", text: "\u8FD8\u6CA1\u73B0\u6210\u7684\uFF0C\u966A\u4F60\u4E00\u8D77\u505A" }
+  ];
   return h(
     "div",
-    { className: "pf8_key", "aria-label": "\u79EF\u6728\u989C\u8272\u7684\u610F\u601D" },
-    ...rows.map((item) => h("span", { key: item.kind }, h(Lego, { kinds: [item.kind], label: item.text }), item.text))
+    { className: "pf8_color_legend", "aria-label": "\u79EF\u6728\u4E09\u8272\u542B\u4E49" },
+    ...rows.map((item) => h(
+      "span",
+      { key: item.kind, className: "pf8_legend_item" },
+      h(Lego, { kinds: [item.kind], label: item.text }),
+      h("span", null, item.text)
+    ))
   );
 }
 function renderExamples({ h, Lego, onPick, onStore, disabled }) {
@@ -3145,45 +3455,56 @@ function renderExamples({ h, Lego, onPick, onStore, disabled }) {
     h("div", { className: "pf8_ways" }, ...ways)
   );
 }
-function renderMine({ h, Lego, installed, updatesSummary = null, onOpenUpdates = null }) {
+function renderMine({ h, installed, updatesSummary = null, onOpenUpdates = null }) {
   const summaryItems = items2(updatesSummary?.items).filter((item) => item && text7(item.id));
   if (summaryItems.length && typeof onOpenUpdates === "function") {
-    const updatableCount = Number.isSafeInteger(updatesSummary.updatableCount) ? updatesSummary.updatableCount : summaryItems.filter((item) => item.hasUpdate).length;
-    const brickKind = (item) => {
-      if (item.justUpdated) return "done";
-      if (item.hasUpdate) return item.sourceKind === "file" || item.startupCritical || item.selfUpdate || item.incompatibleReason ? "build" : "have";
-      return "seen";
-    };
-    const brickLabel = (item) => {
-      const name = text7(item.title) || item.id;
-      if (item.justUpdated) return `${name}\uFF08${item.installed} \xB7 \u521A\u521A\u66F4\u65B0\uFF09`;
-      if (item.hasUpdate) return `${name}\uFF08${item.installed} \u2192 ${item.targetVersion || ""} \u53EF\u66F4\u65B0\uFF09`;
-      return `${name}\uFF08${item.installed || "\u5DF2\u5B89\u88C5"}\uFF09`;
-    };
+    const updatableItems = summaryItems.filter((item) => item.hasUpdate);
+    const updatableCount = Number.isSafeInteger(updatesSummary.updatableCount) ? updatesSummary.updatableCount : updatableItems.length;
+    const isAttn = (item) => item.hasUpdate && (item.sourceKind === "file" || item.startupCritical || item.selfUpdate || item.incompatibleReason);
+    const attnCount = updatableItems.filter(isAttn).length;
+    const haveCount = Math.max(0, updatableCount - attnCount);
+    const okCount = Math.max(1, summaryItems.length - updatableCount);
     return h(
-      "div",
-      { className: "pf8_mine", "aria-label": "\u4F60\u7684 DSH \u73B0\u5728\u88C5\u7740\u7684\u63D2\u4EF6" },
+      "aside",
+      { className: "pf8_mine pf8_upd_card", "aria-label": "\u4F60\u7684 DSH \u73B0\u5728\u88C5\u7740\u7684\u63D2\u4EF6" },
       h(
         "div",
-        { className: "pf8_rows" },
-        ...summaryItems.map((item, index) => h("button", {
-          key: `${item.id}-${index}`,
-          type: "button",
-          className: "pf8_brick_btn",
-          title: brickLabel(item),
-          "aria-label": brickLabel(item),
-          onClick: () => onOpenUpdates(item.id)
-        }, h(Lego, { kinds: [brickKind(item)], label: brickLabel(item) }))),
-        h(Lego, { kinds: ["slot"], label: "\u7A7A\u7740\u7684\u4F4D\u7F6E" })
+        { className: "pf8_upd_card_hd" },
+        h("b", null, "\u672C\u673A\u5DF2\u88C5 ", h("span", { className: "tnum" }, String(summaryItems.length)), " \u4E2A"),
+        h("span", { className: updatableCount > 0 ? "" : "is_calm" }, updatableCount > 0 ? `${updatableCount} \u4E2A\u6709\u65B0\u7248` : "\u5168\u90E8\u5DF2\u662F\u6700\u65B0")
       ),
       h(
-        "p",
-        null,
-        "\u4F60\u7684 DSH \u73B0\u5728\u88C5\u7740 ",
-        h("b", null, String(summaryItems.length)),
-        " \u4E2A\u63D2\u4EF6\uFF0C",
-        updatableCount > 0 ? h("span", null, "\u5176\u4E2D ", h("b", null, String(updatableCount)), " \u4E2A\u6709\u65B0\u7248\u3002") : "\u5168\u90E8\u5DF2\u662F\u6700\u65B0\u3002"
+        "div",
+        { className: "pf8_meter", "aria-hidden": "true" },
+        h("span", { className: "m-ok", style: { flex: okCount } }),
+        haveCount > 0 ? h("span", { className: "m-have", style: { flex: haveCount } }) : null,
+        attnCount > 0 ? h("span", { className: "m-build", style: { flex: attnCount } }) : null
       ),
+      updatableItems.length ? h(
+        "div",
+        { className: "pf8_upd_mini_list" },
+        ...updatableItems.slice(0, 3).map((item, index) => {
+          const name = text7(item.title) || item.id;
+          const dotCls = isAttn(item) ? "dot build" : "dot";
+          return h(
+            "button",
+            {
+              key: `${item.id}-${index}`,
+              type: "button",
+              className: "pf8_upd_mini_row",
+              onClick: () => onOpenUpdates(item.id)
+            },
+            h(
+              "span",
+              { className: "pf8_upd_mini_name" },
+              h("i", { className: dotCls, "aria-hidden": "true" }),
+              name,
+              item.sourceKind === "file" ? h("small", { style: { color: "var(--ink3)" } }, " (.tgz)") : null
+            ),
+            h("span", { className: "ver tnum" }, `${item.installed || ""} \u2192 ${item.targetVersion || ""}`)
+          );
+        })
+      ) : h("p", { className: "pf8_upd_calm_note" }, "\u540E\u53F0\u6BCF 30 \u5206\u949F\u9759\u9ED8\u5DE1\u68C0\uFF0C\u6709\u517C\u5BB9\u65B0\u7248\u4F1A\u5728\u8FD9\u91CC\u70B9\u540D\u63D0\u9192\u3002"),
       h("button", {
         type: "button",
         className: `pf8_mine_cta${updatableCount > 0 ? "" : " is_calm"}`,
@@ -3194,50 +3515,64 @@ function renderMine({ h, Lego, installed, updatesSummary = null, onOpenUpdates =
   const list3 = items2(installed).filter((name) => text7(name).trim());
   if (!list3.length) return null;
   return h(
-    "div",
-    { className: "pf8_mine", "aria-label": "\u4F60\u7684 DSH \u73B0\u5728\u88C5\u7740\u7684\u63D2\u4EF6" },
+    "aside",
+    { className: "pf8_mine pf8_upd_card", "aria-label": "\u4F60\u7684 DSH \u73B0\u5728\u88C5\u7740\u7684\u63D2\u4EF6" },
     h(
       "div",
-      { className: "pf8_rows" },
-      ...list3.map((name, index) => h(Lego, { key: `${name}-${index}`, kinds: ["seen"], label: `${name}\uFF0C\u88C5\u7740` })),
-      h(Lego, { kinds: ["slot"], label: "\u7A7A\u7740\u7684\u4F4D\u7F6E" })
+      { className: "pf8_upd_card_hd" },
+      h("b", null, "\u672C\u673A\u5DF2\u88C5 ", h("span", { className: "tnum" }, String(list3.length)), " \u4E2A"),
+      h("span", { className: "is_calm" }, "\u5168\u90E8\u5DF2\u5C31\u7EEA")
     ),
-    h("p", null, "\u4F60\u7684 DSH \u73B0\u5728\u88C5\u7740 ", h("b", null, String(list3.length)), " \u4E2A\u63D2\u4EF6\uFF0C\u4E00\u5757\u662F\u4E00\u4E2A\u3002"),
-    h("p", null, "\u7A7A\u7740\u7684\u90A3\u4E00\u683C\uFF0C\u7559\u7ED9\u4F60\u4E0B\u4E00\u4EF6\u60F3\u505A\u7684\u4E8B\u3002")
+    h(
+      "div",
+      { className: "pf8_meter", "aria-hidden": "true" },
+      h("span", { className: "m-ok", style: { flex: list3.length } })
+    ),
+    h(
+      "p",
+      { className: "pf8_upd_calm_note" },
+      list3.slice(0, 3).join(" \xB7 "),
+      list3.length > 3 ? ` \u7B49 ${list3.length} \u6B3E` : "",
+      "\uFF0C\u505A\u65B0\u65B9\u6848\u65F6\u4F18\u5148\u76F4\u63A5\u590D\u7528\u3002"
+    )
   );
 }
 
 // src/v8-home-view.js
 var text8 = (value) => typeof value === "string" ? value : "";
 var items3 = (value) => Array.isArray(value) ? value : [];
-var displayName3 = (value) => {
-  const name = text8(value);
-  const hash = name.lastIndexOf("#");
-  return hash >= 0 ? name.slice(hash + 1) : name;
-};
 var countText = (value) => Number.isSafeInteger(value) && value >= 0 ? value.toLocaleString("en-US") : "0";
 var short = (value, limit = 42) => {
   const line = text8(value).replace(/\s+/g, " ").trim();
   return line.length > limit ? `${line.slice(0, limit)}\u2026` : line;
 };
+var STORE_CATEGORY_PLAIN_DESC = {
+  office: "\u5F85\u529E\u770B\u677F\u3001\u6587\u732E\u68C0\u7D22\u4E0E PDF \u53D1\u7968\u6C47\u8868",
+  content: "Markdown \u5468\u62A5\u3001\u6D41\u7A0B\u56FE\u3001\u8868\u683C\u4E0E\u8BED\u97F3\u542C\u5199",
+  knowledge: "\u8DE8\u9879\u76EE\u7ECF\u9A8C\u8BB0\u5FC6\u3001\u63D0\u793A\u8BCD\u4E0E\u590D\u76D8\u5C0F\u5E2E\u624B",
+  experience: "\u4E13\u6CE8\u6A21\u5F0F\u3001\u756A\u8304\u949F\u63D0\u9192\u4E0E\u6E05\u723D\u9605\u8BFB\u6392\u7248",
+  ui: "\u4E13\u6CE8\u6A21\u5F0F\u3001\u756A\u8304\u949F\u63D0\u9192\u4E0E\u6E05\u723D\u9605\u8BFB\u6392\u7248",
+  dev: "\u624B\u673A\u5B89\u5168\u8FDE\u7535\u8111\u6865\u3001\u4EE3\u7801\u6539\u52A8\u5BF9\u7167\u67E5\u770B",
+  model: "\u6A21\u578B\u8D39\u7387\u7EDF\u8BA1\u3001\u5BF9\u8BDD\u5BFC\u5165\u4E0E\u7528\u91CF\u63A7\u5236"
+};
 var PLAN_STATES = {
-  native: { lego: "ghost", say: "\u7ED9\u4E86\u89E3\u6CD5\uFF1A\u4E0D\u7528\u88C5" },
-  single: { lego: "have", say: "\u7ED9\u4E86\u89E3\u6CD5\uFF1A\u88C5\u4E00\u4E2A" },
-  combo: { lego: "have", say: "\u7ED9\u4E86\u89E3\u6CD5\uFF1A\u62FC\u51E0\u4E2A" },
-  hybrid: { lego: "build", say: "\u7ED9\u4E86\u89E3\u6CD5\uFF1A\u62FC\u51E0\u4E2A" },
-  gap: { lego: "build", say: "\u7ED9\u4E86\u89E3\u6CD5\uFF1A\u8981\u81EA\u5DF1\u505A" }
+  native: { lego: "ghost", dot: "is-native", say: "\u7ED9\u4E86\u89E3\u6CD5\uFF1A\u4E0D\u7528\u88C5" },
+  single: { lego: "have", dot: "is-have", say: "\u7ED9\u4E86\u89E3\u6CD5\uFF1A\u88C5\u4E00\u4E2A" },
+  combo: { lego: "have", dot: "is-have", say: "\u7ED9\u4E86\u89E3\u6CD5\uFF1A\u62FC\u51E0\u4E2A" },
+  hybrid: { lego: "build", dot: "is-build", say: "\u7ED9\u4E86\u89E3\u6CD5\uFF1A\u62FC\u51E0\u4E2A" },
+  gap: { lego: "build", dot: "is-build", say: "\u7ED9\u4E86\u89E3\u6CD5\uFF1A\u8981\u81EA\u5DF1\u505A" }
 };
 var historyState = (record2) => {
   const feedback = record2?.lastFeedback;
   if (feedback?.type === "result") {
-    if (feedback.outcome === "complete") return { lego: "done", say: "\u5DF2\u7ECF\u505A\u6210\u4E86" };
-    if (feedback.outcome === "partial") return { lego: "build", say: "\u505A\u5230\u4E00\u534A\uFF0C\u8FD8\u80FD\u63A5\u7740\u505A" };
-    if (feedback.outcome === "blocked") return { lego: "slot", say: "\u4E0A\u6B21\u6CA1\u505A\u6210" };
+    if (feedback.outcome === "complete") return { lego: "done", dot: "is-ok", say: "\u5DF2\u7ECF\u505A\u6210\u4E86" };
+    if (feedback.outcome === "partial") return { lego: "build", dot: "is-build", say: "\u505A\u5230\u4E00\u534A\uFF0C\u8FD8\u80FD\u63A5\u7740\u505A" };
+    if (feedback.outcome === "blocked") return { lego: "slot", dot: "is-native", say: "\u4E0A\u6B21\u6CA1\u505A\u6210" };
   }
   const plan = PLAN_STATES[text8(record2?.planKind)];
   if (plan) return plan;
-  if (text8(record2?.stage) === "understand") return { lego: "slot", say: "\u8FD8\u6CA1\u7ED9\u65B9\u6848" };
-  return { lego: "slot", say: "\u8FD8\u6CA1\u67E5\u5B8C" };
+  if (text8(record2?.stage) === "understand") return { lego: "slot", dot: "is-native", say: "\u8FD8\u6CA1\u7ED9\u65B9\u6848" };
+  return { lego: "slot", dot: "is-native", say: "\u8FD8\u6CA1\u67E5\u5B8C" };
 };
 var searchTime = (value) => {
   const milliseconds = Date.parse(value);
@@ -3254,6 +3589,7 @@ var dateOnly = (value) => {
 function createHomeView(React2) {
   const h = React2.createElement;
   const Lego = createLego(React2);
+  const IsoStack = createIsoStack(React2);
   return function HomeView({
     state,
     controller,
@@ -3278,17 +3614,25 @@ function createHomeView(React2) {
     tokenSavings = null,
     onOpenLedger = null
   }) {
+    const [searchMode, setSearchMode] = typeof React2.useState === "function" ? React2.useState("ask") : ["ask", () => {
+    }];
     const history = items3(state.history).filter((record2) => record2 && typeof record2 === "object");
     const used = history.length > 0 || Boolean(state.plan) || Boolean(state.taskId);
     const request = text8(state.homeRequest);
+    const isDirectSearch = searchMode === "search";
+    const openCommunity = (intent) => onCommunity?.(intent);
     const submit = () => {
-      if (!busy && modelReady && request.trim()) void controller.searchHome();
+      if (busy) return;
+      if (isDirectSearch) {
+        openCommunity({ categoryId: "", query: request.trim() });
+        return;
+      }
+      if (modelReady && request.trim()) void controller.searchHome();
     };
     const pickExample = (value) => {
       if (typeof controller.prepareHomeExample === "function") controller.prepareHomeExample(value);
       else if (!text8(state.homeRequest).trim()) controller.setHomeRequest(value);
     };
-    const openCommunity = (intent) => onCommunity?.(intent);
     const total = Number.isSafeInteger(overview?.total) && overview.total >= 0 ? overview.total : 0;
     const snapshotDate = dateOnly(overview?.fetchedAt);
     const categories = items3(overview?.categories).filter((item) => text8(item?.label) && Number.isSafeInteger(item?.count)).sort((left, right) => right.count - left.count).slice(0, 6);
@@ -3301,23 +3645,18 @@ function createHomeView(React2) {
     const pending = !state.searching && !finished && state.plan ? { title: text8(state.plan.title) || text8(state.intent?.goal), action: typeof controller.showFind === "function" ? () => controller.showFind() : null } : null;
     const meta = used ? `\u4F60\u4EA4\u4EE3\u8FC7 ${stories} \u4EF6\u4E8B` : "\u6211\u662F\u4F4F\u5728 DSH \u91CC\u7684\u63D2\u4EF6\u4E13\u5BB6\u3002\u8BF4\u4E00\u53E5\u5C31\u884C\uFF0C\u5269\u4E0B\u7684\u6211\u6765\u3002";
     const savedTotal = Number.isSafeInteger(tokenSavings?.totalTokens) && tokenSavings.totalTokens > 0 ? tokenSavings.totalTokens : 0;
-    const eyebrowMeta = savedTotal > 0 ? h(
-      "div",
-      { className: "pf8_meta_row" },
-      h("p", { className: "pf8_meta" }, meta),
-      h(
-        "button",
-        {
-          type: "button",
-          className: "pf8_eyebrow_ledger",
-          onClick: () => onOpenLedger?.(),
-          "aria-label": `\u67E5\u770B\u7D2F\u8BA1\u5DF2\u7701\u7EA6 ${formatWanTokens(savedTotal)} Token \u8BE6\u60C5`
-        },
-        h(Lego, { kinds: ["done"], label: "" }),
-        h("span", null, "\u7D2F\u8BA1\u5DF2\u7701\u7EA6 ", h("b", null, formatWanTokens(savedTotal)), " Token"),
-        h("span", { className: "pf8_eyebrow_more", "aria-hidden": "true" }, "\u203A")
-      )
-    ) : h("p", { className: "pf8_meta" }, meta);
+    const eyebrowLedger = savedTotal > 0 ? h(
+      "button",
+      {
+        type: "button",
+        className: "pf8_eyebrow_ledger",
+        onClick: () => onOpenLedger?.(),
+        "aria-label": `\u67E5\u770B\u7D2F\u8BA1\u5DF2\u7701\u7EA6 ${formatWanTokens(savedTotal)} Token \u8BE6\u60C5`
+      },
+      h(Lego, { kinds: ["done"], label: "" }),
+      h("span", null, "\u7D2F\u8BA1\u5DF2\u7701\u7EA6 ", h("b", null, formatWanTokens(savedTotal)), " Token"),
+      h("span", { className: "pf8_eyebrow_more", "aria-hidden": "true" }, "\u203A")
+    ) : null;
     const hero = pending ? h(
       "h1",
       { className: "pf8_line", id: "pfv_home_title" },
@@ -3333,13 +3672,17 @@ function createHomeView(React2) {
       const revisionId = text8(record2.latestRevisionId) || text8(record2.revisionId);
       const canOpen = Boolean(taskId && typeof controller.openTask === "function");
       const rowBody = [
-        h("b", null, short(label, 40)),
-        h("small", null, when ? `${kind.say}\uFF0C${when}` : kind.say)
+        h(
+          "div",
+          { key: "main", className: "pf8_row_main" },
+          h("b", null, h("i", { className: `pf8_dot_tag ${kind.dot}`, "aria-hidden": "true" }), short(label, 40)),
+          h("small", null, when ? `${kind.say}\uFF0C${when}` : kind.say)
+        ),
+        canOpen ? h("span", { key: "act", className: "pf8_row_ver", "aria-hidden": "true" }, "\u56DE\u770B \u203A") : null
       ];
       return h(
         "li",
         { key: taskId || text8(record2.id) || index },
-        h("span", { className: "pf8_g" }, h(Lego, { kinds: [kind.lego], label: `${kind.say}\uFF0C${label}` })),
         canOpen ? h("button", {
           type: "button",
           className: "pf8_row",
@@ -3361,13 +3704,13 @@ function createHomeView(React2) {
           onClick: () => onFeatured?.(text8(entry.id)),
           "aria-label": `\u67E5\u770B\u7CBE\u9009\uFF1A${text8(entry.title)}`
         },
-        h(Lego, { kinds: ["have"], label: "\u73B0\u6210\u7684\u63D2\u4EF6" }),
         h(
           "span",
-          null,
+          { className: "pf8_row_main" },
           h("b", null, text8(entry.title)),
           text8(entry.subtitle) ? h("small", null, text8(entry.subtitle)) : null
-        )
+        ),
+        text8(entry.version) ? h("span", { className: "pf8_row_ver mono" }, text8(entry.version)) : null
       )
     ))) : null;
     const historyBlock = historyRows.length ? h("ul", { className: "pf8_past" }, ...historyRows) : used ? h("p", { className: "pf8_fine" }, "\u8FD9\u6B21\u8FD8\u6CA1\u6709\u7559\u4E0B\u53EF\u4EE5\u56DE\u770B\u7684\u8BB0\u5F55\u3002") : h(
@@ -3390,20 +3733,6 @@ function createHomeView(React2) {
         h("span", { className: "pf8_part pf8_new" }, h("code", null, "\u6BCF\u5468\u4E94\u81EA\u52A8\u6C47\u603B"), h("small", null, "\u73B0\u6210\u7684\u90FD\u6CA1\u6709\uFF0C\u8FD9\u4E00\u5757\u4E00\u8D77\u505A"))
       )
     );
-    const legendKinds = /* @__PURE__ */ new Set();
-    if (featuredList) legendKinds.add("have");
-    if (!opportunityCard && fallbackIdea) legendKinds.add("build");
-    if (installed.length || items3(updatesSummary?.items).length) {
-      legendKinds.add("seen");
-      legendKinds.add("slot");
-    }
-    if (items3(updatesSummary?.items).some((item) => item.hasUpdate)) {
-      legendKinds.add("have");
-      legendKinds.add("build");
-    }
-    if (items3(updatesSummary?.items).some((item) => item.justUpdated)) legendKinds.add("done");
-    for (const record2 of history.slice(0, 4)) legendKinds.add(historyState(record2).lego);
-    if (!used) for (const way of HOME_WAYS) for (const block of way.blocks) for (const kind of block.kinds) legendKinds.add(kind);
     const ideaLabel = fallbackIdea?.suggested ? "\u731C\u4F60\u559C\u6B22" : "\u8BD5\u8BD5\u8FD9\u4E2A";
     const ideaCard = !opportunityCard && fallbackIdea ? h(
       "div",
@@ -3411,7 +3740,7 @@ function createHomeView(React2) {
       h(
         "article",
         { className: "pf8_idea" },
-        h(Lego, { kinds: ["build"], label: "\u8FD8\u6CA1\u6709\uFF0C\u8981\u4E00\u8D77\u505A" }),
+        h("div", { className: "pf8_g_iso" }, h(IsoStack, { planKind: "gap", compact: true, loop: false })),
         h("h3", null, text8(fallbackIdea.title)),
         h("p", { className: "pf8_idea_benefit" }, text8(fallbackIdea.benefit)),
         h("p", { className: "pf8_fine" }, `${text8(fallbackIdea.basis)}${text8(fallbackIdea.reason) ? `\uFF0C${text8(fallbackIdea.reason)}` : ""}`),
@@ -3436,6 +3765,7 @@ function createHomeView(React2) {
           { className: "pf8_top" },
           h(Lego, { kinds: ["mark"], className: "pf8_brand", label: "\u53D1\u73B0\u597D\u63D2\u4EF6" }),
           h("strong", null, "\u53D1\u73B0\u597D\u63D2\u4EF6"),
+          eyebrowLedger,
           h(
             "nav",
             null,
@@ -3458,7 +3788,7 @@ function createHomeView(React2) {
             h(
               "div",
               null,
-              eyebrowMeta,
+              h("p", { className: "pf8_meta" }, meta),
               hero,
               autoRecap ? h(
                 "div",
@@ -3493,6 +3823,21 @@ function createHomeView(React2) {
                 }, "\u53D6\u6D88\u6307\u5B9A")
               ) : null,
               h(
+                "div",
+                { className: "pf8_mode_row", role: "group", "aria-label": "\u8F93\u5165\u6A21\u5F0F" },
+                h("button", {
+                  type: "button",
+                  className: `pf8_mode_pill${!isDirectSearch ? " active" : ""}`,
+                  onClick: () => setSearchMode("ask")
+                }, "\u6309\u4EFB\u52A1\u627E\u65B9\u6848"),
+                h("button", {
+                  type: "button",
+                  className: `pf8_mode_pill${isDirectSearch ? " active" : ""}`,
+                  "data-pf-return-key": "home-store-mode-search",
+                  onClick: () => setSearchMode("search")
+                }, total ? `\u76F4\u63A5\u641C ${countText(total)} \u4E2A\u63D2\u4EF6` : "\u76F4\u63A5\u641C\u63D2\u4EF6\u5546\u5E97")
+              ),
+              h(
                 "form",
                 { className: "pf8_ask", onSubmit: (event) => {
                   event.preventDefault();
@@ -3507,16 +3852,21 @@ function createHomeView(React2) {
                   value: request,
                   maxLength: 6e3,
                   disabled: busy || locked,
-                  placeholder: used ? "\u4E0B\u4E00\u4EF6\u60F3\u505A\u6210\u7684\u4E8B" : "\u8BF4\u4E00\u4EF6\u4F60\u60F3\u505A\u6210\u7684\u4E8B",
+                  placeholder: isDirectSearch ? "\u8F93\u5165\u5305\u540D\u3001\u4F5C\u8005\u6216\u5173\u952E\u8BCD\u76F4\u641C\u5546\u5E97\u2026" : used ? "\u4E0B\u4E00\u4EF6\u60F3\u505A\u6210\u7684\u4E8B" : "\u8BF4\u4E00\u4EF6\u4F60\u60F3\u505A\u6210\u7684\u4E8B",
                   onChange: (event) => controller.setHomeRequest(event.target.value),
                   onKeyDown: shortcut
                 }),
                 h("button", {
                   type: "submit",
                   className: "pf8_send",
-                  disabled: busy || !modelReady || !request.trim(),
-                  "aria-label": "\u5E2E\u6211\u627E\u65B9\u6848"
-                }, h("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" }, h("path", { d: "M8 13V3M3.5 7.5 8 3l4.5 4.5" })))
+                  disabled: busy || (isDirectSearch ? false : !modelReady || !request.trim()),
+                  "aria-label": isDirectSearch ? "\u641C\u7D22\u5546\u5E97" : "\u5E2E\u6211\u627E\u65B9\u6848"
+                }, isDirectSearch ? h(
+                  "svg",
+                  { viewBox: "0 0 16 16", "aria-hidden": "true" },
+                  h("circle", { cx: 7, cy: 7, r: 4.5, fill: "none", stroke: "currentColor", strokeWidth: 1.8 }),
+                  h("path", { d: "m10.5 10.5 3 3", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" })
+                ) : h("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" }, h("path", { d: "M8 13V3M3.5 7.5 8 3l4.5 4.5" })))
               ),
               used ? h(
                 "div",
@@ -3549,6 +3899,7 @@ function createHomeView(React2) {
                   homeInput.current?.focus?.();
                 }
               }),
+              renderLegend({ h, Lego }),
               state.homeWarning ? h("p", { className: "pf8_meta", role: "status" }, text8(state.homeWarning)) : null,
               state.bootstrapLoaded && !modelReady ? h(
                 "div",
@@ -3557,9 +3908,8 @@ function createHomeView(React2) {
                 h("button", { type: "button", className: "pf8_lk", disabled: busy, onClick: () => controller.bootstrap?.() }, "\u91CD\u65B0\u8BFB\u53D6\u914D\u7F6E")
               ) : null
             ),
-            renderMine({ h, Lego, installed, updatesSummary, onOpenUpdates: onOpenUpdates || (typeof controller.showUpdates === "function" ? (id) => controller.showUpdates(void 0, id) : null) })
+            renderMine({ h, installed, updatesSummary, onOpenUpdates: onOpenUpdates || (typeof controller.showUpdates === "function" ? (id) => controller.showUpdates(void 0, id) : null) })
           ),
-          renderLegend({ h, Lego, kinds: [...legendKinds] }),
           guess ? h(
             "section",
             { className: "pf8_sec", "aria-label": "\u731C\u4F60\u9700\u8981" },
@@ -3587,7 +3937,6 @@ function createHomeView(React2) {
             ),
             historyBlock
           ),
-          // 没有可展示的精选时整块消失，连标题和调整入口一起（SPEC 第 8 节）。
           featuredList ? h(
             "section",
             { className: "pf8_sec", "aria-labelledby": "pf8_feat_title" },
@@ -3608,76 +3957,34 @@ function createHomeView(React2) {
           h(
             "header",
             null,
-            h("h2", null, "\u63D2\u4EF6\u5546\u5E97"),
-            total ? h("span", null, `\u6536\u5F55\u4E86 ${countText(total)} \u4E2A\u793E\u533A\u63D2\u4EF6\uFF0C\u6309\u7528\u9014\u5206\u6210\u516D\u7C7B`) : null,
-            h("button", { type: "button", className: "pf8_lk", "data-pf-return-key": "home-store-browse", onClick: () => openCommunity({ categoryId: "" }) }, "\u6D4F\u89C8\u5168\u90E8\u63D2\u4EF6")
+            h("h2", null, "\u901B\u63D2\u4EF6\u5546\u5E97"),
+            total ? h("span", null, `\u5171 ${countText(total)} \u4E2A\u793E\u533A\u63D2\u4EF6\uFF0C\u70B9\u4EFB\u4E00\u767D\u5361 1 \u6B65\u76F4\u8FBE\u5B8C\u6574\u5546\u5E97`) : null,
+            h("button", { type: "button", className: "pf8_lk", "data-pf-return-key": "home-store-browse", onClick: () => openCommunity({ categoryId: "" }) }, "\u6253\u5F00\u5B8C\u6574\u5546\u5E97 \u203A")
           ),
-          h(
-            "form",
-            {
-              className: "pf8_ask pf8_sm",
-              onSubmit: (event) => {
-                event.preventDefault();
-                openCommunity({ query: text8(event.currentTarget.querySelector("input")?.value).trim() });
-              }
-            },
-            h("label", { className: "pf8_sr", htmlFor: "pfv_store_search" }, "\u641C\u7D22\u63D2\u4EF6"),
-            h("input", {
-              id: "pfv_store_search",
-              type: "search",
-              maxLength: 200,
-              "data-pf-return-key": "home-store-search",
-              placeholder: "\u641C\u63D2\u4EF6\u540D\u3001\u4F5C\u8005\u6216\u7528\u9014",
-              disabled: busy
-            }),
-            h(
-              "button",
-              { type: "submit", className: "pf8_send pf8_ghostbtn", "data-pf-return-key": "home-store-search-submit", "aria-label": "\u641C\u7D22\u63D2\u4EF6", disabled: busy },
-              h(
-                "svg",
-                { viewBox: "0 0 16 16", "aria-hidden": "true" },
-                h("circle", { cx: 7, cy: 7, r: 4.5, fill: "none", stroke: "currentColor", strokeWidth: 1.8 }),
-                h("path", { d: "m10.5 10.5 3 3", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" })
-              )
-            )
-          ),
-          categories.length ? h("div", { className: "pf8_cats" }, ...categories.map((category) => h(
-            "section",
-            {
-              key: text8(category.id) || text8(category.label),
-              className: "pf8_cat",
-              "aria-label": text8(category.label)
-            },
-            h(
+          categories.length ? h("div", { className: "pf8_cats_grid" }, ...categories.map((category) => {
+            const catId = text8(category.id);
+            const desc = STORE_CATEGORY_PLAIN_DESC[catId] || text8(category.description) || "\u8FDB\u5165\u6D4F\u89C8\u8BE5\u5206\u7C7B\u5B8C\u6574\u6E05\u5355";
+            return h(
               "button",
               {
+                key: catId || text8(category.label),
                 type: "button",
-                className: "pf8_ch",
+                className: "pf8_cat_card",
                 disabled: busy,
-                "data-pf-return-key": `home-store-category-${text8(category.id) || text8(category.label)}`,
-                onClick: () => openCommunity({ categoryId: text8(category.id) }),
+                "data-pf-return-key": `home-store-category-${catId || text8(category.label)}`,
+                onClick: () => openCommunity({ categoryId: catId }),
                 "aria-label": `\u67E5\u770B\u5168\u90E8${text8(category.label)}\u63D2\u4EF6\uFF0C\u5171 ${countText(category.count)} \u4E2A`
               },
-              h("b", null, text8(category.label)),
-              h("i", null, countText(category.count)),
-              text8(category.description) ? h("small", null, text8(category.description)) : null
-            ),
-            h("ul", null, ...items3(category.previews).slice(0, 3).map((entry) => h(
-              "li",
-              { key: text8(entry.id) },
               h(
-                "button",
-                {
-                  type: "button",
-                  disabled: busy,
-                  onClick: (event) => controller.showCatalogPlugin?.("community", entry.id, event?.currentTarget),
-                  "aria-label": `\u67E5\u770B ${displayName3(entry.name)} \u7684\u8BE6\u60C5`
-                },
-                h("code", null, displayName3(entry.name)),
-                h("span", null, text8(entry.summary) || "\u4F5C\u8005\u5C1A\u672A\u63D0\u4F9B\u7528\u9014\u8BF4\u660E\u3002")
-              )
-            )))
-          ))) : h("p", { className: "pf8_fine" }, "\u793E\u533A\u76EE\u5F55\u8FD9\u6B21\u6CA1\u8BFB\u5230\uFF0C\u7A0D\u540E\u53EF\u4EE5\u518D\u6253\u5F00\u770B\u770B\u3002")
+                "div",
+                { className: "pf8_cat_top" },
+                h("b", null, text8(category.label)),
+                h("span", { className: "tnum" }, countText(category.count))
+              ),
+              h("div", { className: "pf8_cat_desc" }, desc),
+              h("div", { className: "pf8_cat_go" }, "\u8FDB\u5165\u5546\u5E97\u770B\u5168\u90E8 \u203A")
+            );
+          })) : h("p", { className: "pf8_fine" }, "\u793E\u533A\u76EE\u5F55\u8FD9\u6B21\u6CA1\u8BFB\u5230\uFF0C\u7A0D\u540E\u53EF\u4EE5\u518D\u6253\u5F00\u770B\u770B\u3002")
         ),
         h(
           "footer",
@@ -4768,6 +5075,7 @@ function sourceFunnelSteps({ discovery, candidates, plan } = {}) {
 function createPlanSurface(React2) {
   const h = React2.createElement;
   const Lego = createLego(React2);
+  const IsoStack = createIsoStack(React2);
   const brick = (kind, label) => h(Lego, { kinds: [kind], label: label || BLOCK_STATE[kind] || "" });
   const actionButton = (action) => h("button", {
     key: action.label,
@@ -4848,13 +5156,14 @@ function createPlanSurface(React2) {
     blocks.forEach((block, index) => {
       if (index > 0) blockChildren.push(h("span", { key: `conn-${index}`, className: "pf8_conn", "aria-hidden": "true" }, "+"));
       const stateLabel = block.kind === "have" && block.installed ? "\u5DF2\u88C5\u597D\uFF0C\u80FD\u76F4\u63A5\u7528" : BLOCK_STATE[block.kind] || "";
+      const brickKind = block.kind === "have" && block.installed ? "done" : block.kind === "native" ? "ghost" : block.kind;
       blockChildren.push(h(
         "div",
         { key: `${block.kind}-${index}`, className: `pf8_blk ${block.kind}${block.installed ? " pf8_blk_installed" : ""}` },
         h(
           "div",
           { className: "pf8_blk_top" },
-          h("span", { className: "pf8_blk_studs", "aria-hidden": "true" }, h("i", null), h("i", null)),
+          h(Lego, { kinds: [brickKind], className: "pf8_blk_iso", label: "" }),
           h("span", { className: "pf8_bstat" }, stateLabel)
         ),
         h("code", null, text12(block.name)),
@@ -4864,18 +5173,37 @@ function createPlanSurface(React2) {
     });
     const cardTag = embedded ? "div" : "article";
     const cardProps = embedded ? { className: "pf8_tentative" } : { className: `pf8_card${compact ? " pf8_card_mini" : ""}`, "aria-label": "\u89E3\u6CD5\u5361", id: "pf8_card" };
-    return h(
-      cardTag,
-      cardProps,
-      text12(request) ? h("p", { className: "pf8_q" }, quoteLabel, h("b", null, `\u300C${text12(request)}\u300D`)) : null,
-      text12(understanding) && understanding !== request ? h("p", { className: "pf8_q pf8_under" }, "\u6211\u7684\u7406\u89E3\uFF1A", h("b", null, text12(understanding))) : null,
+    const heroHead = !compact && !embedded ? h(
+      "div",
+      { className: "pf8_plan_hero" },
+      h(
+        "div",
+        { className: "pf8_plan_hero_l" },
+        h("h1", { className: "pf8_verdict" }, text12(plan?.title) || types[0] || "\u8FD9\u4EFD\u65B9\u6848"),
+        text12(plan?.rationale) ? h("p", { className: "pf8_why" }, text12(plan.rationale)) : null
+      ),
+      h(
+        "div",
+        { className: "pf8_plan_iso_box", "aria-hidden": "true" },
+        h(IsoStack, { blocks, planKind: plan?.kind, loop: true })
+      )
+    ) : h(
+      React2.Fragment,
+      null,
       h(
         "h1",
         { className: "pf8_verdict" },
         types[1].length ? h(Lego, { kinds: types[1], label: types[0] }) : null,
         text12(plan?.title) || types[0] || "\u8FD9\u4EFD\u65B9\u6848"
       ),
-      text12(plan?.rationale) ? h("p", { className: "pf8_why" }, text12(plan.rationale)) : null,
+      text12(plan?.rationale) ? h("p", { className: "pf8_why" }, text12(plan.rationale)) : null
+    );
+    return h(
+      cardTag,
+      cardProps,
+      text12(request) ? h("p", { className: "pf8_q" }, quoteLabel, h("b", null, `\u300C${text12(request)}\u300D`)) : null,
+      text12(understanding) && understanding !== request ? h("p", { className: "pf8_q pf8_under" }, "\u6211\u7684\u7406\u89E3\uFF1A", h("b", null, text12(understanding))) : null,
+      heroHead,
       blocks.length ? h("div", { className: "pf8_fit_wrap" }, h("div", { className: "pf8_fit" }, ...blockChildren)) : null,
       showEvolution ? h(
         "div",
@@ -4903,7 +5231,7 @@ function createPlanSurface(React2) {
         h("ul", { className: "pf8_rej" }, ...rejected.map((candidate, index) => h(
           "li",
           { key: text12(candidate.id) || index },
-          brick("seen"),
+          h("span", { className: "pf8_rej_sym", "aria-hidden": "true" }, "\u2298"),
           h("code", null, text12(candidate.name) || text12(candidate.id)),
           h("span", null, text12(candidate.summary))
         )))
@@ -6131,18 +6459,12 @@ var v8Css = `
 
 /* \u2014\u2014 \u79EF\u6728 \u2014\u2014 */
 .pf_v8 .pf8_pc { --h: 1em; height: var(--h); width: auto; flex: none; vertical-align: -.19em; margin: 0 .02em 0 -.1em; overflow: visible; }
-.pf_v8 .pf8_pc path { stroke-width: 0; stroke-linejoin: round; }
-.pf_v8 .pf8_pc .have { fill: color-mix(in srgb, var(--have) 16%, transparent); stroke: var(--have); stroke-width: 1.3; }
-.pf_v8 .pf8_pc .done { fill: color-mix(in srgb, var(--ok) 72%, transparent); }
-.pf_v8 .pf8_pc .build { fill: color-mix(in srgb, var(--build) 9%, transparent); stroke: var(--build); stroke-width: 1.3; stroke-dasharray: 2.6 2.3; stroke-linecap: round; }
-.pf_v8 .pf8_pc .ghost { fill: none; stroke: var(--line2); stroke-width: 1.3; }
-.pf_v8 .pf8_pc .slot { fill: none; stroke: var(--line2); stroke-width: 1.3; stroke-dasharray: 2.6 2.3; stroke-linecap: round; }
-.pf_v8 .pf8_pc .seen { fill: var(--line); }
-.pf_v8 .pf8_pc .mark { fill: var(--ink); }
+.pf_v8 .pf8_iso_svg { display: inline-block; flex: none; vertical-align: -.22em; overflow: visible; }
+.pf_v8 .pf8_pc path { stroke-linejoin: round; }
 
 /* \u2014\u2014 \u9876\u884C \u2014\u2014 */
-.pf_v8 .pf8_top { display: flex; align-items: center; gap: 10px; margin-bottom: 56px; font-size: 14px; }
-.pf_v8 .pf8_top .pf8_pc { --h: 26px; margin: 0 -2px 0 -4px; }
+.pf_v8 .pf8_top { display: flex; align-items: center; gap: 10px; margin-bottom: 44px; font-size: 14px; flex-wrap: wrap; }
+.pf_v8 .pf8_top .pf8_pc { --h: 21px; margin: 0; }
 .pf_v8 .pf8_top strong { font-weight: 600; }
 .pf_v8 .pf8_top nav { margin-left: auto; display: flex; align-items: baseline; gap: 20px; }
 /* \u300C\u66F4\u591A\u300D\u6536\u5728 v8 \u9876\u680F\u6700\u53F3\u8FB9\uFF1A\u4E09\u4E2A\u539F\u52A8\u4F5C\u90FD\u5728\u8FD9\u91CC\uFF0C\u5916\u89C2\u4ECD\u662F\u6587\u5B57\u94FE\u63A5\u3002
@@ -6280,22 +6602,27 @@ var v8Css = `
 .pf_v8 .pf8_quiet:hover { color: var(--ink); }
 .pf_v8 .pf8_more { margin-top: 10px; font-size: 13px; color: var(--ink3); }
 
-/* \u2014\u2014 \u4F60\u4EA4\u4EE3\u8FC7\u7684\u4E8B \u2014\u2014 */
-.pf_v8 .pf8_past li { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; padding: 13px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
+/* \u2014\u2014 \u4F60\u4EA4\u4EE3\u8FC7\u7684\u4E8B\uFF08\u65E0\u5DE6\u79EF\u6728\uFF0C\u72B6\u6001\u70B9\u8BED\u4E49\uFF09 \u2014\u2014 */
+.pf_v8 .pf8_past li { border-bottom: 1px solid var(--line); }
 .pf_v8 .pf8_past li:last-child { border-bottom: 0; }
-.pf_v8 .pf8_past .pf8_pc { --h: 24px; margin: -4px; }
-.pf_v8 .pf8_past .pf8_g { display: flex; justify-content: flex-start; }
-.pf_v8 .pf8_past b { display: block; font-weight: 500; font-size: 14.5px; }
-.pf_v8 .pf8_past small { font-size: 13px; color: var(--ink3); }
-.pf_v8 .pf8_past button.pf8_row { text-align: left; display: block; width: 100%; }
+.pf_v8 .pf8_past .pf8_row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; text-align: left; padding: 12px 8px; margin-inline: -8px; border-radius: 12px; }
+.pf_v8 .pf8_past b { display: block; font-weight: 500; font-size: 14.5px; color: var(--ink); }
+.pf_v8 .pf8_past small { display: block; font-size: 13px; color: var(--ink3); margin-top: 2px; }
 
-/* \u2014\u2014 \u7CBE\u9009 \u2014\u2014 */
+/* \u2014\u2014 \u7CBE\u9009\uFF08\u65E0\u91CD\u590D\u5DE6\u79EF\u6728\uFF0C\u5E72\u51C0\u6392\u7248\uFF09 \u2014\u2014 */
 .pf_v8 .pf8_feat li { border-bottom: 1px solid var(--line); }
 .pf_v8 .pf8_feat li:last-child { border-bottom: 0; }
-.pf_v8 .pf8_feat .pf8_row { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; width: 100%; text-align: left; padding: 13px 0; align-items: baseline; }
-.pf_v8 .pf8_feat .pf8_pc { --h: 22px; margin: -4px; }
-.pf_v8 .pf8_feat b { display: block; font: 400 17px/1.45 var(--serif); }
-.pf_v8 .pf8_feat small { display: block; font-size: 13px; color: var(--ink3); margin-top: 1px; }
+.pf_v8 .pf8_feat .pf8_row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; text-align: left; padding: 12px 8px; margin-inline: -8px; border-radius: 12px; }
+.pf_v8 .pf8_feat b { display: block; font: 400 16.5px/1.45 var(--serif); color: var(--ink); }
+.pf_v8 .pf8_feat small { display: block; font-size: 13px; color: var(--ink3); margin-top: 2px; }
+.pf_v8 .pf8_row_main { min-width: 0; flex: 1 1 0; }
+.pf_v8 .pf8_row_ver { font-size: 12px; color: var(--ink3); white-space: nowrap; flex: none; font-variant-numeric: tabular-nums; }
+.pf_v8 .pf8_feat .pf8_row:hover:not(:disabled) { background: var(--hover); }
+.pf_v8 .pf8_dot_tag { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; }
+.pf_v8 .pf8_dot_tag.is-build { border: 1.5px dashed var(--build); background: transparent; width: 8px; height: 8px; }
+.pf_v8 .pf8_dot_tag.is-ok { background: var(--ok); }
+.pf_v8 .pf8_dot_tag.is-have { background: var(--have); }
+.pf_v8 .pf8_dot_tag.is-native { border: 1.5px solid var(--ink3); background: transparent; }
 .pf_v8 .pf8_fine { margin-top: 10px; font-size: 12px; line-height: 1.6; color: var(--ink3); }
 .pf_v8 .pf8_feat .pf8_row:hover b, .pf_v8 .pf8_cat .pf8_ch:hover b, .pf_v8 .pf8_cat li button:hover code, .pf_v8 .pf8_plist li button:hover code { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
 
@@ -6835,6 +7162,81 @@ dialog.pf8_dialog::backdrop { background: rgba(15, 17, 21, .42); }
 .pf8_guardrails { padding: 12px 14px; border-radius: 14px; background: var(--subtle); border: 1px solid var(--line); font-size: 12.5px; color: var(--ink2); display: grid; gap: 6px; }
 .pf8_guardrails strong { color: var(--ink); font-size: 12.5px; }
 .pf8_dlg_foot { padding: 14px 22px 18px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; }
+
+/* \u2014\u2014 v0.16.0 \u7EFF\u6807 1\xD72 \u4E24\u6263\u7EAF\u7ACB\u4F53\u4E50\u9AD8 + \u53CC\u6A21\u5F0F\u8F93\u5165\u6761 + \u4E09\u8272\u9996\u5C4F\u56FE\u4F8B + \u70B9\u540D\u66F4\u65B0\u5361 + \u5546\u5E97 A \u516D\u5F20\u767D\u5361 + \u5FAA\u73AF\u5408\u62E2\u52A8\u6548 \u2014\u2014 */
+.pf_v8 .pf8_mode_row { display: inline-flex; align-items: center; gap: 4px; margin-top: 18px; padding: 3px; border-radius: 999px; background: var(--subtle); border: 1px solid var(--line); }
+.pf_v8 .pf8_mode_row + .pf8_ask { margin-top: 10px; }
+.pf_v8 .pf8_mode_pill { height: 24px; padding: 0 11px; border-radius: 999px; font-size: 12px; color: var(--ink2); white-space: nowrap; }
+.pf_v8 .pf8_mode_pill:hover { color: var(--ink); }
+.pf_v8 .pf8_mode_pill.active { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+
+.pf_v8 .pf8_color_legend { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; margin-top: 12px; font-size: 12px; line-height: 1.5; color: var(--ink3); }
+.pf_v8 .pf8_legend_item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.pf_v8 .pf8_legend_item .pf8_pc { --h: 17px; margin: 0; vertical-align: middle; }
+
+.pf_v8 .pf8_upd_card { background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 16px 18px 14px; box-shadow: var(--f-shadow); }
+.pf_v8 .pf8_upd_card_hd { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 9px; }
+.pf_v8 .pf8_upd_card_hd b { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.pf_v8 .pf8_upd_card_hd span { font-size: 12px; color: var(--have); font-weight: 550; }
+.pf_v8 .pf8_upd_card_hd span.is_calm { color: var(--ink3); font-weight: 400; }
+.pf_v8 .pf8_meter { display: flex; gap: 3px; height: 6px; border-radius: 999px; overflow: hidden; background: var(--subtle); margin-bottom: 11px; }
+.pf_v8 .pf8_meter span { height: 100%; border-radius: 999px; }
+.pf_v8 .pf8_meter .m-ok { background: var(--ok); }
+.pf_v8 .pf8_meter .m-have { background: var(--have); }
+.pf_v8 .pf8_meter .m-build { background: var(--build); }
+.pf_v8 .pf8_upd_mini_list { display: grid; gap: 6px; margin-bottom: 10px; }
+.pf_v8 .pf8_upd_mini_row { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; font-size: 12.5px; color: var(--ink2); padding: 2px 4px; margin-inline: -4px; border-radius: 8px; text-align: left; }
+.pf_v8 .pf8_upd_mini_row:hover { background: var(--hover); color: var(--ink); }
+.pf_v8 .pf8_upd_mini_name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf_v8 .pf8_upd_mini_row .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 6px; background: var(--have); flex: none; vertical-align: 1px; }
+.pf_v8 .pf8_upd_mini_row .dot.build { background: var(--build); }
+.pf_v8 .pf8_upd_mini_row .ver { font-size: 11.5px; color: var(--have); white-space: nowrap; flex: none; }
+.pf_v8 .pf8_upd_calm_note { margin: 0 0 10px; font-size: 12px; line-height: 1.55; color: var(--ink3); }
+
+.pf_v8 .pf8_g_iso { height: 76px; display: flex; align-items: flex-end; justify-content: flex-start; margin-bottom: 4px; }
+.pf_v8 .pf8_idea .pf8_g_iso .pf8_pc { margin: 0; }
+.pf_v8 .pf8_cats_grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+@container finder (max-width: 600px) { .pf_v8 .pf8_cats_grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.pf_v8 .pf8_cat_card { padding: 15px 17px; border-radius: 16px; border: 1px solid var(--line); background: var(--card); display: flex; flex-direction: column; gap: 5px; text-align: left; width: 100%; transition: border-color .15s var(--ease), transform .15s var(--ease); }
+.pf_v8 .pf8_cat_card:hover:not(:disabled) { border-color: var(--ink3); transform: translateY(-1px); }
+.pf_v8 .pf8_cat_top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.pf_v8 .pf8_cat_top b { font-size: 14px; font-weight: 600; color: var(--ink); }
+.pf_v8 .pf8_cat_top span { font-size: 12px; color: var(--ink3); white-space: nowrap; }
+.pf_v8 .pf8_cat_desc { font-size: 12.5px; color: var(--ink2); line-height: 1.45; }
+.pf_v8 .pf8_cat_go { margin-top: 2px; font-size: 12px; color: var(--have); font-weight: 500; }
+
+.pf_v8 .pf8_plan_hero { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.pf_v8 .pf8_plan_hero_l { flex: 1 1 0; min-width: 0; }
+.pf_v8 .pf8_plan_iso_box { flex: none; display: flex; align-items: center; justify-content: center; padding: 12px 16px; border-radius: 18px; background: var(--subtle); border: 1px solid var(--line); }
+.pf_v8 .pf8_plan_iso_box .pf8_iso_stack { width: auto; height: auto; margin: 0; }
+@container finder (max-width: 600px) { .pf_v8 .pf8_plan_hero { flex-direction: column; align-items: flex-start; } }
+.pf_v8 .pf8_blk_top .pf8_blk_iso { --h: 20px; margin: 0; }
+.pf_v8 .pf8_rej_sym { color: var(--ink3); font-size: 13px; text-align: center; }
+/* Override client-style .pf_root textarea { min-height: 94px } so the merged home bar stays sleek */
+.pf_v8 .pf8_ask textarea { min-height: 40px; height: 40px; }
+.pf_v8 .pf8_sec > .pf8_oppcard { max-width: 100%; }
+
+@keyframes pf8IsoSnapTop {
+  0%, 14% { transform: translateY(0); }
+  42%, 64% { transform: translateY(var(--snap-dy, 14px)); }
+  90%, 100% { transform: translateY(0); }
+}
+@keyframes pf8IsoSnapMid {
+  0%, 14% { transform: translateY(0); }
+  42%, 64% { transform: translateY(var(--snap-mid-dy, 4px)); }
+  90%, 100% { transform: translateY(0); }
+}
+@keyframes pf8IsoShadow {
+  0%, 14% { transform: scale(0.95); opacity: 0.72; }
+  42%, 64% { transform: scale(1.06); opacity: 1; }
+  90%, 100% { transform: scale(0.95); opacity: 0.72; }
+}
+.pf_v8 .iso-loop-top { animation: pf8IsoSnapTop 4.6s cubic-bezier(0.45, 0.05, 0.25, 1) infinite; }
+.pf_v8 .iso-loop-mid { animation: pf8IsoSnapMid 4.6s cubic-bezier(0.45, 0.05, 0.25, 1) infinite; }
+.pf_v8 .iso-loop-shadow { transform-origin: center; transform-box: fill-box; animation: pf8IsoShadow 4.6s cubic-bezier(0.45, 0.05, 0.25, 1) infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .pf_v8 .iso-loop-top, .pf_v8 .iso-loop-mid, .pf_v8 .iso-loop-shadow { animation: none; }
+}
 
 `;
 
@@ -10900,7 +11302,21 @@ function apply(ctx) {
     return value;
   }
   function PluginIcon() {
-    return h("svg", { viewBox: "0 0 24 24", width: 22, height: 22, fill: "none", stroke: "currentColor", strokeWidth: 1.7, "aria-hidden": true }, h("circle", { cx: 10, cy: 10, r: 5.5 }), h("path", { d: "m14.2 14.2 5.6 5.6M8 10h4M10 8v4" }));
+    const stroke = "var(--dsw-alias-state-success-primary, #2fa36b)";
+    const leftFill = "color-mix(in srgb, var(--dsw-alias-state-success-primary, #2fa36b) 42%, transparent)";
+    const rightFill = "color-mix(in srgb, var(--dsw-alias-state-success-primary, #2fa36b) 28%, transparent)";
+    const topFill = "color-mix(in srgb, var(--dsw-alias-state-success-primary, #2fa36b) 22%, transparent)";
+    return h(
+      "svg",
+      { viewBox: "0 0 38 34", width: 22, height: 22, fill: "none", "aria-hidden": true },
+      h("path", { d: "M11.61 13.48L20.89 18.59V24.99L11.61 19.88Z", fill: leftFill, stroke, strokeWidth: 1.5, strokeLinejoin: "round" }),
+      h("path", { d: "M32.39 11.46L20.89 18.59V24.99L32.39 17.86Z", fill: rightFill, stroke, strokeWidth: 1.5, strokeLinejoin: "round" }),
+      h("path", { d: "M18.61 7.4L32.39 11.46L20.89 18.59L11.61 13.48Z", fill: topFill, stroke, strokeWidth: 1.5, strokeLinejoin: "round" }),
+      h("path", { d: "M15.65 11.45V12.85A2.06 1.15 0 0 0 19.77 12.85V11.45", fill: leftFill, stroke, strokeWidth: 1.15, strokeLinejoin: "round" }),
+      h("ellipse", { cx: 17.71, cy: 11.45, rx: 2.06, ry: 1.15, fill: topFill, stroke, strokeWidth: 1.15 }),
+      h("path", { d: "M21.95 14.92V16.32A2.06 1.15 0 0 0 26.07 16.32V14.92", fill: leftFill, stroke, strokeWidth: 1.15, strokeLinejoin: "round" }),
+      h("ellipse", { cx: 24.01, cy: 14.92, rx: 2.06, ry: 1.15, fill: topFill, stroke, strokeWidth: 1.15 })
+    );
   }
   const ExperienceView = createExperienceView(import_react.default);
   const MoreMenu = createMoreMenu(import_react.default);

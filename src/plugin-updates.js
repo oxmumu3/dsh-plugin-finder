@@ -353,7 +353,7 @@ export function createPluginUpdateManager({
         method: 'GET',
         redirect: 'follow',
         signal: combined,
-        headers: { Accept: 'application/json', 'User-Agent': 'dsh-plugin-finder/0.15.0' },
+        headers: { Accept: 'application/json', 'User-Agent': 'dsh-plugin-finder/0.16.0' },
       });
       if (!res?.ok) return null;
       return await res.json();

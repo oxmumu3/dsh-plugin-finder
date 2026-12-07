@@ -52,12 +52,16 @@ export function legoLabel({ h, Lego, kind, label, mono = true }) {
   return h('span', null, h(Lego, { kinds: [kind], className: 'pf8_inline' }), h(mono ? 'code' : 'span', null, label));
 }
 
-export function renderLegend({ h, Lego, kinds }) {
-  const visible = new Set(items(kinds));
-  const rows = HOME_LEGEND.filter(item => visible.has(item.kind));
-  if (!rows.length) return null;
-  return h('div', { className: 'pf8_key', 'aria-label': '积木颜色的意思' },
-    ...rows.map(item => h('span', { key: item.kind }, h(Lego, { kinds: [item.kind], label: item.text }), item.text)));
+export function renderLegend({ h, Lego }) {
+  const rows = [
+    { kind: 'done', text: '本机已装好' },
+    { kind: 'have', text: '社区现成可直装' },
+    { kind: 'build', text: '还没现成的，陪你一起做' },
+  ];
+  return h('div', { className: 'pf8_color_legend', 'aria-label': '积木三色含义' },
+    ...rows.map(item => h('span', { key: item.kind, className: 'pf8_legend_item' },
+      h(Lego, { kinds: [item.kind], label: item.text }),
+      h('span', null, item.text))));
 }
 
 // 例句是可点的胶囊：点了只把这句话填进输入框，不承诺会得到哪种方案。
@@ -82,38 +86,44 @@ export function renderExamples({ h, Lego, onPick, onStore, disabled }) {
     h('div', { className: 'pf8_ways' }, ...ways));
 }
 
-/** 右边：你的 DSH 现在装着几个插件。拿不到清单就整块不显示（SPEC 5.1）。 */
-export function renderMine({ h, Lego, installed, updatesSummary = null, onOpenUpdates = null }) {
+/** 右边：温润圆角「本机已装 N 个」点名更新卡。拿不到清单就整块不显示（SPEC 5.1）。 */
+export function renderMine({ h, installed, updatesSummary = null, onOpenUpdates = null }) {
   const summaryItems = items(updatesSummary?.items).filter(item => item && text(item.id));
   if (summaryItems.length && typeof onOpenUpdates === 'function') {
+    const updatableItems = summaryItems.filter(item => item.hasUpdate);
     const updatableCount = Number.isSafeInteger(updatesSummary.updatableCount)
       ? updatesSummary.updatableCount
-      : summaryItems.filter(item => item.hasUpdate).length;
-    const brickKind = item => {
-      if (item.justUpdated) return 'done';
-      if (item.hasUpdate) return item.sourceKind === 'file' || item.startupCritical || item.selfUpdate || item.incompatibleReason ? 'build' : 'have';
-      return 'seen';
-    };
-    const brickLabel = item => {
-      const name = text(item.title) || item.id;
-      if (item.justUpdated) return `${name}（${item.installed} · 刚刚更新）`;
-      if (item.hasUpdate) return `${name}（${item.installed} → ${item.targetVersion || ''} 可更新）`;
-      return `${name}（${item.installed || '已安装'}）`;
-    };
-    return h('div', { className: 'pf8_mine', 'aria-label': '你的 DSH 现在装着的插件' },
-      h('div', { className: 'pf8_rows' },
-        ...summaryItems.map((item, index) => h('button', {
-          key: `${item.id}-${index}`,
-          type: 'button',
-          className: 'pf8_brick_btn',
-          title: brickLabel(item),
-          'aria-label': brickLabel(item),
-          onClick: () => onOpenUpdates(item.id),
-        }, h(Lego, { kinds: [brickKind(item)], label: brickLabel(item) }))),
-        h(Lego, { kinds: ['slot'], label: '空着的位置' })),
-      h('p', null,
-        '你的 DSH 现在装着 ', h('b', null, String(summaryItems.length)), ' 个插件，',
-        updatableCount > 0 ? h('span', null, '其中 ', h('b', null, String(updatableCount)), ' 个有新版。') : '全部已是最新。'),
+      : updatableItems.length;
+    const isAttn = item => item.hasUpdate && (item.sourceKind === 'file' || item.startupCritical || item.selfUpdate || item.incompatibleReason);
+    const attnCount = updatableItems.filter(isAttn).length;
+    const haveCount = Math.max(0, updatableCount - attnCount);
+    const okCount = Math.max(1, summaryItems.length - updatableCount);
+    return h('aside', { className: 'pf8_mine pf8_upd_card', 'aria-label': '你的 DSH 现在装着的插件' },
+      h('div', { className: 'pf8_upd_card_hd' },
+        h('b', null, '本机已装 ', h('span', { className: 'tnum' }, String(summaryItems.length)), ' 个'),
+        h('span', { className: updatableCount > 0 ? '' : 'is_calm' }, updatableCount > 0 ? `${updatableCount} 个有新版` : '全部已是最新')),
+      h('div', { className: 'pf8_meter', 'aria-hidden': 'true' },
+        h('span', { className: 'm-ok', style: { flex: okCount } }),
+        haveCount > 0 ? h('span', { className: 'm-have', style: { flex: haveCount } }) : null,
+        attnCount > 0 ? h('span', { className: 'm-build', style: { flex: attnCount } }) : null),
+      updatableItems.length
+        ? h('div', { className: 'pf8_upd_mini_list' },
+          ...updatableItems.slice(0, 3).map((item, index) => {
+            const name = text(item.title) || item.id;
+            const dotCls = isAttn(item) ? 'dot build' : 'dot';
+            return h('button', {
+              key: `${item.id}-${index}`,
+              type: 'button',
+              className: 'pf8_upd_mini_row',
+              onClick: () => onOpenUpdates(item.id),
+            },
+            h('span', { className: 'pf8_upd_mini_name' },
+              h('i', { className: dotCls, 'aria-hidden': 'true' }),
+              name,
+              item.sourceKind === 'file' ? h('small', { style: { color: 'var(--ink3)' } }, ' (.tgz)') : null),
+            h('span', { className: 'ver tnum' }, `${item.installed || ''} → ${item.targetVersion || ''}`));
+          }))
+        : h('p', { className: 'pf8_upd_calm_note' }, '后台每 30 分钟静默巡检，有兼容新版会在这里点名提醒。'),
       h('button', {
         type: 'button',
         className: `pf8_mine_cta${updatableCount > 0 ? '' : ' is_calm'}`,
@@ -122,10 +132,14 @@ export function renderMine({ h, Lego, installed, updatesSummary = null, onOpenUp
   }
   const list = items(installed).filter(name => text(name).trim());
   if (!list.length) return null;
-  return h('div', { className: 'pf8_mine', 'aria-label': '你的 DSH 现在装着的插件' },
-    h('div', { className: 'pf8_rows' },
-      ...list.map((name, index) => h(Lego, { key: `${name}-${index}`, kinds: ['seen'], label: `${name}，装着` })),
-      h(Lego, { kinds: ['slot'], label: '空着的位置' })),
-    h('p', null, '你的 DSH 现在装着 ', h('b', null, String(list.length)), ' 个插件，一块是一个。'),
-    h('p', null, '空着的那一格，留给你下一件想做的事。'));
+  return h('aside', { className: 'pf8_mine pf8_upd_card', 'aria-label': '你的 DSH 现在装着的插件' },
+    h('div', { className: 'pf8_upd_card_hd' },
+      h('b', null, '本机已装 ', h('span', { className: 'tnum' }, String(list.length)), ' 个'),
+      h('span', { className: 'is_calm' }, '全部已就绪')),
+    h('div', { className: 'pf8_meter', 'aria-hidden': 'true' },
+      h('span', { className: 'm-ok', style: { flex: list.length } })),
+    h('p', { className: 'pf8_upd_calm_note' },
+      list.slice(0, 3).join(' · '),
+      list.length > 3 ? ` 等 ${list.length} 款` : '',
+      '，做新方案时优先直接复用。'));
 }

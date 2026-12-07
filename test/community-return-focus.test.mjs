@@ -158,7 +158,7 @@ test('every home entry that opens the store carries a stable return key', () => 
   const doc = createDocument(), root = mountHome(doc);
   assert.deepEqual(new Set(keys(root)), new Set([
     'home-store-nav', 'home-store-browse', 'home-store-examples',
-    'home-store-search', 'home-store-search-submit', 'home-store-category-content', 'home-store-category-data',
+    'home-store-mode-search', 'home-store-category-content', 'home-store-category-data',
   ]));
   unmountHome(doc, root);
 
@@ -171,7 +171,7 @@ test('every home entry that opens the store carries a stable return key', () => 
 
 test('each keyed home entry can be focused, unmounted and re-focused after the remount', () => {
   const used = state({ history: [{ id: 'task-a', title: '上次那件事', planKind: 'single', updatedAt: '2026-10-22T09:00:00.000Z' }], historyTotal: 1 });
-  for (const key of ['home-store-nav', 'home-store-browse', 'home-store-more', 'home-store-examples', 'home-store-search', 'home-store-search-submit', 'home-store-category-content']) {
+  for (const key of ['home-store-nav', 'home-store-browse', 'home-store-more', 'home-store-examples', 'home-store-mode-search', 'home-store-category-content']) {
     const doc = createDocument();
     const root = mountHome(doc, { state: key === 'home-store-more' ? used : state() });
     const old = keyNode(root, key);

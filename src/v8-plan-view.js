@@ -2,7 +2,7 @@
 // 只做排版：数据全部由 experience-view 从现有 state 里取，这里不推断状态、不编数字。
 // 屏幕上出现的每个数字都对应一个现有字段；取不到就不显示那一块。
 
-import { createLego } from './v8-lego.js';
+import { createLego, createIsoStack } from './v8-lego.js';
 
 const text = value => (typeof value === 'string' ? value : '');
 const items = value => (Array.isArray(value) ? value : []);
@@ -211,6 +211,7 @@ export function sourceFunnelSteps({ discovery, candidates, plan } = {}) {
 export function createPlanSurface(React) {
   const h = React.createElement;
   const Lego = createLego(React);
+  const IsoStack = createIsoStack(React);
 
   const brick = (kind, label) => h(Lego, { kinds: [kind], label: label || BLOCK_STATE[kind] || '' });
 
@@ -272,9 +273,10 @@ export function createPlanSurface(React) {
     blocks.forEach((block, index) => {
       if (index > 0) blockChildren.push(h('span', { key: `conn-${index}`, className: 'pf8_conn', 'aria-hidden': 'true' }, '+'));
       const stateLabel = block.kind === 'have' && block.installed ? '已装好，能直接用' : (BLOCK_STATE[block.kind] || '');
+      const brickKind = block.kind === 'have' && block.installed ? 'done' : block.kind === 'native' ? 'ghost' : block.kind;
       blockChildren.push(h('div', { key: `${block.kind}-${index}`, className: `pf8_blk ${block.kind}${block.installed ? ' pf8_blk_installed' : ''}` },
         h('div', { className: 'pf8_blk_top' },
-          h('span', { className: 'pf8_blk_studs', 'aria-hidden': 'true' }, h('i', null), h('i', null)),
+          h(Lego, { kinds: [brickKind], className: 'pf8_blk_iso', label: '' }),
           h('span', { className: 'pf8_bstat' }, stateLabel)),
         h('code', null, text(block.name)),
         block.note ? h('span', null, text(block.note)) : null,
@@ -286,15 +288,25 @@ export function createPlanSurface(React) {
       ? { className: 'pf8_tentative' }
       : { className: `pf8_card${compact ? ' pf8_card_mini' : ''}`, 'aria-label': '解法卡', id: 'pf8_card' };
 
+    const heroHead = !compact && !embedded
+      ? h('div', { className: 'pf8_plan_hero' },
+        h('div', { className: 'pf8_plan_hero_l' },
+          h('h1', { className: 'pf8_verdict' }, text(plan?.title) || types[0] || '这份方案'),
+          text(plan?.rationale) ? h('p', { className: 'pf8_why' }, text(plan.rationale)) : null),
+        h('div', { className: 'pf8_plan_iso_box', 'aria-hidden': 'true' },
+          h(IsoStack, { blocks, planKind: plan?.kind, loop: true })))
+      : h(React.Fragment, null,
+        h('h1', { className: 'pf8_verdict' },
+          types[1].length ? h(Lego, { kinds: types[1], label: types[0] }) : null,
+          text(plan?.title) || types[0] || '这份方案'),
+        text(plan?.rationale) ? h('p', { className: 'pf8_why' }, text(plan.rationale)) : null);
+
     return h(cardTag, cardProps,
       text(request) ? h('p', { className: 'pf8_q' }, quoteLabel, h('b', null, `「${text(request)}」`)) : null,
       text(understanding) && understanding !== request
         ? h('p', { className: 'pf8_q pf8_under' }, '我的理解：', h('b', null, text(understanding)))
         : null,
-      h('h1', { className: 'pf8_verdict' },
-        types[1].length ? h(Lego, { kinds: types[1], label: types[0] }) : null,
-        text(plan?.title) || types[0] || '这份方案'),
-      text(plan?.rationale) ? h('p', { className: 'pf8_why' }, text(plan.rationale)) : null,
+      heroHead,
       blocks.length ? h('div', { className: 'pf8_fit_wrap' }, h('div', { className: 'pf8_fit' }, ...blockChildren)) : null,
       showEvolution ? h('div', { className: 'pf8_evo_bar' },
         h('span', { className: 'pf8_evo_pill' }, plan.kind === 'hybrid' ? '接力演化 · 半成配补' : '从零补齐 · 创造蓝图'),
@@ -310,7 +322,7 @@ export function createPlanSurface(React) {
       rejected.length ? h(React.Fragment, null,
         h('p', { className: 'pf8_sub' }, '也看过这几个'),
         h('ul', { className: 'pf8_rej' }, ...rejected.map((candidate, index) => h('li', { key: text(candidate.id) || index },
-          brick('seen'),
+          h('span', { className: 'pf8_rej_sym', 'aria-hidden': 'true' }, '⊘'),
           h('code', null, text(candidate.name) || text(candidate.id)),
           h('span', null, text(candidate.summary)))))) : null,
       !compact && !embedded && savings ? savingsStrip(savings) : null,

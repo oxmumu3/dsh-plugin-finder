@@ -1731,7 +1731,18 @@ export function apply(ctx) {
     return value;
   }
   function PluginIcon() {
-    return h('svg', { viewBox: '0 0 24 24', width: 22, height: 22, fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, 'aria-hidden': true }, h('circle', { cx: 10, cy: 10, r: 5.5 }), h('path', { d: 'm14.2 14.2 5.6 5.6M8 10h4M10 8v4' }));
+    const stroke = 'var(--dsw-alias-state-success-primary, #2fa36b)';
+    const leftFill = 'color-mix(in srgb, var(--dsw-alias-state-success-primary, #2fa36b) 42%, transparent)';
+    const rightFill = 'color-mix(in srgb, var(--dsw-alias-state-success-primary, #2fa36b) 28%, transparent)';
+    const topFill = 'color-mix(in srgb, var(--dsw-alias-state-success-primary, #2fa36b) 22%, transparent)';
+    return h('svg', { viewBox: '0 0 38 34', width: 22, height: 22, fill: 'none', 'aria-hidden': true },
+      h('path', { d: 'M11.61 13.48L20.89 18.59V24.99L11.61 19.88Z', fill: leftFill, stroke, strokeWidth: 1.5, strokeLinejoin: 'round' }),
+      h('path', { d: 'M32.39 11.46L20.89 18.59V24.99L32.39 17.86Z', fill: rightFill, stroke, strokeWidth: 1.5, strokeLinejoin: 'round' }),
+      h('path', { d: 'M18.61 7.4L32.39 11.46L20.89 18.59L11.61 13.48Z', fill: topFill, stroke, strokeWidth: 1.5, strokeLinejoin: 'round' }),
+      h('path', { d: 'M15.65 11.45V12.85A2.06 1.15 0 0 0 19.77 12.85V11.45', fill: leftFill, stroke, strokeWidth: 1.15, strokeLinejoin: 'round' }),
+      h('ellipse', { cx: 17.71, cy: 11.45, rx: 2.06, ry: 1.15, fill: topFill, stroke, strokeWidth: 1.15 }),
+      h('path', { d: 'M21.95 14.92V16.32A2.06 1.15 0 0 0 26.07 16.32V14.92', fill: leftFill, stroke, strokeWidth: 1.15, strokeLinejoin: 'round' }),
+      h('ellipse', { cx: 24.01, cy: 14.92, rx: 2.06, ry: 1.15, fill: topFill, stroke, strokeWidth: 1.15 }));
   }
   const ExperienceView = createExperienceView(React);
   // 组件工厂放在稳定作用域：Workbench 每次状态刷新都重渲染，
