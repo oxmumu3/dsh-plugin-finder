@@ -155,7 +155,6 @@ export const v8Css = `
 .pf_v8 .pf8_btn[disabled] { opacity: .4; cursor: default; }
 .pf_v8 .pf8_quiet { font-size: 13px; color: var(--ink3); padding: 0 6px; }
 .pf_v8 .pf8_quiet:hover { color: var(--ink); }
-.pf_v8 .pf8_more { margin-top: 10px; font-size: 13px; color: var(--ink3); }
 
 /* —— 你交代过的事（无左积木，状态点语义） —— */
 .pf_v8 .pf8_past li { border-bottom: 1px solid var(--line); }
@@ -457,6 +456,7 @@ export const v8Css = `
 .pf_v8 .pf8_revise .pfv_composer:focus-within { border-color: var(--line); box-shadow: none; }
 .pf_v8 .pf8_revise .pfv_composer textarea { min-height: 62px; }
 .pf_v8 .pf8_revise .pfv_expert { margin-top: 8px; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 14px 0 0; background: transparent; }
+.pf_v8 .pf8_revise .pfv_composer_bottom > button:only-child { margin-left: auto; }
 
 /* 正在找 / 没查完 */
 .pf_v8 .pf8_find .pf8_log { margin-top: 22px; }
@@ -525,8 +525,6 @@ export const v8Css = `
 .pf_v8 .pf8_fstep[data-kind="selected"] b { color: color-mix(in srgb, var(--have) 88%, var(--ink)); }
 .pf_v8 .pf8_fstep[data-kind="warn"] b { color: color-mix(in srgb, var(--build) 78%, var(--ink)); }
 .pf_v8 .pf8_fsep { color: var(--ink4); font-size: 12px; }
-.pf_v8 .pf8_evo_bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 22px; padding: 10px 14px; border-left: 2.5px solid var(--build); border-radius: 0 12px 12px 0; background: color-mix(in srgb, var(--build) 7%, var(--card)); font-size: 13px; color: var(--ink2); }
-.pf_v8 .pf8_evo_pill { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: color-mix(in srgb, var(--build) 16%, transparent); color: color-mix(in srgb, var(--build) 78%, var(--ink)); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
 .pf_v8 .pf8_blueprint { margin-top: 12px; padding: 14px 16px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); display: grid; gap: 8px; }
 .pf_v8 .pf8_bp_row { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 12px; align-items: baseline; font-size: 13px; line-height: 1.65; }
 .pf_v8 .pf8_bp_row dt { color: var(--ink3); font-size: 12px; }
@@ -758,7 +756,6 @@ dialog.pf8_dialog::backdrop { background: rgba(15, 17, 21, .42); }
 .pf_v8 .pf8_cat_top b { font-size: 14px; font-weight: 600; color: var(--ink); }
 .pf_v8 .pf8_cat_top span { font-size: 12px; color: var(--ink3); white-space: nowrap; }
 .pf_v8 .pf8_cat_desc { font-size: 12.5px; color: var(--ink2); line-height: 1.45; }
-.pf_v8 .pf8_cat_go { margin-top: 2px; font-size: 12px; color: var(--have); font-weight: 500; }
 
 .pf_v8 .pf8_plan_hero { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .pf_v8 .pf8_plan_hero_l { flex: 1 1 0; min-width: 0; }

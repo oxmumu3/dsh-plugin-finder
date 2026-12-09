@@ -112,7 +112,7 @@ export function createOpportunityClient({getState,publish,fetchRequest=globalThi
   async adoptOpportunity(opportunityId){
    const state=getState(),entry=choices(state.opportunity?.opportunities).find(o=>o.id===opportunityId),workspaceId=state.workspaceId;
    if(closed||adopting||state.busy||state.searching||executing(state)||!state.opportunity?.consent?.enabled||!entry)return false;
-   if(!workspaceId){patch({opportunityError:'先在当前工作区打开 Finder，再试这个办法。'});return false;}
+   if(!workspaceId){patch({opportunityError:'先在当前工作区打开发现好插件，再试这个办法。'});return false;}
    if(state.opportunity.consent.workspace&&state.opportunity.consent.workspace.workspaceId!==workspaceId){patch({opportunityError:'这条建议来自另一个工作区，请回到对应工作区或重新选择参考资料。'});return false;}
    if(!preserve(entry))return false;
    abort();adopting=true;let accepted=false;

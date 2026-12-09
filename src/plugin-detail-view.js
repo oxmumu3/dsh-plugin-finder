@@ -162,8 +162,8 @@ export function renderPluginDetailView({ h, state, controller, onRequestConfirm 
           : phase === 'conflict' ? '当前已有不同版本或来源的同名插件，本次没有替换。'
             : phase === 'failed' ? '这次安装没有完成，原有插件未被替换。'
         : detail?.installable ? '还没装。点「安装插件」就会装到当前 DeepSeek Harness，不用去插件管理器。' : '正在核对所选插件的来源和安装状态。');
-  const nextStep = ready ? '已经装好并启用，可以直接在 DSH 里用。'
-    : canInstall ? '会先核对作者、版本和兼容，装之前再问你一次。'
+  const nextStep = ready ? ''
+    : canInstall ? '点击后会弹出确认框。'
       : primarySourceRetry ? '会重新核对原来源，不会重复安装。'
         : '';
   const requirements = strings(detail?.requirements ?? fallback?.requirements).map(value => value === '账号、输入输出和首次使用前提来自作者资料；未知条件需在会话确认。' ? '具体配置和授权要求以作者说明为准。' : value);

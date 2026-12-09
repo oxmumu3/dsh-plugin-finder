@@ -263,9 +263,7 @@ export function createHomeView(React) {
                   onClick: () => { pickExample(say); homeInput.current?.focus?.(); },
                 }, say))) : null,
               used
-                ? h('p', { className: 'pf8_more' }, '也可以逛逛',
-                  h('button', { type: 'button', className: 'pf8_lk', 'data-pf-return-key': 'home-store-more', onClick: () => openCommunity({ categoryId: '' }) }, '插件商店'),
-                  total ? `，收录了 ${countText(total)} 个。` : '。')
+                ? null
                 : renderExamples({
                   h, Lego, disabled: busy || locked,
                   onStore: () => openCommunity({ categoryId: '' }),
@@ -303,7 +301,7 @@ export function createHomeView(React) {
         h('section', { className: 'pf8_sec', id: 'pfv_store' },
           h('header', null,
             h('h2', null, '逛插件商店'),
-            total ? h('span', null, `共 ${countText(total)} 个社区插件，点任一白卡 1 步直达完整商店`) : null,
+            total ? h('span', null, `共 ${countText(total)} 个社区插件，按分类浏览`) : null,
             h('button', { type: 'button', className: 'pf8_lk', 'data-pf-return-key': 'home-store-browse', onClick: () => openCommunity({ categoryId: '' }) }, '打开完整商店 ›')),
           categories.length ? h('div', { className: 'pf8_cats_grid' }, ...categories.map(category => {
             const catId = text(category.id);
@@ -319,9 +317,8 @@ export function createHomeView(React) {
             },
             h('div', { className: 'pf8_cat_top' },
               h('b', null, text(category.label)),
-              h('span', { className: 'tnum' }, countText(category.count))),
-            h('div', { className: 'pf8_cat_desc' }, desc),
-            h('div', { className: 'pf8_cat_go' }, '进入商店看全部 ›'));
+              h('span', { className: 'tnum' }, `${countText(category.count)} ›`)),
+            h('div', { className: 'pf8_cat_desc' }, desc));
           }))
             : h('p', { className: 'pf8_fine' }, '社区目录这次没读到，稍后可以再打开看看。')),
 

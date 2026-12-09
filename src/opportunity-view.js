@@ -28,7 +28,7 @@ export function renderOpportunityCard({h,state,controller,disabled=false,modelRe
   enabled?h('div',{key:'opportunity-controls',className:'pfv_opportunity_controls'},entry?h('details',null,h('summary',null,'暂时不需要'),...[["irrelevant","不相关"],["known","这个我已经会了"],["later","以后再说"]].map(([feedback,label])=>button(h,label,()=>controller.feedbackOpportunity?.(entry.id,feedback),{key:feedback,disabled:blocked}))):null,
    op.restorableFeedbackCount>0?button(h,'恢复已处理建议',()=>controller.restoreOpportunityFeedback?.(),{disabled:busy}):null,button(h,'参考信息',()=>controller.openOpportunitySettings?.(),{disabled:busy}),button(h,'停止个性化',()=>controller.disableOpportunities?.(),{disabled:disabled&&state.busy==='opportunity-adopt'})):
    h('div',{key:'opportunity-opt-in',className:'pfv_opportunity_controls'},
-    h('p',{className:'pfv_hint'},recent.length?`仅将最近${recent.length}份 Finder 需求与方案摘要交给当前模型，不读取其他文件。`:'想要更贴合当前工作的建议，可以选择允许参考的信息。'),
+    h('p',{className:'pfv_hint'},recent.length?`仅将最近${recent.length}份发现好插件需求与方案摘要交给当前模型，不读取其他文件。`:'想要更贴合当前工作的建议，可以选择允许参考的信息。'),
     recent.length?button(h,state.opportunityBusy==='opportunity-grant'?'正在开启推荐…':`参考最近${recent.length}份方案推荐`,()=>controller.enableRecentOpportunityHistory?.(),{disabled:blocked}):button(h,'选择可参考的信息',()=>controller.openOpportunitySettings?.(),{disabled:blocked}))];
 }
 
@@ -47,7 +47,7 @@ export function renderOpportunitySettings({h,state,controller,modelReady=false})
     !busy&&!items(state.opportunityFiles).length?h('p',{className:'pfv_hint'},'这个位置没有可选文本文件，可在下方补充相对路径。'):null,
     state.opportunityFilesTruncated?h('p',{className:'pfv_hint'},'这里只列出部分文本文件，其他文件可按路径补充。'):null,
     h('details',null,h('summary',null,'补充其他文件'),h('label',{htmlFor:'pfv_scope_paths'},'相对工作区的文件路径，每行一个，最多8个'),h('textarea',{id:'pfv_scope_paths',value:paths.join('\n'),disabled:busy,rows:3,maxLength:12000,onChange:event=>controller.setOpportunityPaths?.(event.target.value),placeholder:'notes/brief.md'}))),
-   h('fieldset',null,h('legend',null,'Finder 中保存的方案'),h('p',{className:'pfv_hint'},'仅选中的原始需求与方案摘要会作为参考。'),
+   h('fieldset',null,h('legend',null,'发现好插件中保存的方案'),h('p',{className:'pfv_hint'},'仅选中的原始需求与方案摘要会作为参考。'),
     h('div',{className:'pfv_scope_list'},...items(op.historyChoices).map(choice=>h('label',{key:choice.taskId,className:'pfv_scope_choice'},h('input',{type:'checkbox',checked:selectedTasks.includes(choice.taskId),disabled:busy||choice.unavailable&&!selectedTasks.includes(choice.taskId),onChange:event=>controller.setOpportunityHistoryTask?.(choice.taskId,event.target.checked)}),h('span',null,text(choice.title)||'未命名方案')))),
     !items(op.historyChoices).length?h('p',{className:'pfv_hint'},'还没有保存的方案，也可以只选工作区材料。'):null)),
   state.opportunityError?h('p',{className:'pfv_warning',role:'status'},text(state.opportunityError)):null,

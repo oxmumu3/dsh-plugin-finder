@@ -240,9 +240,9 @@ export function createExperienceView(React) {
     }) : null;
 
     const followup = h('form', { className: 'pfv_composer pfv_followup', onSubmit: submitFollowup },
-      h('label', { className: 'pfv_composer_label', htmlFor: 'pfv_followup_input' }, '想调整哪里？'),
+      h('label', { className: 'pfv_composer_label pf8_sr', htmlFor: 'pfv_followup_input' }, '想调整哪里？'),
       h('textarea', { id: 'pfv_followup_input', 'aria-label': '补充需求', value: text(state.followupText), maxLength: 1500, disabled: followupBusy || expertOpening || !state.taskId, placeholder: isCreating ? '例如：第一版只处理本地文件，先不做自动发送。' : expertMode ? '比如：我已经装了某个插件 / 帮我看看这个文件夹 / 只要本地方案。' : '补充材料、限制，或直接说你想改什么。', onChange: event => controller.setFollowup(event.target.value), onKeyDown: shortcut }),
-      h('div', { className: 'pfv_composer_bottom' }, h('span', { className: 'pfv_hint' }, state.followupRetry ? '补充已保存，可以重试' : expertMode ? '发送后会打开插件专家会话，在这里接着聊' : '接着改这份方案'), h('button', { type: 'submit', className: 'pfv_button', disabled: followupBusy || expertOpening || !modelReady || !state.taskId || !text(state.followupText).trim() }, state.followupRetry ? '重试查找' : expertMode ? (expertOpening ? '正在打开…' : '开始对话') : '更新方案')),
+      h('div', { className: 'pfv_composer_bottom' }, (state.followupRetry || expertMode) ? h('span', { className: 'pfv_hint' }, state.followupRetry ? '补充已保存，可以重试' : '发送后会打开插件专家会话，在这里接着聊') : null, h('button', { type: 'submit', className: 'pfv_button', disabled: followupBusy || expertOpening || !modelReady || !state.taskId || !text(state.followupText).trim() }, state.followupRetry ? '重试查找' : expertMode ? (expertOpening ? '正在打开…' : '开始对话') : '更新方案')),
       expertMode && text(state.expertError) ? h('p', { className: 'pfv_hint pfv_expert_error', role: 'alert' }, state.expertError) : null,
       !modelReady && state.bootstrapLoaded ? h('p', { className: 'pfv_hint' }, '模型尚未配置，已有记录仍可查看。') : null);
     // Once a native expert session exists, the official conversation replaces the form.

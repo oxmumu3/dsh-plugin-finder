@@ -166,21 +166,22 @@ test('every home entry that opens the store carries a stable return key', () => 
     history: [{ id: 'task-a', title: '上次那件事', planKind: 'single', updatedAt: '2026-10-22T09:00:00.000Z' }],
     historyTotal: 1,
   }) });
-  assert.ok(keyNode(used, 'home-store-more'), 'the used-home 插件商店 link is keyed too');
+  assert.equal(keyNode(used, 'home-store-more'), undefined, 'used-home redundant store link is removed');
+  assert.ok(keyNode(used, 'home-store-browse'), 'the used-home browse entry remains keyed');
 });
 
 test('each keyed home entry can be focused, unmounted and re-focused after the remount', () => {
   const used = state({ history: [{ id: 'task-a', title: '上次那件事', planKind: 'single', updatedAt: '2026-10-22T09:00:00.000Z' }], historyTotal: 1 });
-  for (const key of ['home-store-nav', 'home-store-browse', 'home-store-more', 'home-store-examples', 'home-store-mode-search', 'home-store-category-content']) {
+  for (const key of ['home-store-nav', 'home-store-browse', 'home-store-examples', 'home-store-mode-search', 'home-store-category-content']) {
     const doc = createDocument();
-    const root = mountHome(doc, { state: key === 'home-store-more' ? used : state() });
+    const root = mountHome(doc, { state: key === 'home-store-nav' ? used : state() });
     const old = keyNode(root, key);
     assert.ok(old, `${key} must exist`);
     old.focus();
     const point = rememberReturnPoint(doc);
     assert.equal(point.key, key);
     unmountHome(doc, root);
-    mountHome(doc, { state: key === 'home-store-more' ? used : state() }, root);
+    mountHome(doc, { state: key === 'home-store-nav' ? used : state() }, root);
     const rebuilt = keyNode(root, key);
     assert.ok(rebuilt, `${key} must be rebuilt`);
     assert.equal(restoreReturnPoint(point, doc), rebuilt);

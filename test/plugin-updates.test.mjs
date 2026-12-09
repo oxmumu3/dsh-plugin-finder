@@ -515,9 +515,8 @@ test('blocks incompatible latest without compatible fallback and renders non-cli
     controller: { showUpdates: () => {}, closeUpdates: () => {}, setUpdatesTab: () => {} },
   });
   const buttons = nodes(tree).filter(n => n.type === 'button');
-  const hostBtn = buttons.find(b => text(b).includes('需升级 DSH 宿主'));
-  assert.ok(hostBtn, 'Should show disabled host upgrade button');
-  assert.equal(hostBtn.props.disabled, true);
+  assert.equal(buttons.some(b => text(b).includes('需升级 DSH 宿主')), false, 'Should not show disabled host upgrade button');
+  assert.match(text(tree), /暂不兼容/);
   assert.equal(buttons.some(b => /升至兼容版|更新到/.test(text(b))), false);
 });
 

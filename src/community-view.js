@@ -221,7 +221,7 @@ export function createCommunityView(React) {
             typeof copyText === 'function' ? h('button', {
               type: 'button',
               className: 'pf8_lk pf8_store_foot_btn',
-              title: '复制官方 format: 1 索引地址，可粘贴到 DSH「插件 → 发现」订阅',
+              title: '复制插件市场索引地址，可粘贴到 DSH「插件 → 发现」订阅',
               onClick: () => copyText(MARKET_INDEX_URL),
             }, '复制自研精选市场源') : null,
             h('a', { href: overview.sourceUrl || 'https://awesome-dsh-plugin.com/', target: '_blank', rel: 'noopener noreferrer' }, '公开目录来源')))));

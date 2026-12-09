@@ -137,8 +137,8 @@ export function estimatePlanSavings({ plan, candidates = [], creation = null, mo
         kind: 'create',
         tokens,
         wanText,
-        headline: `带着全网踩坑经验补齐缺口 · 预计省约 ${wanText} Token`,
-        badge: '5 步避坑向导已就绪',
+        headline: `带上 5 步建插件经验补齐缺口 · 预计省约 ${wanText} Token`,
+        badge: '附 5 步建插件向导',
         desc: `保留 ${count} 块现成主流程，只在最后一块注入「先查后建 + 3 句定设计 + 空架子先点开 + ⌘R/⌘Q 分流 + 三轮止损」经验包。`,
         mathTitle: '带经验补缺口具体帮你省在哪里？',
         mathItems: [
@@ -154,8 +154,8 @@ export function estimatePlanSavings({ plan, candidates = [], creation = null, mo
       kind: 'create',
       tokens,
       wanText,
-      headline: `带着全网踩坑经验一键开造 · 预计少烧约 ${wanText} Token`,
-      badge: '5 步避坑向导已就绪',
+      headline: `带上 5 步建插件经验开始创建 · 预计少烧约 ${wanText} Token`,
+      badge: '附 5 步建插件向导',
       desc: '自动带上「先查后建 + 3 句定设计 + 空架子先点开 + ⌘R/⌘Q 分流 + 三轮止损」经验包，预计少走 3–5 轮重开发与布局返工。',
       mathTitle: '带经验自建具体帮你挡掉了哪几坑？',
       mathItems: [

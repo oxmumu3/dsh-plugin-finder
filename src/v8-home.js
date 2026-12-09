@@ -134,8 +134,7 @@ export function renderMine({ h, installed, updatesSummary = null, onOpenUpdates 
   if (!list.length) return null;
   return h('aside', { className: 'pf8_mine pf8_upd_card', 'aria-label': '你的 DSH 现在装着的插件' },
     h('div', { className: 'pf8_upd_card_hd' },
-      h('b', null, '本机已装 ', h('span', { className: 'tnum' }, String(list.length)), ' 个'),
-      h('span', { className: 'is_calm' }, '全部已就绪')),
+      h('b', null, '本机已装 ', h('span', { className: 'tnum' }, String(list.length)), ' 个')),
     h('div', { className: 'pf8_meter', 'aria-hidden': 'true' },
       h('span', { className: 'm-ok', style: { flex: list.length } })),
     h('p', { className: 'pf8_upd_calm_note' },

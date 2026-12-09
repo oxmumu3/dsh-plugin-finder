@@ -390,7 +390,7 @@ function createOpportunityClient({ getState, publish, fetchRequest = globalThis.
       const state = getState(), entry = choices(state.opportunity?.opportunities).find((o) => o.id === opportunityId), workspaceId = state.workspaceId;
       if (closed || adopting || state.busy || state.searching || executing(state) || !state.opportunity?.consent?.enabled || !entry) return false;
       if (!workspaceId) {
-        patch({ opportunityError: "\u5148\u5728\u5F53\u524D\u5DE5\u4F5C\u533A\u6253\u5F00 Finder\uFF0C\u518D\u8BD5\u8FD9\u4E2A\u529E\u6CD5\u3002" });
+        patch({ opportunityError: "\u5148\u5728\u5F53\u524D\u5DE5\u4F5C\u533A\u6253\u5F00\u53D1\u73B0\u597D\u63D2\u4EF6\uFF0C\u518D\u8BD5\u8FD9\u4E2A\u529E\u6CD5\u3002" });
         return false;
       }
       if (state.opportunity.consent.workspace && state.opportunity.consent.workspace.workspaceId !== workspaceId) {
@@ -1452,7 +1452,7 @@ var featuredCatalog = [
     id: "agent-twin",
     title: "\u628A\u9879\u76EE\u7ECF\u9A8C\u6574\u7406\u6210\u81EA\u5DF1\u7684 AI \u5206\u8EAB",
     subtitle: "AI \u5206\u8EAB\u5DE5\u4F5C\u53F0 \xB7 \u516C\u5F00\u53D1\u884C",
-    summary: "3 \u5206\u949F\u628A\u672C\u5730\u4E13\u4E1A\u5DE5\u4F5C\u533A\u53D1\u5E03\u4E3A\u6EE1\u8840\u9694\u79BB AI \u5206\u8EAB\uFF0C\u4FDD\u7559\u77E5\u8BC6\u51FA\u5904\u4E0E\u8FB9\u754C\uFF0C\u652F\u6301\u516C\u5F00\u626B\u7801\u4F53\u9A8C\u5927\u5385\u3001\u98DE\u4E66/\u4F01\u5FAE/\u4E2A\u4EBA\u5FAE\u4FE1\u63A5\u5165\u53CA\u76EE\u5F55\u7EA7\u7269\u7406\u9694\u79BB\u3002",
+    summary: "\u628A\u672C\u5730\u4E13\u4E1A\u5DE5\u4F5C\u533A\u6574\u7406\u4E3A\u76EE\u5F55\u9694\u79BB\u7684 AI \u5206\u8EAB\uFF0C\u4FDD\u7559\u77E5\u8BC6\u51FA\u5904\u4E0E\u8FB9\u754C\uFF0C\u652F\u6301\u516C\u5F00\u626B\u7801\u4F53\u9A8C\u5927\u5385\u3001\u98DE\u4E66/\u4F01\u5FAE/\u4E2A\u4EBA\u5FAE\u4FE1\u63A5\u5165\u53CA\u76EE\u5F55\u7EA7\u7269\u7406\u9694\u79BB\u3002",
     why: "\u81EA\u7814\u7B56\u5C55\uFF1A\u9002\u5408\u60F3\u628A\u4E2A\u4EBA\u5DE5\u4F5C\u65B9\u6CD5\u6C89\u6DC0\u6210\u53EF\u5BF9\u5916\u534F\u4F5C\u5206\u8EAB\u7684\u4EBA\uFF0C\u628A\u9009\u6750\u3001\u77E5\u8BC6\u56FE\u8C31\u3001\u9694\u79BB\u8FB9\u754C\u548C\u5BA1\u6279\u62CD\u677F\u653E\u8FDB\u540C\u4E00\u6761\u6D41\u7A0B\u3002",
     audience: ["\u5DF2\u6709\u9879\u76EE\u6750\u6599\uFF0C\u60F3\u6C89\u6DC0\u5E76\u5206\u4EAB\u81EA\u5DF1\u7684\u5DE5\u4F5C\u65B9\u6CD5", "\u5E0C\u671B\u5BF9\u5916\u63D0\u4F9B\u53EA\u8BFB\u6216\u53D7\u63A7\u534F\u4F5C\u5165\u53E3\uFF0C\u5E76\u660E\u786E\u5BA1\u6279\u4E0E\u76EE\u5F55\u9694\u79BB\u8FB9\u754C"],
     topics: ["twin"],
@@ -1533,7 +1533,7 @@ var featuredCatalog = [
     id: "superagent",
     title: "\u628A\u591A\u6761\u4EFB\u52A1\u653E\u8FDB\u540C\u4E00\u5757\u770B\u677F\u5E76\u53D1\u6D3E\u5DE5",
     subtitle: "Super Agent \xB7 \u667A\u80FD\u4EFB\u52A1\u603B\u7BA1",
-    summary: "\u4E00\u53E5\u8BDD AI \u62C6\u5355\u5206\u8BCA\u3001\u9A7E\u9A76\u8231\u4E0E\u9009\u9898\u53CC\u89C6\u56FE\u3001\u72EC\u7ACB\u5DE5\u4F5C\u6811\u5E76\u53D1\u6D3E\u5DE5\u4E0E\u8BC1\u636E\u9A8C\u6536\u95ED\u73AF\uFF0C\u628A\u5206\u6563\u5728\u591A\u4E2A\u4F1A\u8BDD\u91CC\u7684\u4EFB\u52A1\u6536\u62E2\u6210\u53EF\u8FFD\u8E2A\u770B\u677F\u3002",
+    summary: "\u4E00\u53E5\u8BDD AI \u62C6\u5355\u5206\u8BCA\u3001\u9A7E\u9A76\u8231\u4E0E\u9009\u9898\u53CC\u89C6\u56FE\u3001\u72EC\u7ACB\u5DE5\u4F5C\u6811\u5E76\u53D1\u6D3E\u5DE5\uFF0C\u6838\u5BF9\u4EA7\u51FA\u8BC1\u636E\u540E\u518D\u7ED3\u6848\uFF0C\u628A\u5206\u6563\u5728\u591A\u4E2A\u4F1A\u8BDD\u91CC\u7684\u4EFB\u52A1\u6536\u62E2\u6210\u53EF\u8FFD\u8E2A\u770B\u677F\u3002",
     why: "\u81EA\u7814\u7B56\u5C55\uFF1A\u9762\u5411\u540C\u65F6\u63A8\u8FDB\u591A\u4EF6\u4E8B\u7684\u4EBA\uFF0C\u628A\u4EFB\u52A1\u62C6\u89E3\u3001\u9694\u79BB\u6267\u884C\u548C\u9A8C\u6536\u7559\u75D5\u4ECE\u96F6\u6563\u5BF9\u8BDD\u91CC\u62BD\u79BB\u51FA\u6765\u3002",
     audience: ["\u540C\u65F6\u5F00\u7740\u591A\u4E2A\u4F1A\u8BDD\u548C\u9879\u76EE\uFF0C\u7ECF\u5E38\u5FD8\u8BB0\u54EA\u4EF6\u4E8B\u505A\u5230\u54EA\u4E00\u6B65", "\u5E0C\u671B\u5E76\u884C\u6D3E\u53D1\u72EC\u7ACB\u4EFB\u52A1\u5E76\u5728\u9A8C\u6536\u540E\u518D\u7ED3\u6848"],
     topics: ["projects"],
@@ -2111,7 +2111,7 @@ function createCommunityView(React2) {
             typeof copyText === "function" ? h("button", {
               type: "button",
               className: "pf8_lk pf8_store_foot_btn",
-              title: "\u590D\u5236\u5B98\u65B9 format: 1 \u7D22\u5F15\u5730\u5740\uFF0C\u53EF\u7C98\u8D34\u5230 DSH\u300C\u63D2\u4EF6 \u2192 \u53D1\u73B0\u300D\u8BA2\u9605",
+              title: "\u590D\u5236\u63D2\u4EF6\u5E02\u573A\u7D22\u5F15\u5730\u5740\uFF0C\u53EF\u7C98\u8D34\u5230 DSH\u300C\u63D2\u4EF6 \u2192 \u53D1\u73B0\u300D\u8BA2\u9605",
               onClick: () => copyText(MARKET_INDEX_URL)
             }, "\u590D\u5236\u81EA\u7814\u7CBE\u9009\u5E02\u573A\u6E90") : null,
             h("a", { href: overview.sourceUrl || "https://awesome-dsh-plugin.com/", target: "_blank", rel: "noopener noreferrer" }, "\u516C\u5F00\u76EE\u5F55\u6765\u6E90")
@@ -2389,8 +2389,8 @@ function estimatePlanSavings({ plan, candidates = [], creation = null, mode = "p
         kind: "create",
         tokens: tokens2,
         wanText: wanText2,
-        headline: `\u5E26\u7740\u5168\u7F51\u8E29\u5751\u7ECF\u9A8C\u8865\u9F50\u7F3A\u53E3 \xB7 \u9884\u8BA1\u7701\u7EA6 ${wanText2} Token`,
-        badge: "5 \u6B65\u907F\u5751\u5411\u5BFC\u5DF2\u5C31\u7EEA",
+        headline: `\u5E26\u4E0A 5 \u6B65\u5EFA\u63D2\u4EF6\u7ECF\u9A8C\u8865\u9F50\u7F3A\u53E3 \xB7 \u9884\u8BA1\u7701\u7EA6 ${wanText2} Token`,
+        badge: "\u9644 5 \u6B65\u5EFA\u63D2\u4EF6\u5411\u5BFC",
         desc: `\u4FDD\u7559 ${count2} \u5757\u73B0\u6210\u4E3B\u6D41\u7A0B\uFF0C\u53EA\u5728\u6700\u540E\u4E00\u5757\u6CE8\u5165\u300C\u5148\u67E5\u540E\u5EFA + 3 \u53E5\u5B9A\u8BBE\u8BA1 + \u7A7A\u67B6\u5B50\u5148\u70B9\u5F00 + \u2318R/\u2318Q \u5206\u6D41 + \u4E09\u8F6E\u6B62\u635F\u300D\u7ECF\u9A8C\u5305\u3002`,
         mathTitle: "\u5E26\u7ECF\u9A8C\u8865\u7F3A\u53E3\u5177\u4F53\u5E2E\u4F60\u7701\u5728\u54EA\u91CC\uFF1F",
         mathItems: [
@@ -2406,8 +2406,8 @@ function estimatePlanSavings({ plan, candidates = [], creation = null, mode = "p
       kind: "create",
       tokens,
       wanText,
-      headline: `\u5E26\u7740\u5168\u7F51\u8E29\u5751\u7ECF\u9A8C\u4E00\u952E\u5F00\u9020 \xB7 \u9884\u8BA1\u5C11\u70E7\u7EA6 ${wanText} Token`,
-      badge: "5 \u6B65\u907F\u5751\u5411\u5BFC\u5DF2\u5C31\u7EEA",
+      headline: `\u5E26\u4E0A 5 \u6B65\u5EFA\u63D2\u4EF6\u7ECF\u9A8C\u5F00\u59CB\u521B\u5EFA \xB7 \u9884\u8BA1\u5C11\u70E7\u7EA6 ${wanText} Token`,
+      badge: "\u9644 5 \u6B65\u5EFA\u63D2\u4EF6\u5411\u5BFC",
       desc: "\u81EA\u52A8\u5E26\u4E0A\u300C\u5148\u67E5\u540E\u5EFA + 3 \u53E5\u5B9A\u8BBE\u8BA1 + \u7A7A\u67B6\u5B50\u5148\u70B9\u5F00 + \u2318R/\u2318Q \u5206\u6D41 + \u4E09\u8F6E\u6B62\u635F\u300D\u7ECF\u9A8C\u5305\uFF0C\u9884\u8BA1\u5C11\u8D70 3\u20135 \u8F6E\u91CD\u5F00\u53D1\u4E0E\u5E03\u5C40\u8FD4\u5DE5\u3002",
       mathTitle: "\u5E26\u7ECF\u9A8C\u81EA\u5EFA\u5177\u4F53\u5E2E\u4F60\u6321\u6389\u4E86\u54EA\u51E0\u5751\uFF1F",
       mathItems: [
@@ -2652,7 +2652,7 @@ function renderPluginDetailView({ h, state, controller, onRequestConfirm }) {
   }, { disabled: true }) : canInstall ? button2(phase === "installed-disabled" ? "\u542F\u7528\u63D2\u4EF6" : phase === "failed" ? "\u91CD\u8BD5\u5B89\u88C5" : "\u5B89\u88C5\u63D2\u4EF6", triggerInstall, { className: "pf8_btn pf8_ink" }) : terminalProblem ? button2("\u6838\u5BF9\u5B89\u88C5\u72B6\u6001", () => controller.refreshCatalogPlugin(), { className: "pf8_btn pf8_ink" }) : phase === "unavailable" || detail && !detail.installable && !["conflict", "unknown", "installing"].includes(phase) ? button2(unpublishedSource(detail) ? "\u6682\u672A\u63D0\u4F9B\u5B89\u88C5\u7248\u672C" : "\u5F53\u524D\u7248\u672C\u6682\u4E0D\u53EF\u5B89\u88C5", () => {
   }, { disabled: true }) : button2(detail ? "\u6838\u5BF9\u5B89\u88C5\u72B6\u6001" : "\u91CD\u65B0\u8BFB\u53D6\u8BE6\u60C5", () => controller.refreshCatalogPlugin(), { className: "pf8_btn pf8_ink" });
   const note = ready ? "\u5DF2\u5B89\u88C5\u5E76\u542F\u7528\uFF0C\u53EF\u4EE5\u5728 DeepSeek Harness \u4E2D\u4F7F\u7528\u3002" : primarySourceRetry ? `${text4(detail.unavailableReason) || "\u56FA\u5B9A\u5B89\u88C5\u5305\u9700\u8981\u91CD\u65B0\u6838\u5BF9\u539F\u6765\u6E90\u3002"}${phase === "unknown" ? " \u5F53\u524D\u5B89\u88C5\u72B6\u6001\u4ECD\u5F85\u6838\u5BF9\u3002" : ""}` : localInstalled ? `\u672C\u673A\u5DF2\u5B89\u88C5${installation.componentOnly ? "\u914D\u5957\u7EC4\u4EF6 " : " "}${text4(installation.packageName)}${actualVersion ? `@${actualVersion}` : ""}\uFF0C${localState}\u3002${localNewer ? `\u76EE\u5F55\u91CC\u8BB0\u7684\u662F ${version} \u7248\uFF1B\u4F60\u88C5\u7684\u6BD4\u76EE\u5F55\u91CC\u8BB0\u7684\u65B0\u3002` : ""}${text4(detail?.unavailableReason) || "\u672C\u9875\u5B89\u88C5\u6765\u6E90\u5C1A\u5F85\u6838\u5BF9\uFF0C\u4FDD\u7559\u5F53\u524D\u5B89\u88C5\u3002"}` : canInPlaceUpgrade ? `\u672C\u673A\u5DF2\u5B89\u88C5 ${actualVersion} \u7248\uFF0C\u76EE\u5F55\u5DF2\u6709\u66F4\u65B0\u7684 ${version} \u7248\uFF0C\u53EF\u76F4\u63A5\u5728\u672C\u9875\u5C31\u5730\u5347\u7EA7\u3002` : (conflictNote ? `${conflictNote} \u672C\u673A\u72B6\u6001\uFF1A${localState}\u3002` : "") || (unsupported ? text4(detail?.unavailableReason) : "") || (["PLUGIN_INSTALL_APPROVAL_REQUIRED", "PLUGIN_INSTALL_RESTART_REQUIRED"].includes(installation?.code) ? problemMessages[installation.code] : "") || (phase === "unknown" ? text4(installation?.message) || problemMessages[installation?.code] : "") || text4(detail?.unavailableReason) || (phase === "conflict" && installation?.installed === false ? text4(installation.message) : "") || problemMessages[installation?.code] || text4(installation?.message) || (phase === "unknown" || phase === "installing" ? "\u5B89\u88C5\u7ED3\u679C\u5C1A\u672A\u786E\u8BA4\u3002\u6838\u5BF9\u72B6\u6001\u4F1A\u7EE7\u7EED\u67E5\u770B\u8FD9\u4E00\u6B21\u5B89\u88C5\uFF0C\u4E0D\u4F1A\u91CD\u590D\u5B89\u88C5\u3002" : phase === "installed-disabled" ? "\u63D2\u4EF6\u5DF2\u5B89\u88C5\uFF0C\u542F\u7528\u540E\u5373\u53EF\u4F7F\u7528\u3002" : phase === "conflict" ? "\u5F53\u524D\u5DF2\u6709\u4E0D\u540C\u7248\u672C\u6216\u6765\u6E90\u7684\u540C\u540D\u63D2\u4EF6\uFF0C\u672C\u6B21\u6CA1\u6709\u66FF\u6362\u3002" : phase === "failed" ? "\u8FD9\u6B21\u5B89\u88C5\u6CA1\u6709\u5B8C\u6210\uFF0C\u539F\u6709\u63D2\u4EF6\u672A\u88AB\u66FF\u6362\u3002" : detail?.installable ? "\u8FD8\u6CA1\u88C5\u3002\u70B9\u300C\u5B89\u88C5\u63D2\u4EF6\u300D\u5C31\u4F1A\u88C5\u5230\u5F53\u524D DeepSeek Harness\uFF0C\u4E0D\u7528\u53BB\u63D2\u4EF6\u7BA1\u7406\u5668\u3002" : "\u6B63\u5728\u6838\u5BF9\u6240\u9009\u63D2\u4EF6\u7684\u6765\u6E90\u548C\u5B89\u88C5\u72B6\u6001\u3002");
-  const nextStep = ready ? "\u5DF2\u7ECF\u88C5\u597D\u5E76\u542F\u7528\uFF0C\u53EF\u4EE5\u76F4\u63A5\u5728 DSH \u91CC\u7528\u3002" : canInstall ? "\u4F1A\u5148\u6838\u5BF9\u4F5C\u8005\u3001\u7248\u672C\u548C\u517C\u5BB9\uFF0C\u88C5\u4E4B\u524D\u518D\u95EE\u4F60\u4E00\u6B21\u3002" : primarySourceRetry ? "\u4F1A\u91CD\u65B0\u6838\u5BF9\u539F\u6765\u6E90\uFF0C\u4E0D\u4F1A\u91CD\u590D\u5B89\u88C5\u3002" : "";
+  const nextStep = ready ? "" : canInstall ? "\u70B9\u51FB\u540E\u4F1A\u5F39\u51FA\u786E\u8BA4\u6846\u3002" : primarySourceRetry ? "\u4F1A\u91CD\u65B0\u6838\u5BF9\u539F\u6765\u6E90\uFF0C\u4E0D\u4F1A\u91CD\u590D\u5B89\u88C5\u3002" : "";
   const requirements = strings(detail?.requirements ?? fallback?.requirements).map((value) => value === "\u8D26\u53F7\u3001\u8F93\u5165\u8F93\u51FA\u548C\u9996\u6B21\u4F7F\u7528\u524D\u63D0\u6765\u81EA\u4F5C\u8005\u8D44\u6599\uFF1B\u672A\u77E5\u6761\u4EF6\u9700\u5728\u4F1A\u8BDD\u786E\u8BA4\u3002" ? "\u5177\u4F53\u914D\u7F6E\u548C\u6388\u6743\u8981\u6C42\u4EE5\u4F5C\u8005\u8BF4\u660E\u4E3A\u51C6\u3002" : value);
   const limitations = strings(detail?.limitations ?? fallback?.limitations).filter((value) => !/^来自动态来源与作者资料的候选线索；|^已核对精确 npm 版本的 bundle 清单，/.test(value));
   const consult = selection?.collection === "community" ? typeof controller.startCommunityPlugin === "function" ? () => {
@@ -3520,8 +3520,7 @@ function renderMine({ h, installed, updatesSummary = null, onOpenUpdates = null 
     h(
       "div",
       { className: "pf8_upd_card_hd" },
-      h("b", null, "\u672C\u673A\u5DF2\u88C5 ", h("span", { className: "tnum" }, String(list3.length)), " \u4E2A"),
-      h("span", { className: "is_calm" }, "\u5168\u90E8\u5DF2\u5C31\u7EEA")
+      h("b", null, "\u672C\u673A\u5DF2\u88C5 ", h("span", { className: "tnum" }, String(list3.length)), " \u4E2A")
     ),
     h(
       "div",
@@ -3883,13 +3882,7 @@ function createHomeView(React2) {
                   }
                 }, say))
               ) : null,
-              used ? h(
-                "p",
-                { className: "pf8_more" },
-                "\u4E5F\u53EF\u4EE5\u901B\u901B",
-                h("button", { type: "button", className: "pf8_lk", "data-pf-return-key": "home-store-more", onClick: () => openCommunity({ categoryId: "" }) }, "\u63D2\u4EF6\u5546\u5E97"),
-                total ? `\uFF0C\u6536\u5F55\u4E86 ${countText(total)} \u4E2A\u3002` : "\u3002"
-              ) : renderExamples({
+              used ? null : renderExamples({
                 h,
                 Lego,
                 disabled: busy || locked,
@@ -3958,7 +3951,7 @@ function createHomeView(React2) {
             "header",
             null,
             h("h2", null, "\u901B\u63D2\u4EF6\u5546\u5E97"),
-            total ? h("span", null, `\u5171 ${countText(total)} \u4E2A\u793E\u533A\u63D2\u4EF6\uFF0C\u70B9\u4EFB\u4E00\u767D\u5361 1 \u6B65\u76F4\u8FBE\u5B8C\u6574\u5546\u5E97`) : null,
+            total ? h("span", null, `\u5171 ${countText(total)} \u4E2A\u793E\u533A\u63D2\u4EF6\uFF0C\u6309\u5206\u7C7B\u6D4F\u89C8`) : null,
             h("button", { type: "button", className: "pf8_lk", "data-pf-return-key": "home-store-browse", onClick: () => openCommunity({ categoryId: "" }) }, "\u6253\u5F00\u5B8C\u6574\u5546\u5E97 \u203A")
           ),
           categories.length ? h("div", { className: "pf8_cats_grid" }, ...categories.map((category) => {
@@ -3979,10 +3972,9 @@ function createHomeView(React2) {
                 "div",
                 { className: "pf8_cat_top" },
                 h("b", null, text8(category.label)),
-                h("span", { className: "tnum" }, countText(category.count))
+                h("span", { className: "tnum" }, `${countText(category.count)} \u203A`)
               ),
-              h("div", { className: "pf8_cat_desc" }, desc),
-              h("div", { className: "pf8_cat_go" }, "\u8FDB\u5165\u5546\u5E97\u770B\u5168\u90E8 \u203A")
+              h("div", { className: "pf8_cat_desc" }, desc)
             );
           })) : h("p", { className: "pf8_fine" }, "\u793E\u533A\u76EE\u5F55\u8FD9\u6B21\u6CA1\u8BFB\u5230\uFF0C\u7A0D\u540E\u53EF\u4EE5\u518D\u6253\u5F00\u770B\u770B\u3002")
         ),
@@ -4175,7 +4167,7 @@ function renderOpportunityCard({ h, state, controller, disabled = false, modelRe
     ) : h(
       "div",
       { key: "opportunity-opt-in", className: "pfv_opportunity_controls" },
-      h("p", { className: "pfv_hint" }, recent.length ? `\u4EC5\u5C06\u6700\u8FD1${recent.length}\u4EFD Finder \u9700\u6C42\u4E0E\u65B9\u6848\u6458\u8981\u4EA4\u7ED9\u5F53\u524D\u6A21\u578B\uFF0C\u4E0D\u8BFB\u53D6\u5176\u4ED6\u6587\u4EF6\u3002` : "\u60F3\u8981\u66F4\u8D34\u5408\u5F53\u524D\u5DE5\u4F5C\u7684\u5EFA\u8BAE\uFF0C\u53EF\u4EE5\u9009\u62E9\u5141\u8BB8\u53C2\u8003\u7684\u4FE1\u606F\u3002"),
+      h("p", { className: "pfv_hint" }, recent.length ? `\u4EC5\u5C06\u6700\u8FD1${recent.length}\u4EFD\u53D1\u73B0\u597D\u63D2\u4EF6\u9700\u6C42\u4E0E\u65B9\u6848\u6458\u8981\u4EA4\u7ED9\u5F53\u524D\u6A21\u578B\uFF0C\u4E0D\u8BFB\u53D6\u5176\u4ED6\u6587\u4EF6\u3002` : "\u60F3\u8981\u66F4\u8D34\u5408\u5F53\u524D\u5DE5\u4F5C\u7684\u5EFA\u8BAE\uFF0C\u53EF\u4EE5\u9009\u62E9\u5141\u8BB8\u53C2\u8003\u7684\u4FE1\u606F\u3002"),
       recent.length ? button(h, state.opportunityBusy === "opportunity-grant" ? "\u6B63\u5728\u5F00\u542F\u63A8\u8350\u2026" : `\u53C2\u8003\u6700\u8FD1${recent.length}\u4EFD\u65B9\u6848\u63A8\u8350`, () => controller.enableRecentOpportunityHistory?.(), { disabled: blocked }) : button(h, "\u9009\u62E9\u53EF\u53C2\u8003\u7684\u4FE1\u606F", () => controller.openOpportunitySettings?.(), { disabled: blocked })
     )
   ];
@@ -4210,7 +4202,7 @@ function renderOpportunitySettings({ h, state, controller, modelReady = false })
       h(
         "fieldset",
         null,
-        h("legend", null, "Finder \u4E2D\u4FDD\u5B58\u7684\u65B9\u6848"),
+        h("legend", null, "\u53D1\u73B0\u597D\u63D2\u4EF6\u4E2D\u4FDD\u5B58\u7684\u65B9\u6848"),
         h("p", { className: "pfv_hint" }, "\u4EC5\u9009\u4E2D\u7684\u539F\u59CB\u9700\u6C42\u4E0E\u65B9\u6848\u6458\u8981\u4F1A\u4F5C\u4E3A\u53C2\u8003\u3002"),
         h("div", { className: "pfv_scope_list" }, ...items5(op.historyChoices).map((choice) => h("label", { key: choice.taskId, className: "pfv_scope_choice" }, h("input", { type: "checkbox", checked: selectedTasks.includes(choice.taskId), disabled: busy || choice.unavailable && !selectedTasks.includes(choice.taskId), onChange: (event) => controller.setOpportunityHistoryTask?.(choice.taskId, event.target.checked) }), h("span", null, text10(choice.title) || "\u672A\u547D\u540D\u65B9\u6848")))),
         !items5(op.historyChoices).length ? h("p", { className: "pfv_hint" }, "\u8FD8\u6CA1\u6709\u4FDD\u5B58\u7684\u65B9\u6848\uFF0C\u4E5F\u53EF\u4EE5\u53EA\u9009\u5DE5\u4F5C\u533A\u6750\u6599\u3002") : null
@@ -4428,9 +4420,9 @@ function createUpdatesView(React2) {
         h(
           "div",
           { className: "pf8_guardrails" },
-          h("strong", null, "\u4E0D\u53EF\u5173\u95ED\u7684\u56DB\u9053\u5B89\u5168\u62A4\u680F\uFF08\u5168\u7AEF\u9501\u5B9A\uFF09"),
+          h("strong", null, "\u59CB\u7EC8\u751F\u6548\u7684\u5B89\u5168\u9650\u5236"),
           h("span", null, "1. \u4EC5\u5728\u65E0\u6D3B\u8DC3\u4F1A\u8BDD\u4E14\u540E\u53F0\u4EFB\u52A1\u9759\u9ED8 10 \u79D2\u540E\u624D\u6267\u884C\uFF1B"),
-          h("span", null, "2. \u81EA\u52A8\u8DF3\u8FC7\u4E0D\u517C\u5BB9\u7248\u3001\u542F\u52A8\u5173\u952E\u7EC4\u4EF6\uFF08immediately\uFF09\u4E0E\u672C\u63D2\u4EF6\u81EA\u8EAB\uFF1B"),
+          h("span", null, "2. \u81EA\u52A8\u8DF3\u8FC7\u4E0D\u517C\u5BB9\u7248\u3001\u968F\u542F\u52A8\u52A0\u8F7D\u7684\u5173\u952E\u7EC4\u4EF6\u4E0E\u672C\u63D2\u4EF6\u81EA\u8EAB\uFF1B"),
           h("span", null, "3. \u66F4\u65B0\u524D\u81EA\u52A8\u6821\u9A8C\u5B8C\u6574\u5EA6\u4E0E\u5BBF\u4E3B\u7248\u672C\uFF0C\u5931\u8D25\u81EA\u52A8\u6062\u590D\u539F\u7248\uFF1B"),
           h("span", null, "4. \u7EDD\u4E0D\u64C5\u81EA\u5F3A\u6740\u6216\u91CD\u542F DeepSeek Harness\uFF0C\u4EC5\u7559\u8F7B\u8BB0\u5F55\u4E0E\u4E00\u952E\u56DE\u9000\u3002")
         )
@@ -4574,7 +4566,7 @@ function createUpdatesView(React2) {
       if (p.selfUpdate) tags.push(h("span", { key: "self", className: actionable ? "pf8_tag is_build" : "pf8_tag" }, actionable ? "\u672C\u63D2\u4EF6\u81EA\u8EAB \xB7 \u9700\u5355\u72EC\u66F4\u65B0" : "\u672C\u63D2\u4EF6"));
       if (p.incompatibleReason) tags.push(h("span", { key: "inc", className: "pf8_tag is_err" }, `\u6700\u65B0 ${text11(p.latestVersion)} \u6682\u4E0D\u517C\u5BB9`));
       if (ignored) tags.push(h("span", { key: "ign", className: "pf8_tag" }, `\u5DF2\u5FFD\u7565 ${target || text11(p.latestVersion)}`));
-      if (p.sourceKind === "link") tags.push(h("span", { key: "lnk", className: "pf8_tag" }, "link: \u672C\u5730\u5F00\u53D1\u5305 \xB7 \u8DF3\u8FC7\u68C0\u6D4B"));
+      if (p.sourceKind === "link") tags.push(h("span", { key: "lnk", className: "pf8_tag" }, "\u672C\u5730\u5F00\u53D1\u94FE\u63A5 \xB7 \u8DF3\u8FC7\u68C0\u6D4B"));
       if (p.sourceKind === "file-private") tags.push(h("span", { key: "priv", className: "pf8_tag" }, "\u672C\u5730 .tgz\uFF08\u672A\u516C\u5F00\u53D1\u5E03\uFF09"));
       if (p.sourceKind === "official") tags.push(h("span", { key: "off", className: "pf8_tag" }, "\u5B98\u65B9\u968F\u5BBF\u4E3B\u5305"));
       let verLine;
@@ -4615,13 +4607,13 @@ function createUpdatesView(React2) {
         h(
           "div",
           { className: "pf8_notes_head" },
-          h("span", null, "\u66F4\u65B0\u8BF4\u660E\uFF08\u96F6 Token \u516C\u5F00\u5143\u6570\u636E\uFF09"),
+          h("span", null, "\u66F4\u65B0\u8BF4\u660E"),
           !p.aiBrief && typeof controller.requestUpdateBrief === "function" ? h("button", {
             type: "button",
             className: "pf8_lk",
             disabled: briefLoadingId === p.id,
             onClick: () => void askBrief(p)
-          }, briefLoadingId === p.id ? "\u6B63\u5728\u63D0\u70BC\u2026" : "\u2728 \u5E2E\u6211\u5212\u91CD\u70B9") : null
+          }, briefLoadingId === p.id ? "\u6B63\u5728\u63D0\u70BC\u2026" : "\u5E2E\u6211\u5212\u91CD\u70B9") : null
         ),
         h("div", null, text11(p.releaseNotes) || text11(p.description) || "\u4F5C\u8005\u6682\u672A\u9644\u5E26\u516C\u5F00\u66F4\u65B0\u65E5\u5FD7\u3002"),
         p.aiBrief ? h(
@@ -4636,10 +4628,7 @@ function createUpdatesView(React2) {
       if (ignored) {
         actions = h("button", { type: "button", className: "pf8_btn pf8_sm", disabled: running, onClick: () => controller.ignorePluginUpdate?.(p.id, null) }, "\u6062\u590D\u63D0\u9192");
       } else if (p.incompatibleReason && !actionable) {
-        actions = [
-          h("button", { key: "block", type: "button", className: "pf8_btn pf8_sm", disabled: true }, "\u9700\u5347\u7EA7 DSH \u5BBF\u4E3B"),
-          text11(p.latestVersion) ? h("button", { key: "i", type: "button", className: "pf8_btn pf8_sm", disabled: running, onClick: () => controller.ignorePluginUpdate?.(p.id, text11(p.latestVersion)) }, "\u5FFD\u7565\u63D0\u9192") : null
-        ];
+        actions = text11(p.latestVersion) ? h("button", { key: "i", type: "button", className: "pf8_btn pf8_sm", disabled: running, onClick: () => controller.ignorePluginUpdate?.(p.id, text11(p.latestVersion)) }, "\u5FFD\u7565\u63D0\u9192") : null;
       } else if (p.selfUpdate && actionable) {
         actions = [
           h("button", { key: "u", type: "button", className: "pf8_btn pf8_sm pf8_ink", disabled: running, onClick: () => requestSingleUpdate(p) }, "\u5355\u72EC\u66F4\u65B0\u81EA\u8EAB"),
@@ -5205,12 +5194,6 @@ function createPlanSurface(React2) {
       text12(understanding) && understanding !== request ? h("p", { className: "pf8_q pf8_under" }, "\u6211\u7684\u7406\u89E3\uFF1A", h("b", null, text12(understanding))) : null,
       heroHead,
       blocks.length ? h("div", { className: "pf8_fit_wrap" }, h("div", { className: "pf8_fit" }, ...blockChildren)) : null,
-      showEvolution ? h(
-        "div",
-        { className: "pf8_evo_bar" },
-        h("span", { className: "pf8_evo_pill" }, plan.kind === "hybrid" ? "\u63A5\u529B\u6F14\u5316 \xB7 \u534A\u6210\u914D\u8865" : "\u4ECE\u96F6\u8865\u9F50 \xB7 \u521B\u9020\u84DD\u56FE"),
-        h("span", null, plan.kind === "hybrid" ? "\u73B0\u6709\u63D2\u4EF6\u80FD\u625B\u4F4F\u4E3B\u6D41\u7A0B\uFF0C\u53EA\u6309\u7F3A\u53E3\u8865\u4E00\u5757\u8584\u80FD\u529B\u3002" : "\u793E\u533A\u91CC\u6CA1\u73B0\u6210\u7684\u6574\u5957\u63D2\u4EF6\uFF0C\u6211\u5148\u6309\u4F60\u7684\u76EE\u6807\u8D77\u4E00\u4EFD\u80FD\u843D\u5730\u7684\u6700\u5C0F\u84DD\u56FE\u3002")
-      ) : null,
       blueprintRows.length ? h(
         "dl",
         { className: "pf8_blueprint" },
@@ -5589,9 +5572,9 @@ function createExperienceView(React2) {
     const followup = h(
       "form",
       { className: "pfv_composer pfv_followup", onSubmit: submitFollowup },
-      h("label", { className: "pfv_composer_label", htmlFor: "pfv_followup_input" }, "\u60F3\u8C03\u6574\u54EA\u91CC\uFF1F"),
+      h("label", { className: "pfv_composer_label pf8_sr", htmlFor: "pfv_followup_input" }, "\u60F3\u8C03\u6574\u54EA\u91CC\uFF1F"),
       h("textarea", { id: "pfv_followup_input", "aria-label": "\u8865\u5145\u9700\u6C42", value: text13(state.followupText), maxLength: 1500, disabled: followupBusy || expertOpening || !state.taskId, placeholder: isCreating ? "\u4F8B\u5982\uFF1A\u7B2C\u4E00\u7248\u53EA\u5904\u7406\u672C\u5730\u6587\u4EF6\uFF0C\u5148\u4E0D\u505A\u81EA\u52A8\u53D1\u9001\u3002" : expertMode ? "\u6BD4\u5982\uFF1A\u6211\u5DF2\u7ECF\u88C5\u4E86\u67D0\u4E2A\u63D2\u4EF6 / \u5E2E\u6211\u770B\u770B\u8FD9\u4E2A\u6587\u4EF6\u5939 / \u53EA\u8981\u672C\u5730\u65B9\u6848\u3002" : "\u8865\u5145\u6750\u6599\u3001\u9650\u5236\uFF0C\u6216\u76F4\u63A5\u8BF4\u4F60\u60F3\u6539\u4EC0\u4E48\u3002", onChange: (event) => controller.setFollowup(event.target.value), onKeyDown: shortcut }),
-      h("div", { className: "pfv_composer_bottom" }, h("span", { className: "pfv_hint" }, state.followupRetry ? "\u8865\u5145\u5DF2\u4FDD\u5B58\uFF0C\u53EF\u4EE5\u91CD\u8BD5" : expertMode ? "\u53D1\u9001\u540E\u4F1A\u6253\u5F00\u63D2\u4EF6\u4E13\u5BB6\u4F1A\u8BDD\uFF0C\u5728\u8FD9\u91CC\u63A5\u7740\u804A" : "\u63A5\u7740\u6539\u8FD9\u4EFD\u65B9\u6848"), h("button", { type: "submit", className: "pfv_button", disabled: followupBusy || expertOpening || !modelReady || !state.taskId || !text13(state.followupText).trim() }, state.followupRetry ? "\u91CD\u8BD5\u67E5\u627E" : expertMode ? expertOpening ? "\u6B63\u5728\u6253\u5F00\u2026" : "\u5F00\u59CB\u5BF9\u8BDD" : "\u66F4\u65B0\u65B9\u6848")),
+      h("div", { className: "pfv_composer_bottom" }, state.followupRetry || expertMode ? h("span", { className: "pfv_hint" }, state.followupRetry ? "\u8865\u5145\u5DF2\u4FDD\u5B58\uFF0C\u53EF\u4EE5\u91CD\u8BD5" : "\u53D1\u9001\u540E\u4F1A\u6253\u5F00\u63D2\u4EF6\u4E13\u5BB6\u4F1A\u8BDD\uFF0C\u5728\u8FD9\u91CC\u63A5\u7740\u804A") : null, h("button", { type: "submit", className: "pfv_button", disabled: followupBusy || expertOpening || !modelReady || !state.taskId || !text13(state.followupText).trim() }, state.followupRetry ? "\u91CD\u8BD5\u67E5\u627E" : expertMode ? expertOpening ? "\u6B63\u5728\u6253\u5F00\u2026" : "\u5F00\u59CB\u5BF9\u8BDD" : "\u66F4\u65B0\u65B9\u6848")),
       expertMode && text13(state.expertError) ? h("p", { className: "pfv_hint pfv_expert_error", role: "alert" }, state.expertError) : null,
       !modelReady && state.bootstrapLoaded ? h("p", { className: "pfv_hint" }, "\u6A21\u578B\u5C1A\u672A\u914D\u7F6E\uFF0C\u5DF2\u6709\u8BB0\u5F55\u4ECD\u53EF\u67E5\u770B\u3002") : null
     );
@@ -6600,7 +6583,6 @@ var v8Css = `
 .pf_v8 .pf8_btn[disabled] { opacity: .4; cursor: default; }
 .pf_v8 .pf8_quiet { font-size: 13px; color: var(--ink3); padding: 0 6px; }
 .pf_v8 .pf8_quiet:hover { color: var(--ink); }
-.pf_v8 .pf8_more { margin-top: 10px; font-size: 13px; color: var(--ink3); }
 
 /* \u2014\u2014 \u4F60\u4EA4\u4EE3\u8FC7\u7684\u4E8B\uFF08\u65E0\u5DE6\u79EF\u6728\uFF0C\u72B6\u6001\u70B9\u8BED\u4E49\uFF09 \u2014\u2014 */
 .pf_v8 .pf8_past li { border-bottom: 1px solid var(--line); }
@@ -6902,6 +6884,7 @@ var v8Css = `
 .pf_v8 .pf8_revise .pfv_composer:focus-within { border-color: var(--line); box-shadow: none; }
 .pf_v8 .pf8_revise .pfv_composer textarea { min-height: 62px; }
 .pf_v8 .pf8_revise .pfv_expert { margin-top: 8px; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 14px 0 0; background: transparent; }
+.pf_v8 .pf8_revise .pfv_composer_bottom > button:only-child { margin-left: auto; }
 
 /* \u6B63\u5728\u627E / \u6CA1\u67E5\u5B8C */
 .pf_v8 .pf8_find .pf8_log { margin-top: 22px; }
@@ -6970,8 +6953,6 @@ var v8Css = `
 .pf_v8 .pf8_fstep[data-kind="selected"] b { color: color-mix(in srgb, var(--have) 88%, var(--ink)); }
 .pf_v8 .pf8_fstep[data-kind="warn"] b { color: color-mix(in srgb, var(--build) 78%, var(--ink)); }
 .pf_v8 .pf8_fsep { color: var(--ink4); font-size: 12px; }
-.pf_v8 .pf8_evo_bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 22px; padding: 10px 14px; border-left: 2.5px solid var(--build); border-radius: 0 12px 12px 0; background: color-mix(in srgb, var(--build) 7%, var(--card)); font-size: 13px; color: var(--ink2); }
-.pf_v8 .pf8_evo_pill { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: color-mix(in srgb, var(--build) 16%, transparent); color: color-mix(in srgb, var(--build) 78%, var(--ink)); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
 .pf_v8 .pf8_blueprint { margin-top: 12px; padding: 14px 16px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); display: grid; gap: 8px; }
 .pf_v8 .pf8_bp_row { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 12px; align-items: baseline; font-size: 13px; line-height: 1.65; }
 .pf_v8 .pf8_bp_row dt { color: var(--ink3); font-size: 12px; }
@@ -7203,7 +7184,6 @@ dialog.pf8_dialog::backdrop { background: rgba(15, 17, 21, .42); }
 .pf_v8 .pf8_cat_top b { font-size: 14px; font-weight: 600; color: var(--ink); }
 .pf_v8 .pf8_cat_top span { font-size: 12px; color: var(--ink3); white-space: nowrap; }
 .pf_v8 .pf8_cat_desc { font-size: 12.5px; color: var(--ink2); line-height: 1.45; }
-.pf_v8 .pf8_cat_go { margin-top: 2px; font-size: 12px; color: var(--have); font-weight: 500; }
 
 .pf_v8 .pf8_plan_hero { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .pf_v8 .pf8_plan_hero_l { flex: 1 1 0; min-width: 0; }

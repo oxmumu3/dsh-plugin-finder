@@ -150,9 +150,9 @@ export function createUpdatesView(React) {
           }),
           h('span', null, '仅自动升 Patch / Minor 小版本，大版本 Major 留给我确认'))) : null,
       h('div', { className: 'pf8_guardrails' },
-        h('strong', null, '不可关闭的四道安全护栏（全端锁定）'),
+        h('strong', null, '始终生效的安全限制'),
         h('span', null, '1. 仅在无活跃会话且后台任务静默 10 秒后才执行；'),
-        h('span', null, '2. 自动跳过不兼容版、启动关键组件（immediately）与本插件自身；'),
+        h('span', null, '2. 自动跳过不兼容版、随启动加载的关键组件与本插件自身；'),
         h('span', null, '3. 更新前自动校验完整度与宿主版本，失败自动恢复原版；'),
         h('span', null, '4. 绝不擅自强杀或重启 DeepSeek Harness，仅留轻记录与一键回退。'))),
     h('div', { className: 'pf8_dlg_foot' },
@@ -299,7 +299,7 @@ export function createUpdatesView(React) {
       if (p.selfUpdate) tags.push(h('span', { key: 'self', className: actionable ? 'pf8_tag is_build' : 'pf8_tag' }, actionable ? '本插件自身 · 需单独更新' : '本插件'));
       if (p.incompatibleReason) tags.push(h('span', { key: 'inc', className: 'pf8_tag is_err' }, `最新 ${text(p.latestVersion)} 暂不兼容`));
       if (ignored) tags.push(h('span', { key: 'ign', className: 'pf8_tag' }, `已忽略 ${target || text(p.latestVersion)}`));
-      if (p.sourceKind === 'link') tags.push(h('span', { key: 'lnk', className: 'pf8_tag' }, 'link: 本地开发包 · 跳过检测'));
+      if (p.sourceKind === 'link') tags.push(h('span', { key: 'lnk', className: 'pf8_tag' }, '本地开发链接 · 跳过检测'));
       if (p.sourceKind === 'file-private') tags.push(h('span', { key: 'priv', className: 'pf8_tag' }, '本地 .tgz（未公开发布）'));
       if (p.sourceKind === 'official') tags.push(h('span', { key: 'off', className: 'pf8_tag' }, '官方随宿主包'));
 
@@ -326,12 +326,12 @@ export function createUpdatesView(React) {
       const showNotes = (actionable || ignored || Boolean(p.incompatibleReason)) && (p.releaseNotes || p.description || p.aiBrief);
       const notesBox = showNotes ? h('div', { className: 'pf8_notes_box' },
         h('div', { className: 'pf8_notes_head' },
-          h('span', null, '更新说明（零 Token 公开元数据）'),
+          h('span', null, '更新说明'),
           !p.aiBrief && typeof controller.requestUpdateBrief === 'function' ? h('button', {
             type: 'button', className: 'pf8_lk',
             disabled: briefLoadingId === p.id,
             onClick: () => void askBrief(p),
-          }, briefLoadingId === p.id ? '正在提炼…' : '✨ 帮我划重点') : null),
+          }, briefLoadingId === p.id ? '正在提炼…' : '帮我划重点') : null),
         h('div', null, text(p.releaseNotes) || text(p.description) || '作者暂未附带公开更新日志。'),
         p.aiBrief ? h('div', { className: 'pf8_ai_brief' },
           h('strong', null, 'AI 划重点：'), p.aiBrief,
@@ -341,10 +341,9 @@ export function createUpdatesView(React) {
       if (ignored) {
         actions = h('button', { type: 'button', className: 'pf8_btn pf8_sm', disabled: running, onClick: () => controller.ignorePluginUpdate?.(p.id, null) }, '恢复提醒');
       } else if (p.incompatibleReason && !actionable) {
-        actions = [
-          h('button', { key: 'block', type: 'button', className: 'pf8_btn pf8_sm', disabled: true }, '需升级 DSH 宿主'),
-          text(p.latestVersion) ? h('button', { key: 'i', type: 'button', className: 'pf8_btn pf8_sm', disabled: running, onClick: () => controller.ignorePluginUpdate?.(p.id, text(p.latestVersion)) }, '忽略提醒') : null,
-        ];
+        actions = text(p.latestVersion)
+          ? h('button', { key: 'i', type: 'button', className: 'pf8_btn pf8_sm', disabled: running, onClick: () => controller.ignorePluginUpdate?.(p.id, text(p.latestVersion)) }, '忽略提醒')
+          : null;
       } else if (p.selfUpdate && actionable) {
         actions = [
           h('button', { key: 'u', type: 'button', className: 'pf8_btn pf8_sm pf8_ink', disabled: running, onClick: () => requestSingleUpdate(p) }, '单独更新自身'),
