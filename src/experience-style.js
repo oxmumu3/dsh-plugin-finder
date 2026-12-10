@@ -636,8 +636,8 @@ const experienceV3Css = `
 /* Identity: one badge, same silhouette at every size. */
 .pf_v2 .pfv_expert_identity { gap: var(--pfv3_s4); padding: var(--pfv3_s4) 0 var(--pfv3_s5); }
 .pf_v2 .pfv_expert_mark {
-  width: 44px; height: 44px; padding: 10px; border-radius: 13px; color: #fff;
-  background: linear-gradient(155deg, #7c93ff, #3b56e0);
+  width: 44px; height: 44px; padding: 10px; border-radius: 13px; color: var(--pfv_on_accent);
+  background: linear-gradient(155deg, var(--pfv-hero-mark-start), var(--pfv-hero-mark-end));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 1px 2px rgba(0, 0, 0, .22);
 }
 .pf_v2 .pfv_expert_identity h1 {
@@ -658,16 +658,16 @@ const experienceV3Css = `
    screenshotting. Text inside uses a hue-matched set, never grey on colour. */
 .pf_v2 .pfv_plan_hero {
   position: relative; border-radius: 24px; padding: var(--pfv3_s6);
-  background: radial-gradient(120% 140% at 100% 0%, #22378a 0%, #16255a 40%, #0e1838 100%);
+  background: radial-gradient(120% 140% at 100% 0%, var(--pfv-hero-top) 0%, var(--pfv-hero-mid) 40%, var(--pfv-hero-deep) 100%);
   border: 1px solid rgba(147, 166, 255, .22);
   box-shadow: 0 16px 48px rgba(4, 10, 32, .45);
 }
 .pf_v2 .pfv_plan_hero p, .pf_v2 .pfv_plan_hero li, .pf_v2 .pfv_plan_hero span,
-.pf_v2 .pfv_plan_hero dd, .pf_v2 .pfv_plan_hero dt, .pf_v2 .pfv_plan_hero summary { color: #c7d0f6; }
+.pf_v2 .pfv_plan_hero dd, .pf_v2 .pfv_plan_hero dt, .pf_v2 .pfv_plan_hero summary { color: var(--pfv-hero-text); }
 .pf_v2 .pfv_plan_hero h1, .pf_v2 .pfv_plan_hero h2, .pf_v2 .pfv_plan_hero h3, .pf_v2 .pfv_plan_hero h4,
-.pf_v2 .pfv_plan_hero strong, .pf_v2 .pfv_plan_hero b { color: #eef1ff; }
-.pf_v2 .pfv_plan_hero .pfv_hint, .pf_v2 .pfv_plan_hero .pfv_version { color: #9eacde; }
-.pf_v2 .pfv_plan_hero a { color: #9fb0ff; }
+.pf_v2 .pfv_plan_hero strong, .pf_v2 .pfv_plan_hero b { color: var(--pfv-hero-ink); }
+.pf_v2 .pfv_plan_hero .pfv_hint, .pf_v2 .pfv_plan_hero .pfv_version { color: var(--pfv-hero-muted); }
+.pf_v2 .pfv_plan_hero a { color: var(--pfv-hero-link); }
 .pf_v2 .pfv_plan_hero .pfv_disclosure { border-top-color: rgba(147, 166, 255, .18); }
 .pf_v2 .pfv_plan_hero h2, .pf_v2 .pfv_plan_hero h3 { letter-spacing: -.2px; }
 /* Live-panel polish after the first real screenshot: the empty composer was
@@ -688,11 +688,11 @@ const experienceV3Css = `
 .pf_v2 .pfv_journey_stop { position: relative; }
 .pf_v2 .pfv_journey_stop::before { content: ""; position: absolute; top: -30px; left: 50%; margin-left: -8px; width: 16px; height: 16px; border-radius: 50%;
   background: var(--pfv_paper); border: 2px solid var(--pfv_accent); }
-.pf_v2 .pfv_journey_stop.pfv_journey_auto::before { background: #43c495; border-color: #43c495; box-shadow: 0 0 0 4px rgba(67, 196, 149, .16); }
+.pf_v2 .pfv_journey_stop.pfv_journey_auto::before { background: var(--ok); border-color: var(--ok); box-shadow: 0 0 0 4px rgba(67, 196, 149, .16); }
 .pf_v2 .pfv_journey_stop h3 { margin: 0; font-size: 16px; font-weight: 600; color: var(--pfv_ink); }
 .pf_v2 .pfv_journey_stop p { margin: 8px 0 0; font-size: 14px; line-height: 1.7; color: var(--pfv_muted); }
 .pf_v2 .pfv_journey_tag { display: inline-flex; align-items: center; height: 24px; margin-top: var(--pfv3_s3); padding: 0 var(--pfv3_s2); border-radius: 999px;
-  font-size: 12px; color: #2f9c76; background: rgba(67, 196, 149, .14); }
+  font-size: 12px; color: var(--ok); background: rgba(67, 196, 149, .14); }
 .pf_v2 .pfv_v3_block { margin-top: var(--pfv3_s7); }
 .pf_v2 .pfv_v3_head { display: flex; align-items: baseline; gap: var(--pfv3_s3); margin-bottom: var(--pfv3_s4); }
 .pf_v2 .pfv_v3_head h2 { margin: 0; font-size: 18px; font-weight: 600; color: var(--pfv_ink); }
@@ -708,7 +708,7 @@ const experienceV3Css = `
 .pf_v2 .pfv_v3_bar { display: block; height: 8px; border-radius: 4px; overflow: hidden;
   background: color-mix(in srgb, var(--pfv_ink) 9%, transparent); }
 .pf_v2 .pfv_v3_bar i { display: block; height: 100%; border-radius: 4px;
-  background: linear-gradient(90deg, var(--pfv_accent), color-mix(in srgb, var(--pfv_accent) 55%, #fff)); }
+  background: linear-gradient(90deg, var(--pfv_accent), color-mix(in srgb, var(--pfv_accent) 55%, var(--pfv_paper))); }
 .pf_v2 .pfv_v3_cat em { font-style: normal; text-align: right; font-size: 14px; color: var(--pfv_ink); font-variant-numeric: tabular-nums; }
 @container finder (max-width: 700px) {
   .pf_v2 .pfv_journey { grid-template-columns: minmax(0, 1fr); gap: var(--pfv3_s5); text-align: left; padding-top: 0; padding-left: var(--pfv3_s6); }

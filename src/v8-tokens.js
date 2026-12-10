@@ -26,6 +26,15 @@ export const v8TokensCss = `
   --sans: var(--dsw-font-family, -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif);
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --ease: cubic-bezier(.2, .8, .2, 1);
+  --pfv-hero-mark-start: #7c93ff;
+  --pfv-hero-mark-end: #3b56e0;
+  --pfv-hero-top: #22378a;
+  --pfv-hero-mid: #16255a;
+  --pfv-hero-deep: #0e1838;
+  --pfv-hero-ink: #eef1ff;
+  --pfv-hero-text: #c7d0f6;
+  --pfv-hero-muted: #9eacde;
+  --pfv-hero-link: #9fb0ff;
 }
 `;
 
