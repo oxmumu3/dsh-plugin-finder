@@ -48,7 +48,14 @@ for(const kind of ['single','gap'])test(`hybrid supply recheck becoming ${kind} 
  const single={kind:'single',title:'现成看板已能完成',rationale:'重新核对后已覆盖。',pluginIds:['board'],steps:hybrid.steps.map(step=>({...step,owner:'board',sourceCapability:step.capability})),limits:[]};
  const gap={kind:'gap',title:'缺失能力需要创建',rationale:'原候选不再适合。',pluginIds:[],steps:hybrid.steps.map(step=>({...step,owner:'create',sourceCapability:null})),limits:[]};
  const next=workflow(kind==='single'?single:gap,{revisionId:'r3',candidates:kind==='single'?[{...candidate,capabilities:intent.capabilities}]:[],creation:{status:'ready',contentHash:'rechecked',blueprint,questions:[],answers:[],assumptions:[],supply:{status:'current'}}});
- const f=setup({routes:{'creation-update':async()=>({ok:true,json:async()=>({workflow:next})})}});await f.c.bootstrap();assert.equal(await f.c.completeHybridPlan(),true);assert.equal(f.calls.find(x=>x.path==='execution-claim').body.kind,kind==='single'?'use':'create');assert.equal(f.executions(),1);f.c.close();
+ const f=setup({routes:{'creation-update':async()=>({ok:true,json:async()=>({workflow:next})})}});await f.c.bootstrap();
+ const ok=await f.c.completeHybridPlan();
+ if(kind==='gap'){
+  // Replacing the whole retained capability with new work exceeds the initial consent.
+  assert.equal(ok,false);assert.equal(f.executions(),0);assert.match(f.c.getSnapshot().notice,/原方案.*不安装插件/u);
+  assert.equal(await f.c.createInWorkspace(),true);
+ }else assert.equal(ok,true);
+ assert.equal(f.calls.find(x=>x.path==='execution-claim').body.kind,kind==='single'?'use':'create');assert.equal(f.executions(),1);f.c.close();
 });
 test('new release only enables creation on its exact validated rc.5 host',()=>{
  assert.equal(supportsCreatorHost('0.2.1-rc.5'),true);for(const version of ['0.2.1-rc.2','0.2.1-rc.3','0.2.1-rc.4','0.2.2-alpha.3','0.2.1',''])assert.equal(supportsCreatorHost(version),false,version);

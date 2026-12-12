@@ -70,14 +70,15 @@ export function createHomeView(React) {
     opportunityCard, opportunitySettings, fallbackIdea, featured, onFeatured, featuredSettings,
     featuredWarning, onCommunity, onOpenUpdates = null, overview, homeCommunityName, more, tokenSavings = null, onOpenLedger = null,
   }) {
-    const [searchMode, setSearchMode] = typeof React.useState === 'function' ? React.useState('ask') : ['ask', () => {}];
+    const [searchMode, setSearchMode] = React.useState('ask');
+    const [query, setQuery] = React.useState('');
     const history = items(state.history).filter(record => record && typeof record === 'object');
     const used = history.length > 0 || Boolean(state.plan) || Boolean(state.taskId);
-    const request = text(state.homeRequest);
     const isDirectSearch = searchMode === 'search';
+    const request = isDirectSearch ? query : text(state.homeRequest);
     const openCommunity = intent => onCommunity?.(intent);
     const submit = () => {
-      if (busy) return;
+      if (busy || locked) return;
       if (isDirectSearch) {
         openCommunity({ categoryId: '', query: request.trim() });
         return;
@@ -94,7 +95,7 @@ export function createHomeView(React) {
       .filter(item => text(item?.label) && Number.isSafeInteger(item?.count))
       .sort((left, right) => right.count - left.count)
       .slice(0, 6);
-    const installed = items(state.installedPlugins).filter(name => text(name).trim());
+    const installed = items(state.installedPlugins);
     const updatesSummary = state.updatesSummary && typeof state.updatesSummary === 'object' ? state.updatesSummary : null;
     const updatableCount = Number.isSafeInteger(updatesSummary?.updatableCount) ? updatesSummary.updatableCount : 0;
     const autoRecap = updatesSummary?.lastAutoRunSummary && !updatesSummary.lastAutoRunSummary.dismissed && updatesSummary.lastAutoRunSummary.count > 0
@@ -104,11 +105,14 @@ export function createHomeView(React) {
       ? Number.isSafeInteger(state.historyTotal) && state.historyTotal >= history.length ? state.historyTotal : history.length
       : used ? 1 : 0;
 
-    const finished = state.execution?.phase === 'completed' || state.execution?.phase === 'cancelled';
-    const pending = !state.searching && !finished && state.plan
+    const result = items(state.feedback).findLast(entry => entry.type === 'result' && entry.revisionId === state.revisionId);
+    const accepted = result?.outcome === 'complete';
+    const hasSession = items(state.executions).some(item => item.provenance === 'local' && item.revisionId === state.revisionId && item.taskId === state.taskId && item.sessionId);
+    const review = accepted || state.execution?.phase === 'completed';
+    const pending = !state.searching && state.plan && (review || state.execution?.phase !== 'cancelled')
       ? { title: text(state.plan.title) || text(state.intent?.goal), action: typeof controller.showFind === 'function' ? () => controller.showFind() : null }
       : null;
-    const meta = used ? `你交代过 ${stories} 件事` : '我是住在 DSH 里的插件专家。说一句就行，剩下的我来。';
+    const meta = used ? `你交代过 ${stories} 件事` : '能直接做就不用装。缺什么，我再帮你找。';
     const savedTotal = Number.isSafeInteger(tokenSavings?.totalTokens) && tokenSavings.totalTokens > 0 ? tokenSavings.totalTokens : 0;
     const eyebrowLedger = savedTotal > 0
       ? h('button', {
@@ -123,8 +127,10 @@ export function createHomeView(React) {
       : null;
     const hero = pending
       ? h('h1', { className: 'pf8_line', id: 'pfv_home_title' },
-        h(Lego, { kinds: ['build'], label: '这件事还没做完' }), `${short(text(pending.title).replace(/[。.!！?？]+$/, ''), 60)} 还没做完。`,
-        pending.action ? h('button', { type: 'button', className: 'pf8_lk', onClick: pending.action }, '接着做') : null)
+        h(Lego, { kinds: [accepted ? 'done' : 'build'], label: accepted ? '已经做成了' : '上次的任务' }),
+        short(text(pending.title).replace(/[。.!！?？]+$/, ''), 60),
+        accepted ? ' 已经做成了。' : review ? ' 本次运行已结束。' : hasSession ? '。' : ' 还没做完。',
+        pending.action ? h('button', { type: 'button', className: 'pf8_lk', onClick: pending.action }, review ? (hasSession ? '查看成果' : '回看方案') : state.creation && !hasSession ? '继续上次方案' : '接着做') : null)
       : h('h1', { className: 'pf8_line', id: 'pfv_home_title' }, '想让 DSH 帮你做成什么？');
 
     // 你交代过的事：无冗余积木，状态语义圆点 + 标题 + 副标题 + 回看箭头
@@ -174,9 +180,9 @@ export function createHomeView(React) {
             h(Lego, { kinds: ['have', 'have'], label: '两块现成的' }), '两块现成的拼起来，',
             h(Lego, { kinds: ['build'], label: '再补一块' }), '再补一块。'),
           h('div', { className: 'pf8_solution_parts' },
-            h('span', { className: 'pf8_part' }, h('code', null, 'dsh-taskboard'), h('small', null, '管着板任务，已经能定时执行')),
+            h('span', { className: 'pf8_part' }, h('code', null, 'dsh-taskboard'), h('small', null, '整理看板里的任务')),
             h('span', { className: 'pf8_part' }, h('code', null, 'dsh-md-studio'), h('small', null, '把简报和关系图渲染出来')),
-            h('span', { className: 'pf8_part pf8_new' }, h('code', null, '每周五自动汇总'), h('small', null, '现成的都没有，这一块一起做'))));
+            h('span', { className: 'pf8_part pf8_new' }, h('code', null, '每周五自动汇总'), h('small', null, '若还缺定时汇总，就补这一块'))));
 
     const ideaLabel = fallbackIdea?.suggested ? '猜你喜欢' : '试试这个';
     const ideaCard = !opportunityCard && fallbackIdea ? h('div', { className: 'pfv_home_scenario', 'aria-label': ideaLabel },
@@ -219,8 +225,8 @@ export function createHomeView(React) {
                   h('button', { type: 'button', className: 'pf8_lk', onClick: () => controller.showUpdates?.('history') }, '查看明细与回退'),
                   h('button', { type: 'button', className: 'pf8_btn pf8_sm', onClick: () => controller.dismissAutoUpdateNotice?.() }, '知道了'))) : null,
               h('span', { className: 'pf8_sr', id: 'pfv_expert_title' }, '插件专家'),
-              h('p', { className: 'pf8_sr', id: 'pf8_lead' }, '说一件你想做成的事，我先去找现成的；没有就陪你做。'),
-              resumeView,
+              h('p', { className: 'pf8_sr', id: 'pf8_lead' }, '先用已有能力，缺什么再找，必要时只补缺的部分。'),
+              pending ? null : resumeView,
               state.homeCommunityEntryId ? h('p', { className: 'pf8_sel', 'aria-label': '已选插件' },
                 `已选插件：${text(homeCommunityName) || '当前目录未收录'}`,
                 h('button', {
@@ -231,38 +237,40 @@ export function createHomeView(React) {
                 h('button', {
                   type: 'button',
                   className: `pf8_mode_pill${!isDirectSearch ? ' active' : ''}`,
-                  onClick: () => setSearchMode('ask'),
+                  'aria-pressed': !isDirectSearch, disabled: locked,
+                  onClick: () => { setSearchMode('ask'); homeInput.current?.focus?.(); },
                 }, '按任务找方案'),
                 h('button', {
                   type: 'button',
                   className: `pf8_mode_pill${isDirectSearch ? ' active' : ''}`,
                   'data-pf-return-key': 'home-store-mode-search',
-                  onClick: () => setSearchMode('search'),
+                  'aria-pressed': isDirectSearch, disabled: locked,
+                  onClick: () => { setSearchMode('search'); homeInput.current?.focus?.(); },
                 }, total ? `直接搜 ${countText(total)} 个插件` : '直接搜插件商店')),
               h('form', { className: 'pf8_ask', onSubmit: event => { event.preventDefault(); submit(); } },
                 h('label', { className: 'pf8_sr', htmlFor: 'pfv_home_input' }, '任务描述'),
                 h('textarea', {
-                  ref: homeInput, id: 'pfv_home_input', 'aria-label': '任务描述', rows: 1,
+                  ref: homeInput, id: 'pfv_home_input', 'aria-label': isDirectSearch ? '搜索插件' : '任务描述', rows: 1,
                   value: request, maxLength: 6000, disabled: busy || locked,
                   placeholder: isDirectSearch ? '输入包名、作者或关键词直搜商店…' : (used ? '下一件想做成的事' : '说一件你想做成的事'),
-                  onChange: event => controller.setHomeRequest(event.target.value), onKeyDown: shortcut,
+                  onChange: event => isDirectSearch ? setQuery(event.target.value) : controller.setHomeRequest(event.target.value), onKeyDown: shortcut,
                 }),
                 h('button', {
                   type: 'submit', className: 'pf8_send',
-                  disabled: busy || (isDirectSearch ? false : (!modelReady || !request.trim())),
+                  disabled: busy || locked || (!isDirectSearch && (!modelReady || !request.trim())),
                   'aria-label': isDirectSearch ? '搜索商店' : '帮我找方案',
                 }, isDirectSearch
                   ? h('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true' },
                     h('circle', { cx: 7, cy: 7, r: 4.5, fill: 'none', stroke: 'currentColor', strokeWidth: 1.8 }),
                     h('path', { d: 'm10.5 10.5 3 3', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' }))
                   : h('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true' }, h('path', { d: 'M8 13V3M3.5 7.5 8 3l4.5 4.5' })))),
-              used ? h('div', { className: 'pf8_tries' },
+              !isDirectSearch && used ? h('div', { className: 'pf8_tries' },
                 h('span', null, '试试'),
                 ...HOME_EXAMPLES.map(say => h('button', {
                   key: say, type: 'button', className: 'pf8_pill', disabled: busy || locked,
                   onClick: () => { pickExample(say); homeInput.current?.focus?.(); },
                 }, say))) : null,
-              used
+              used || isDirectSearch
                 ? null
                 : renderExamples({
                   h, Lego, disabled: busy || locked,
@@ -271,8 +279,8 @@ export function createHomeView(React) {
                 }),
               renderLegend({ h, Lego }),
               state.homeWarning ? h('p', { className: 'pf8_meta', role: 'status' }, text(state.homeWarning)) : null,
-              state.bootstrapLoaded && !modelReady ? h('div', { className: 'pf8_meta' },
-                '先在 DSH 设置中配置默认模型，再开始查找。',
+              state.bootstrapLoaded && !modelReady && !isDirectSearch ? h('div', { className: 'pf8_meta' },
+                '按任务找方案需要在 DSH 设置中配置默认模型。你也可以直接搜插件。',
                 h('button', { type: 'button', className: 'pf8_lk', disabled: busy, onClick: () => controller.bootstrap?.() }, '重新读取配置')) : null),
             renderMine({ h, installed, updatesSummary, onOpenUpdates: onOpenUpdates || (typeof controller.showUpdates === 'function' ? id => controller.showUpdates(undefined, id) : null) })),
 

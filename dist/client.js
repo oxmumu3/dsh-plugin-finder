@@ -1128,6 +1128,47 @@ async function executeInWorkspace(ctx, options = {}) {
   return handle;
 }
 
+// src/expert-session.js
+var LIMITS = Object.freeze({ title: 120, summary: 600, name: 120, reason: 240, line: 240, plugins: 6, steps: 8, limits: 6 });
+function pendingExpertRevision(expert, adoption) {
+  return Boolean(expert?.plan && (adoption?.sessionId !== expert.sessionId || adoption?.planVersion !== expert.planVersion));
+}
+function pendingExpertMessage(message, adoption) {
+  if (!message || message.rpcId === adoption?.rpcId) return false;
+  const question = /^(?:请|能否|可以|能不能)?(?:解释|介绍|说说|讲讲|为什么|为何|这是什么|有什么区别|有什么用|怎么用|what\b|why\b|explain\b)/iu.test(message.note);
+  return !question || /[\n，,；;。]|不|别|禁|只|改|换|调整|取消|停止|撤|\b(?:no|not|only|change|instead|stop|cancel)\b/iu.test(message.note);
+}
+function expertUserMessage(event) {
+  const data = event?.data;
+  if (event?.type !== "user/message" || data?.source?.kind !== "user" || !Array.isArray(data.content)) return null;
+  const note = data.content.filter((part) => part?.type === "text" && typeof part.text === "string").map((part) => part.text).join("\n").trim();
+  if (!note) return null;
+  return { note, rpcId: String(data.source.rpcId ?? event.seq ?? "") };
+}
+
+// src/execution-preparation.js
+function executionCandidates(workflow, kind) {
+  return kind === "use" || kind === "create" && workflow.plan?.kind === "hybrid" ? (workflow.candidates ?? []).filter((candidate) => workflow.plan?.pluginIds.includes(candidate.id)) : [];
+}
+var hybridReason = "\u4FDD\u7559\u8FD9\u4EFD\u9700\u6C42\u4E2D\u5DF2\u9009\u7684\u73B0\u6210\u80FD\u529B\uFF0C\u53EA\u8865\u9F50\u660E\u786E\u7F3A\u5931\u90E8\u5206\uFF0C\u5E76\u5728\u5F53\u524D\u5DE5\u4F5C\u533A\u5B8C\u6210\u539F\u4EFB\u52A1\u3002";
+var prefersExisting = (creation) => creation?.trigger?.kind === "hybrid-completion" || creation?.trigger?.kind === "user-customization" && creation.trigger.reason === hybridReason;
+var stable = (value) => JSON.stringify(value, (_, item) => record(item) ? Object.fromEntries(Object.keys(item).sort().map((key) => [key, item[key]])) : item);
+var installationScope = (workflow) => (workflow.candidates || []).filter((item) => workflow.plan?.pluginIds?.includes(item.id)).map(({ id, install, repository, communityEntryId, communitySourceUrl, permissions, requirements, sourceUrl }) => stable({ id, install, repository, communityEntryId, communitySourceUrl, permissions, requirements, sourceUrl })).sort();
+var pluginDescription = (item) => {
+  const source = item.install || {};
+  const spec = String(source.spec || source.packageName || item.id || "");
+  const version = source.version && !spec.endsWith("@" + source.version) ? " \xB7 " + source.version : "";
+  return [...new Set([item.name, spec + version, source.commit, source.registry, item.communitySourceUrl || item.sourceUrl || item.repository].filter(Boolean))].join(" \xB7 ");
+};
+var scopeLabel = (workflow) => executionCandidates(workflow, "use").map(pluginDescription).join("\u3001") || "\u4E0D\u5B89\u88C5\u63D2\u4EF6";
+function changedInstallation(before, after) {
+  if (before.workspaceId !== after.workspaceId) return "\u5DE5\u4F5C\u533A\u53D1\u751F\u4E86\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u6267\u884C\u4F4D\u7F6E\u3002";
+  if (stable(installationScope(before)) === stable(installationScope(after))) return "";
+  if (after.plan?.kind === "native") return "";
+  const from = scopeLabel(before), to = scopeLabel(after);
+  return from === to ? "\u63D2\u4EF6\u7684\u6765\u6E90\u3001\u6743\u9650\u6216\u5B89\u88C5\u524D\u63D0\u53D1\u751F\u4E86\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6838\u5BF9\u3002" : "\u539F\u65B9\u6848\u7528\u300C" + from + "\u300D\uFF0C\u73B0\u5728\u662F\u300C" + to + "\u300D\u3002\u8BF7\u6838\u5BF9\u53D8\u66F4\u540E\u518D\u7EE7\u7EED\u3002";
+}
+
 // src/execution-conversation-view.js
 var contentText = (content) => Array.isArray(content) ? content.filter((part) => part?.type === "text" && typeof part.text === "string").map((part) => part.text).join("\n") : "";
 function readExecutionConversation({ entries = [], requestId, session = {}, inbox = {}, pendingInteraction } = {}) {
@@ -1697,26 +1738,42 @@ function queryRelevance(row, tokens) {
   }
   return score;
 }
-function installedKeySet(installedPlugins) {
-  if (!installedPlugins) return null;
-  const list3 = installedPlugins instanceof Set ? [...installedPlugins] : Array.isArray(installedPlugins) ? installedPlugins : [];
-  const keys = /* @__PURE__ */ new Set();
-  for (const raw of list3) {
-    const value = normalize(raw);
-    if (!value) continue;
-    keys.add(value);
-    const slash = value.lastIndexOf("/");
-    if (slash >= 0) keys.add(value.slice(slash + 1));
+var packagePattern = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+var validPackage = (name) => typeof name === "string" && name.length <= 214 && packagePattern.test(name);
+var exactVersion = (value) => typeof value === "string" && value.length <= 120 && /^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(value);
+function installedPluginMap(list3) {
+  const result = /* @__PURE__ */ new Map();
+  for (const row of Array.isArray(list3) || list3 instanceof Set ? list3 : []) {
+    const name = typeof row === "string" ? row : row?.name;
+    if (!validPackage(name) || row?.installed === false) continue;
+    if (result.has(name)) {
+      result.set(name, { name });
+      continue;
+    }
+    result.set(name, {
+      name,
+      version: exactVersion(row.version) ? row.version : "",
+      enabled: typeof row.enabled === "boolean" ? row.enabled : null,
+      active: typeof row.active === "boolean" ? row.active : null,
+      exactSource: row.exactSource === true
+    });
   }
-  return keys;
+  return result;
 }
-function isCommunityEntryInstalled(entry, installedKeys) {
-  if (!installedKeys || !installedKeys.size || !entry) return false;
-  const npm = normalize(entry.npmName);
-  if (npm && installedKeys.has(npm)) return true;
-  const leaf = normalize(displayLeaf(entry.name));
-  if (leaf && installedKeys.has(leaf)) return true;
-  return false;
+function installationStatus(local, version, sourceMatches = true) {
+  if (!local) return null;
+  const reason = local.enabled === false ? "\u672A\u542F\u7528" : local.active === false ? "\u672A\u6FC0\u6D3B" : !local.version || !exactVersion(version) ? "\u7248\u672C\u5F85\u6838" : local.version !== version ? "\u7248\u672C\u4E0D\u540C" : local.enabled !== true || local.active !== true ? "\u6FC0\u6D3B\u5F85\u6838" : !local.exactSource || !sourceMatches ? "\u6765\u6E90\u5F85\u6838" : "";
+  return { version: local.version || "", ready: !reason, label: reason ? "\u5DF2\u5B89\u88C5\uFF0C" + reason : "\u672C\u673A\u5DF2\u6FC0\u6D3B" };
+}
+function candidateInstallation(candidate, installed) {
+  const install = candidate?.install;
+  if (!install) return null;
+  const npm = install.type === "npm" || !install.type;
+  const match = npm && typeof install.spec === "string" ? /^(?:npm:)?((?:@[^/]+\/)?[^@/]+)@([^@]+)$/.exec(install.spec) : null;
+  const name = match?.[1] ?? install.packageName;
+  if (!validPackage(name) || install.packageName && install.packageName !== name) return null;
+  const same = npm && match?.[2] === install.version && candidate.evidence?.metadata === "manifest-checked" && (!install.registry || /^https:\/\/registry\.npmjs\.org\/?$/.test(install.registry));
+  return installationStatus(installed.get(name), install.version, same);
 }
 var freezeCatalog = (catalog) => {
   if (!catalog || typeof catalog !== "object") return catalog;
@@ -1732,6 +1789,7 @@ var freezeCatalog = (catalog) => {
 var activeCatalog = communityCatalog;
 var activeIndex = null;
 var remoteOverview = null;
+var overviewCache = null;
 var rememberedEntries = /* @__PURE__ */ new Map();
 function buildIndex(catalog) {
   const labels = new Map(catalog.categories.map((category) => [category.id, category.label]));
@@ -1747,7 +1805,14 @@ function buildIndex(catalog) {
     stars: Number.isFinite(entry.stars) && entry.stars > 0 ? entry.stars : 0,
     text: normalize([entry.name, entry.owner, entry.summary, entry.npmName, entry.sourceCategory, labels.get(entry.categoryId)].filter(Boolean).join(" "))
   }));
-  return { catalog, byId, categoryIds, searchable };
+  const byPackage = /* @__PURE__ */ new Map();
+  for (const row of searchable) {
+    const name = row.entry.npmName;
+    if (!validPackage(name)) continue;
+    if (!byPackage.has(name)) byPackage.set(name, []);
+    byPackage.get(name).push(row);
+  }
+  return { catalog, byId, byPackage, categoryIds, searchable };
 }
 var getIndex = () => {
   if (!activeIndex || activeIndex.catalog !== activeCatalog) activeIndex = buildIndex(activeCatalog);
@@ -1762,6 +1827,7 @@ function setActiveCommunityCatalog(nextCatalog) {
   }
   activeCatalog = freezeCatalog(nextCatalog);
   activeIndex = null;
+  overviewCache = null;
   remoteOverview = null;
   return activeCatalog;
 }
@@ -1788,32 +1854,43 @@ function getCommunityOverview() {
       categories: remoteOverview.categories.map((category) => ({ ...category, sourceCategories: [...category.sourceCategories ?? []], previews: [...category.previews ?? []] }))
     };
   }
-  const { entries, categories, ...meta } = activeCatalog;
-  return { ...meta, categories: categories.map((category) => ({ ...category, sourceCategories: [...category.sourceCategories], count: entries.filter((entry) => entry.categoryId === category.id).length, previews: entries.filter((entry) => entry.categoryId === category.id && entry.preview) })) };
+  if (overviewCache?.catalog !== activeCatalog) {
+    const { entries, categories, ...meta } = activeCatalog;
+    const grouped = new Map(categories.map((category) => [category.id, { ...category, count: 0, previews: [] }]));
+    for (const entry of entries) {
+      const group = grouped.get(entry.categoryId);
+      if (group) {
+        group.count++;
+        if (entry.preview) group.previews.push(entry);
+      }
+    }
+    overviewCache = { catalog: activeCatalog, meta, categories: [...grouped.values()] };
+  }
+  return { ...overviewCache.meta, categories: overviewCache.categories.map((c) => ({ ...c, sourceCategories: [...c.sourceCategories], previews: [...c.previews] })) };
+}
+function orderedRows(index, category, tokens, sort, filter, installedPlugins) {
+  const installed = filter === "installed" ? installedPluginMap(installedPlugins) : null;
+  const key = JSON.stringify([category, tokens, sort, filter, installed ? [...installed.keys()] : null]);
+  if (index.last?.key === key) return index.last.rows;
+  const pool = installed ? [...installed.keys()].flatMap((name) => index.byPackage.get(name) ?? []) : index.searchable;
+  const matched = pool.filter((row) => (!category || row.entry.categoryId === category) && (filter !== "npm" || row.entry.npmName) && tokens.every((token) => row.text.includes(token)));
+  const tie = (a, b) => b.quality - a.quality || a.order - b.order;
+  let rows;
+  if (sort === "stars") rows = matched.sort((a, b) => b.stars - a.stars || tie(a, b));
+  else if (tokens.length) {
+    rows = matched.map((row) => ({ row, score: queryRelevance(row, tokens) })).sort((a, b) => b.score - a.score || tie(a.row, b.row)).map((item) => item.row);
+  } else rows = matched.sort((a, b) => Number(b.entry.preview) - Number(a.entry.preview) || (a.entry.preview && b.entry.preview ? a.order - b.order : 0) || tie(a, b));
+  index.last = { key, rows };
+  return rows;
 }
 function browseCommunity({ categoryId = "", query = "", sort = "default", filter = "all", installedPlugins = null, page = 1, pageSize = 24 } = {}) {
-  const { categoryIds, searchable } = getIndex();
+  const index = getIndex();
   const size = integer(pageSize, 24, 1, 60), tokens = normalize(String(query).slice(0, 300)).split(/\s+/u).filter(Boolean).slice(0, 12), category = typeof categoryId === "string" ? categoryId : "";
   const safeSort = sort === "stars" ? "stars" : "default";
   const safeFilter = filter === "npm" || filter === "installed" ? filter : "all";
-  const installedKeys = safeFilter === "installed" ? installedKeySet(installedPlugins) : null;
-  const matched = category && !categoryIds.has(category) ? [] : searchable.filter((row) => {
-    if (category && row.entry.categoryId !== category) return false;
-    if (safeFilter === "npm" && !row.entry.npmName) return false;
-    if (safeFilter === "installed" && !isCommunityEntryInstalled(row.entry, installedKeys)) return false;
-    return tokens.every((token) => row.text.includes(token));
-  });
-  let ordered = matched;
-  if (safeSort === "stars") {
-    ordered = [...matched].sort((a, b) => b.stars - a.stars || b.quality - a.quality || a.order - b.order);
-  } else if (tokens.length) {
-    ordered = [...matched].sort((a, b) => queryRelevance(b, tokens) - queryRelevance(a, tokens) || b.quality - a.quality || a.order - b.order);
-  } else {
-    ordered = [...matched].sort((a, b) => Number(b.entry.preview) - Number(a.entry.preview) || (a.entry.preview && b.entry.preview ? a.order - b.order : 0) || b.quality - a.quality || a.order - b.order);
-  }
-  const rows = ordered.map((row) => row.entry);
+  const rows = category && !index.categoryIds.has(category) ? [] : orderedRows(index, category, tokens, safeSort, safeFilter, installedPlugins);
   const total = rows.length, pages = Math.ceil(total / size), current = integer(page, 1, 1, Math.max(1, pages));
-  return { entries: rows.slice((current - 1) * size, current * size), total, page: current, pageSize: size, pages };
+  return { entries: rows.slice((current - 1) * size, current * size).map((row) => row.entry), total, page: current, pageSize: size, pages };
 }
 function getCommunityEntry(id) {
   if (typeof id !== "string") return null;
@@ -1889,30 +1966,22 @@ var displayName = (value) => {
 };
 var purposeOf = (entry) => text2(communityPresentation(entry)?.title) || text2(entry.summary);
 var noteOf = (entry) => text2(communityPresentation(entry)?.note);
-function installedKeySet2(installedPlugins) {
-  const keys = /* @__PURE__ */ new Set();
-  for (const raw of Array.isArray(installedPlugins) ? installedPlugins : []) {
-    const value = text2(raw).trim().toLowerCase();
-    if (!value) continue;
-    keys.add(value);
-    const slash = value.lastIndexOf("/");
-    if (slash >= 0) keys.add(value.slice(slash + 1));
-  }
-  return keys;
-}
+var pendingPage = { entries: [], total: 0, pages: 0, loading: true };
 function createCommunityView(React2) {
   const h = React2.createElement;
   return function CommunityView({ controller, busy = false, modelReady = true, intent = null, overview: overviewProp = null, installedPlugins = [], copyText = null }) {
-    const localHasEntries = getActiveCommunityCatalog().entries.length > 0;
-    const useRemote = !localHasEntries && typeof controller?.browseCommunity === "function";
+    const useRemote = typeof controller?.browseCommunity === "function";
     const [remoteOverview2, setRemoteOverview] = React2.useState(null);
     const overview = remoteOverview2 || overviewProp || getCommunityOverview();
     const categories = Array.isArray(overview?.categories) ? overview.categories : [];
     const snapshot = text2(overview?.fetchedAt).slice(0, 10);
-    const installedKeys = installedKeySet2(installedPlugins);
+    const installedKeys = installedPluginMap(installedPlugins);
     const hasInstalled = installedKeys.size > 0;
     const [view, setView] = React2.useState(intent ? { categoryId: text2(intent.categoryId), query: text2(intent.query), sort: "default", filter: "all", page: 1 } : { categoryId: "", query: "", sort: "default", filter: "all", page: 1 });
-    const [remoteResult, setRemoteResult] = React2.useState({ entries: [], total: Number(overview?.total) || 0, page: 1, pageSize: 24, pages: 1, loading: useRemote });
+    const [remoteResult, setRemoteResult] = React2.useState(null);
+    const [retry, setRetry] = React2.useState(0);
+    const filterNames = view.filter === "installed" ? [...installedKeys.keys()].sort() : null;
+    const key = JSON.stringify([view.categoryId, view.query, view.sort, view.filter, view.page, retry, filterNames]);
     const title = React2.useRef(null), moving = React2.useRef(false);
     React2.useEffect(() => {
       if (!intent) return;
@@ -1927,45 +1996,60 @@ function createCommunityView(React2) {
     }, [view.categoryId, view.page, view.sort, view.filter]);
     React2.useEffect(() => {
       if (!useRemote) return void 0;
-      let alive = true;
-      const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
-      setRemoteResult({ ...remoteResult, loading: true });
-      void Promise.resolve(controller.browseCommunity({
-        categoryId: view.categoryId,
-        query: view.query,
-        sort: view.sort,
-        filter: view.filter,
-        page: view.page,
-        pageSize: 24,
-        signal: ac?.signal
-      })).then((data) => {
-        if (!alive || !data) return;
-        if (data.overview) setRemoteOverview(data.overview);
-        setRemoteResult({ entries: Array.isArray(data.entries) ? data.entries : [], total: Number(data.total) || 0, page: Number(data.page) || 1, pageSize: Number(data.pageSize) || 24, pages: Number(data.pages) || 0, loading: false });
-      }).catch(() => {
-        if (alive) setRemoteResult({ ...remoteResult, loading: false });
-      });
+      let alive = true, timeout;
+      const ac = new AbortController();
+      const fail2 = () => {
+        if (!alive) return;
+        alive = false;
+        ac.abort();
+        setRemoteResult({ key, entries: [], pages: 0, error: true });
+      };
+      const load = async () => {
+        timeout = setTimeout(fail2, 12e3);
+        try {
+          const data = await controller.browseCommunity({
+            categoryId: view.categoryId,
+            query: view.query,
+            sort: view.sort,
+            filter: view.filter,
+            page: view.page,
+            pageSize: 24,
+            signal: ac.signal
+          });
+          if (!alive) return;
+          if (!data || !Array.isArray(data.entries)) return fail2();
+          if (data.overview) setRemoteOverview(data.overview);
+          setRemoteResult({ key, entries: data.entries, total: data.total, page: data.page, pages: data.pages });
+        } catch {
+          fail2();
+        } finally {
+          clearTimeout(timeout);
+        }
+      };
+      const wait = setTimeout(load, view.typing ? 160 : 0);
       return () => {
         alive = false;
-        ac?.abort?.();
+        clearTimeout(wait);
+        clearTimeout(timeout);
+        ac.abort();
       };
-    }, [useRemote, view.categoryId, view.query, view.sort, view.filter, view.page]);
+    }, [useRemote, key]);
     const browse = (patch = {}) => {
       moving.current = true;
-      setView({ ...view, page: 1, ...patch });
+      setView({ ...view, typing: false, page: 1, ...patch });
     };
     const search = (query) => {
       moving.current = false;
-      setView({ ...view, query, page: 1 });
+      setView({ ...view, typing: true, query, page: 1 });
     };
-    const result = useRemote ? remoteResult : browseCommunity({ categoryId: view.categoryId, query: view.query, sort: view.sort, filter: view.filter, installedPlugins, page: view.page, pageSize: 24 });
+    const result = useRemote ? remoteResult?.key === key ? remoteResult : pendingPage : browseCommunity({ categoryId: view.categoryId, query: view.query, sort: view.sort, filter: view.filter, installedPlugins, page: view.page, pageSize: 24 });
     const back = () => (controller.closeCommunity || controller.showHome)?.();
     const row = (entry) => {
       const name = displayName(entry.name);
       const purpose = purposeOf(entry) || "\u4F5C\u8005\u8FD8\u6CA1\u5199\u7528\u9014\u8BF4\u660E\uFF0C\u53EF\u4EE5\u5148\u770B\u6765\u6E90\u3002";
       const note = noteOf(entry);
       const version = text2(entry.version);
-      const installed = isCommunityEntryInstalled(entry, installedKeys);
+      const local = installationStatus(installedKeys.get(entry.npmName), version);
       const starsText = formatStars(entry.stars);
       const monorepo = isMonorepoSubpath(entry);
       return h(
@@ -1989,22 +2073,23 @@ function createCommunityView(React2) {
             "span",
             { className: "pf8_store_use" },
             h("b", null, purpose),
-            note ? h("small", null, note) : null
+            note ? h("small", null, note) : null,
+            local ? h("small", null, entry.npmName, " \xB7 \u672C\u673A ", local.version || "\u7248\u672C\u5F85\u6838") : null
           ),
           h(
             "span",
             { className: "pf8_store_v" },
-            installed ? h("span", { className: "pf8_store_badge is_ok" }, "\u5DF2\u5B89\u88C5") : null,
+            local ? h("span", { className: "pf8_store_badge" + (local.ready ? " is_ok" : "") }, local.label) : null,
             starsText ? h("span", { className: "pf8_store_star", title: monorepo ? "\u6765\u81EA\u6240\u5C5E GitHub \u5927\u4ED3\u5E93\u7684 Star \u6570" : "GitHub Star \u6570" }, `\u2605 ${starsText}`) : null,
             entry.npmName ? h("span", { className: "pf8_store_badge" }, "npm") : null,
-            h("span", { className: "pf8_store_ver" }, version || "\u7248\u672C\u672A\u8BB0\u5F55")
+            h("span", { className: "pf8_store_ver" }, version ? (local ? "\u76EE\u5F55 " : "") + version : "\u7248\u672C\u672A\u8BB0\u5F55")
           )
         )
       );
     };
     const shareTotal = Math.max(1, categories.reduce((sum, item) => sum + Number(item.count || 0), 0));
     const topShares = !view.categoryId && !view.query && view.filter === "all" ? [...categories].filter((item) => Number(item.count) > 0).sort((a, b) => Number(b.count) - Number(a.count)).slice(0, 5) : [];
-    const statusLine = result.loading ? "\u6B63\u5728\u8BFB\u53D6\u63D2\u4EF6\u76EE\u5F55\u2026" : view.query ? `\u641C\u300C${view.query}\u300D\uFF0C\u627E\u5230 ${count(result.total)} \u4E2A\u3002` : view.filter === "npm" ? `\u4EC5\u770B npm \u76F4\u88C5\uFF0C\u5171 ${count(result.total)} \u4E2A\uFF0C\u6BCF\u9875 24 \u4E2A\u3002` : view.filter === "installed" ? `\u672C\u673A\u5DF2\u5B89\u88C5\u4E14\u6536\u5F55\u5728\u76EE\u5F55\u4E2D\u7684\u5171 ${count(result.total)} \u4E2A\u3002` : `\u5168\u90E8 ${count(result.total)} \u4E2A\uFF0C\u6BCF\u9875 24 \u4E2A\u3002`;
+    const statusLine = result.error ? view.query ? "\u300C" + view.query + "\u300D\u641C\u7D22\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5\u3002" : "\u63D2\u4EF6\u76EE\u5F55\u8BFB\u53D6\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5\u3002" : result.loading ? "\u6B63\u5728\u8BFB\u53D6\u63D2\u4EF6\u76EE\u5F55\u2026" : view.query ? `\u641C\u300C${view.query}\u300D\uFF0C\u627E\u5230 ${count(result.total)} \u4E2A\u3002` : view.filter === "npm" ? `\u4EC5\u770B npm \u76F4\u88C5\uFF0C\u5171 ${count(result.total)} \u4E2A\uFF0C\u6BCF\u9875 24 \u4E2A\u3002` : view.filter === "installed" ? `\u672C\u673A\u5DF2\u5B89\u88C5\u4E14\u6536\u5F55\u5728\u76EE\u5F55\u4E2D\u7684\u5171 ${count(result.total)} \u4E2A\u3002` : `\u5168\u90E8 ${count(result.total)} \u4E2A\uFF0C\u6BCF\u9875 24 \u4E2A\u3002`;
     return h(
       "section",
       { className: "pfv_community pf8_store pf_v8", "aria-labelledby": "pfv_community_title" },
@@ -2073,11 +2158,20 @@ function createCommunityView(React2) {
             { className: "pf8_store_seg" },
             h("button", { type: "button", "aria-pressed": view.filter === "all", onClick: () => browse({ filter: "all" }) }, "\u5168\u90E8\u6765\u6E90"),
             h("button", { type: "button", "aria-pressed": view.filter === "npm", onClick: () => browse({ filter: "npm" }) }, "\u4EC5 npm \u76F4\u88C5"),
-            hasInstalled ? h("button", { type: "button", "aria-pressed": view.filter === "installed", onClick: () => browse({ filter: "installed" }) }, "\u672C\u673A\u5DF2\u88C5") : null
+            hasInstalled || view.filter === "installed" ? h("button", { type: "button", "aria-pressed": view.filter === "installed", onClick: () => browse({ filter: "installed" }) }, "\u672C\u673A\u5DF2\u88C5") : null
           )
         ),
-        h("p", { className: "pf8_store_count", role: "status", "aria-live": "polite" }, statusLine),
-        result.entries.length ? h("ul", { className: "pf8_store_list" }, ...result.entries.map(row)) : !result.loading ? h(
+        h(
+          "p",
+          { className: "pf8_store_count", role: "status", "aria-live": "polite" },
+          statusLine,
+          hasInstalled && result.entries.some((entry) => !entry.npmName) ? " \u7F3A\u5C11\u5305\u540D\u7684\u63D2\u4EF6\uFF0C\u5B89\u88C5\u72B6\u6001\u5F85\u6838\u3002" : null
+        ),
+        result.error ? h(
+          "div",
+          { className: "pf8_store_empty" },
+          h("button", { type: "button", className: "pf8_btn pf8_ink", onClick: () => setRetry(retry + 1) }, "\u91CD\u8BD5")
+        ) : result.entries.length ? h("ul", { className: "pf8_store_list" }, ...result.entries.map(row)) : !result.loading ? h(
           "div",
           { className: "pf8_store_empty" },
           h("p", null, view.query ? `\u6CA1\u6709\u641C\u5230\u300C${view.query}\u300D\u3002\u6362\u4E2A\u8BCD\u8BD5\u8BD5\uFF0C\u6216\u8005\u76F4\u63A5\u628A\u60F3\u505A\u7684\u4E8B\u544A\u8BC9\u6211\uFF0C\u6211\u6765\u627E\u3001\u6765\u62FC\u3001\u6765\u505A\u3002` : view.filter === "installed" ? "\u672C\u673A\u5DF2\u5B89\u88C5\u7684\u63D2\u4EF6\u91CC\uFF0C\u8FD9\u4E2A\u5206\u7C7B\u4E0B\u6682\u65F6\u6CA1\u6709\u76EE\u5F55\u6536\u5F55\u9879\u3002" : "\u8FD9\u4E2A\u5206\u7C7B\u4E0B\u6682\u65F6\u6CA1\u6709\u53EF\u663E\u793A\u7684\u63D2\u4EF6\u3002\u6362\u4E2A\u5206\u7C7B\uFF0C\u6216\u8005\u76F4\u63A5\u628A\u60F3\u505A\u7684\u4E8B\u544A\u8BC9\u6211\u3002"),
@@ -2091,15 +2185,9 @@ function createCommunityView(React2) {
         result.pages > 1 ? h(
           "nav",
           { className: "pf8_store_pages", "aria-label": "\u63D2\u4EF6\u76EE\u5F55\u5206\u9875" },
-          h("button", { type: "button", className: "pf8_store_page", disabled: busy || result.page <= 1, onClick: () => {
-            moving.current = true;
-            setView({ ...view, page: result.page - 1 });
-          } }, "\u4E0A\u4E00\u9875"),
+          h("button", { type: "button", className: "pf8_store_page", disabled: busy || result.page <= 1, onClick: () => browse({ page: result.page - 1 }) }, "\u4E0A\u4E00\u9875"),
           h("span", null, `\u7B2C ${result.page} \u9875\uFF0C\u5171 ${result.pages} \u9875`),
-          h("button", { type: "button", className: "pf8_store_page", disabled: busy || result.page >= result.pages, onClick: () => {
-            moving.current = true;
-            setView({ ...view, page: result.page + 1 });
-          } }, "\u4E0B\u4E00\u9875")
+          h("button", { type: "button", className: "pf8_store_page", disabled: busy || result.page >= result.pages, onClick: () => browse({ page: result.page + 1 }) }, "\u4E0B\u4E00\u9875")
         ) : null,
         h(
           "footer",
@@ -2412,7 +2500,7 @@ function estimatePlanSavings({ plan, candidates = [], creation = null, mode = "p
       mathTitle: "\u5E26\u7ECF\u9A8C\u81EA\u5EFA\u5177\u4F53\u5E2E\u4F60\u6321\u6389\u4E86\u54EA\u51E0\u5751\uFF1F",
       mathItems: [
         "\u4E0D\u5E26\u84DD\u56FE\u76F4\u63A5\u4ECE\u96F6\u5199\u63D2\u4EF6\uFF0C\u5E38\u56E0\u8FB9\u754C\u53D1\u6563\u3001\u5BBF\u4E3B\u53D8\u91CF\u649E\u8F66\u6216\u8BEF\u91CD\u5F00\u5BBF\u4E3B\u591A\u7ED5 3\u20135 \u8F6E\u5927\u4E0A\u4E0B\u6587\u4FEE\u6539\uFF08\u6309\u6BCF\u8F6E\u4FDD\u5B88\u591A\u8017\u7EA6 10\u4E07\u201315\u4E07 Token \u6298\u7B97\uFF09\uFF1B",
-        "\u786E\u8BA4\u5F00\u59CB\u521B\u5EFA\u5E76\u5B9E\u9645\u5F00\u5DE5\u540E\uFF0C\u81EA\u52A8\u8BA1\u5165\u9996\u9875\u7D2F\u8BA1\u8BB0\u5F55\uFF08\u6309 45 \u4E07/\u6B21\u4FDD\u5B88\u8BA1\u5165\uFF09\u3002"
+        "\u8BB0\u5F55\u9A8C\u8BC1\u6216\u6536\u5230\u5B8C\u6210\u53CD\u9988\u540E\uFF0C\u6309\u6BCF\u6B21 45 \u4E07\u7684\u4F30\u7B97\u8BA1\u5165\u7D2F\u8BA1\u3002"
       ],
       confirmFact: `\u7EA6 ${wanText} Token\uFF08\u5C11\u8D70 3\u20135 \u8F6E\u8FD4\u5DE5\uFF09`
     };
@@ -2427,13 +2515,13 @@ function estimatePlanSavings({ plan, candidates = [], creation = null, mode = "p
       kind: "reuse",
       tokens,
       wanText,
-      headline: `\u9884\u8BA1\u5E2E\u4F60\u7701\u7EA6 ${wanText} Token`,
+      headline: `\u9884\u8BA1\u7701\u7EA6 ${wanText} Token \u5F00\u53D1\u91CF`,
       badge: workbench ? "\u590D\u7528\u5DF2\u9A8C\u8BC1\u5DE5\u4F5C\u53F0" : "\u76F4\u63A5\u590D\u7528\u73B0\u6210\u63D2\u4EF6",
       desc: workbench ? "\u514D\u53BB\u4ECE\u96F6\u642D\u5EFA\u524D\u540E\u7AEF\u901A\u4FE1\u3001\u6301\u4E45\u5316\u4E0E\u591A\u89C6\u56FE\u8054\u8C03\uFF08\u6309\u4FDD\u5B88\u6863\u514D\u7701 40+ \u8F6E\u91CD\u5F00\u53D1\u4E0E\u8C03\u8BD5\u5BF9\u8BDD\u4F30\u7B97\uFF09\u3002" : "\u73B0\u6210\u63D2\u4EF6\u76F4\u63A5\u5B89\u88C5\u5373\u7528\uFF0C\u514D\u53BB\u4ECE\u96F6\u8BFB\u63A5\u53E3\u3001\u642D\u67B6\u5B50\u4E0E\u53CD\u590D\u6539 bug \u7684\u591A\u8F6E\u5F00\u53D1\u5F00\u9500\u3002",
       mathTitle: "\u600E\u4E48\u7B97\u7684\uFF1F\uFF08\u57FA\u4E8E\u771F\u5B9E DSH \u5F00\u53D1\u4F1A\u8BDD\u57FA\u51C6\uFF09",
       mathItems: [
         workbench ? "\u591A\u6A21\u5757\u5DE5\u4F5C\u53F0\u81EA\u5EFA\u4ECE\u7A7A\u67B6\u5B50\u5230\u8054\u8C03\u901A\u5E38\u9700\u8981\u591A\u8F6E\u957F\u4E0A\u4E0B\u6587\u8FED\u4EE3\uFF1B\u4FDD\u5B88\u6309 180 \u4E07 Token \u57FA\u51C6\u6298\u7B97\uFF0C\u540C\u63D2\u4EF6\u4E0D\u91CD\u590D\u7D2F\u8BA1\u3002" : "\u5355\u4E2A\u8F7B\u91CF/\u5E38\u89C4\u63D2\u4EF6\u4ECE\u9700\u6C42\u68B3\u7406\u5230\u5199\u7801\u8C03\u8BD5\u5B8C\u6210\uFF0C\u4FDD\u5B88\u6309 90 \u4E07 Token \u57FA\u51C6\u6298\u7B97\uFF0C\u540C\u63D2\u4EF6\u4E0D\u91CD\u590D\u7D2F\u8BA1\u3002",
-        "\u786E\u8BA4\u4F7F\u7528\u3001\u5B8C\u6210\u5B89\u88C5\u6216\u5E26\u7ED3\u679C\u53CD\u9988\u540E\uFF0C\u81EA\u52A8\u8BB0\u5165\u9996\u9875\u7D2F\u8BA1\u8BB0\u5F55\uFF08\u4EC5\u505A\u7701\u6D41\u53C2\u8003\uFF09\u3002"
+        "\u5B89\u88C5\u5C31\u7EEA\u6216\u6838\u5B9E\u542F\u7528\u5E76\u63D0\u4EA4\u4EFB\u52A1\u540E\uFF0C\u6309\u63D2\u4EF6\u53BB\u91CD\u4F30\u7B97\u514D\u53BB\u7684\u5F00\u53D1\u91CF\u3002"
       ],
       confirmFact: `\u7EA6 ${wanText} Token\uFF08\u514D\u4ECE\u96F6\u91CD\u590D\u9020\u8F6E\u5B50\uFF09`
     };
@@ -2449,7 +2537,7 @@ function estimatePlanSavings({ plan, candidates = [], creation = null, mode = "p
       kind: "reuse",
       tokens,
       wanText,
-      headline: `\u9884\u8BA1\u5E2E\u4F60\u7701\u7EA6 ${wanText} Token`,
+      headline: `\u9884\u8BA1\u7701\u7EA6 ${wanText} Token \u5F00\u53D1\u91CF`,
       badge: `${count2} \u5757\u73B0\u6210\u62FC\u88C5`,
       desc: `\u7EC4\u5408\u590D\u7528 ${count2} \u4E2A\u73B0\u6210\u63D2\u4EF6\u76F4\u63A5\u534F\u540C\u4EA4\u4ED8\uFF0C\u53EA\u9700\u8F7B\u80F6\u6C34\u8854\u63A5\uFF0C\u514D\u53BB\u9010\u4E2A\u91CD\u65B0\u5F00\u53D1\u4E0E\u6392\u9519\u3002`,
       mathTitle: "\u600E\u4E48\u7B97\u7684\uFF1F\uFF08\u7EC4\u5408\u590D\u7528\u4FDD\u5B88\u4F30\u7B97\uFF09",
@@ -2473,7 +2561,7 @@ function estimatePlanSavings({ plan, candidates = [], creation = null, mode = "p
       kind: "hybrid",
       tokens,
       wanText,
-      headline: `\u9884\u8BA1\u5E2E\u4F60\u7701\u7EA6 ${wanText} Token`,
+      headline: `\u9884\u8BA1\u7701\u7EA6 ${wanText} Token \u5F00\u53D1\u91CF`,
       badge: `${count2} \u5757\u590D\u7528 + \u5E26\u7ECF\u9A8C\u8865\u7F3A`,
       desc: "\u73B0\u6709\u63D2\u4EF6\u625B\u4F4F\u4E3B\u6D41\u7A0B\uFF0C\u4E0D\u7528\u6574\u5957\u91CD\u9020\uFF1B\u53EA\u6309\u771F\u5B9E\u7F3A\u53E3\u5E26\u7740\u907F\u5751\u7ECF\u9A8C\u8865\u6700\u540E\u4E00\u5757\u8584\u80FD\u529B\u3002",
       mathTitle: `\u8FD9 ${wanText} Token \u600E\u4E48\u62C6\u51FA\u6765\u7684\uFF1F`,
@@ -2497,7 +2585,7 @@ function estimatePlanSavings({ plan, candidates = [], creation = null, mode = "p
       mathTitle: "\u4E3A\u4EC0\u4E48\u81EA\u5DF1\u505A\u4E5F\u80FD\u7701 Token\uFF1F",
       mathItems: [
         "\u5148\u7531\u63D2\u4EF6\u4E13\u5BB6\u5BF9\u9F50\u9996\u7248\u6700\u5C0F\u8FB9\u754C\u4E0E\u907F\u5751\u6E05\u5355\uFF0C\u907F\u514D\u8FB9\u5199\u8FB9\u63A8\u7FFB\u91CD\u6765\u4E0E\u5BBF\u4E3B\u6837\u5F0F/\u6CE8\u518C\u8FD4\u5DE5\uFF1B",
-        "\u4FDD\u5B88\u6309\u5C11\u8D70 3\u20135 \u8F6E\u5927\u4E0A\u4E0B\u6587\u4FEE\u6539\u6298\u7B97 45 \u4E07 Token\uFF0C\u786E\u8BA4\u5F00\u59CB\u521B\u5EFA\u540E\u624D\u8BB0\u5165\u9996\u9875\u7D2F\u8BA1\u8BB0\u5F55\u3002"
+        "\u4FDD\u5B88\u6309\u5C11\u8D70 3\u20135 \u8F6E\u5927\u4E0A\u4E0B\u6587\u4FEE\u6539\u6298\u7B97 45 \u4E07 Token\uFF0C\u5B8C\u6210\u9A8C\u8BC1\u6216\u6536\u5230\u5B8C\u6210\u53CD\u9988\u540E\u624D\u8BA1\u5165\u7D2F\u8BA1\u3002"
       ],
       confirmFact: `\u7EA6 ${wanText} Token\uFF08\u5C11\u8D70 3\u20135 \u8F6E\u8FD4\u5DE5\uFF09`
     };
@@ -2519,6 +2607,7 @@ function normalizeTokenSavings(raw) {
   })).filter((item) => item.tokens > 0);
   return {
     totalTokens: safeInt(rec.totalTokens),
+    acceptedTaskCount: safeInt(rec.acceptedTaskCount),
     reuseCount: safeInt(rec.reuseCount),
     createCount: safeInt(rec.createCount),
     totalItems: safeInt(rec.totalItems),
@@ -2628,13 +2717,19 @@ function renderPluginDetailView({ h, state, controller, onRequestConfirm }) {
       onConfirm: () => controller.installCatalogPlugin()
     });
   };
+  const installedItem = state.updatesSummary?.items?.find?.((p) => p.id === (installation?.packageName || displayName2(name)));
+  const reviewUpdate = Boolean(installedItem && (installedItem.sourceKind !== "npm" || installedItem.selfUpdate));
   const triggerInPlaceUpgrade = () => {
     const pkgName = text4(installation?.packageName) || displayName2(name);
+    if (reviewUpdate) {
+      controller.closeCatalogPlugin?.();
+      return controller.showUpdates?.("updatable", pkgName);
+    }
     const runUpgrade = () => controller.upgradeCatalogPlugin({ packageName: pkgName, currentVersion: actualVersion, targetVersion: version });
     if (typeof onRequestConfirm !== "function") return void runUpgrade();
     return onRequestConfirm({
       title: `\u4ECE ${actualVersion} \u5347\u7EA7\u5230 ${version}`,
-      body: "\u5C06\u4FDD\u7559\u539F\u6709\u8BBE\u7F6E\u5E76\u7531\u5BBF\u4E3B\u63D2\u4EF6\u7BA1\u7406\u5668\u5B8C\u6210\u7248\u672C\u5347\u7EA7\uFF1B\u5982\u679C\u65B0\u7248\u672C\u672A\u6B63\u5E38\u542F\u7528\uFF0C\u4F1A\u81EA\u52A8\u88C5\u56DE\u5F53\u524D\u7248\u672C\u3002",
+      body: "\u4EC5\u5347\u7EA7\u540C\u4E00 npm \u63D2\u4EF6\u3002\u5B8C\u6210\u540E\u5C06\u6838\u5BF9\u7248\u672C\u3001\u6765\u6E90\u548C\u542F\u7528\u72B6\u6001\u3002",
       facts: [
         { label: "\u63D2\u4EF6", value: pkgName },
         { label: "\u7248\u672C\u53D8\u66F4", value: `${actualVersion} \u2192 ${version}` }
@@ -2648,10 +2743,10 @@ function renderPluginDetailView({ h, state, controller, onRequestConfirm }) {
   }, { className: "pf8_btn pf8_ink", disabled: true }) : busy ? button2(state.catalogBusy === "install" ? phase === "installed-disabled" ? "\u6B63\u5728\u542F\u7528\u2026" : "\u6B63\u5728\u5B89\u88C5\u2026" : state.catalogBusy === "status" ? "\u6B63\u5728\u6838\u5BF9\u2026" : "\u6B63\u5728\u8BFB\u53D6\u8BE6\u60C5\u2026", () => {
   }, { className: "pf8_btn pf8_ink", disabled: true }) : unsupported ? button2("\u8FD9\u4E2A\u7248\u672C\u88C5\u4E0D\u4E86", () => {
   }, { disabled: true }) : primarySourceRetry ? button2("\u91CD\u65B0\u6838\u5BF9\u6765\u6E90", () => controller.refreshCatalogPlugin(), { className: "pf8_btn pf8_ink" }) : localInstalled ? button2(installation.componentOnly ? "\u5DF2\u5B89\u88C5\u914D\u5957\u7EC4\u4EF6" : "\u5DF2\u5B89\u88C5\uFF08\u6765\u6E90\u5F85\u6838\u5BF9\uFF09", () => {
-  }, { disabled: true }) : canInPlaceUpgrade ? button2(`\u4ECE ${actualVersion} \u5347\u7EA7\u5230 ${version}`, triggerInPlaceUpgrade, { className: "pf8_btn pf8_ink" }) : installedConflict ? button2(sameVersionConflict ? "\u5DF2\u5B89\u88C5\uFF08\u6765\u6E90\u4E0D\u540C\uFF09" : actualVersion ? "\u5DF2\u5B89\u88C5\u5176\u4ED6\u7248\u672C" : "\u5DF2\u5B89\u88C5\u540C\u540D\u63D2\u4EF6", () => {
+  }, { disabled: true }) : canInPlaceUpgrade ? button2(reviewUpdate ? "\u67E5\u770B\u6765\u6E90\u4E0E\u66F4\u65B0\u9009\u9879" : `\u4ECE ${actualVersion} \u5347\u7EA7\u5230 ${version}`, triggerInPlaceUpgrade, { className: "pf8_btn pf8_ink" }) : installedConflict ? button2(sameVersionConflict ? "\u5DF2\u5B89\u88C5\uFF08\u6765\u6E90\u4E0D\u540C\uFF09" : actualVersion ? "\u5DF2\u5B89\u88C5\u5176\u4ED6\u7248\u672C" : "\u5DF2\u5B89\u88C5\u540C\u540D\u63D2\u4EF6", () => {
   }, { disabled: true }) : canInstall ? button2(phase === "installed-disabled" ? "\u542F\u7528\u63D2\u4EF6" : phase === "failed" ? "\u91CD\u8BD5\u5B89\u88C5" : "\u5B89\u88C5\u63D2\u4EF6", triggerInstall, { className: "pf8_btn pf8_ink" }) : terminalProblem ? button2("\u6838\u5BF9\u5B89\u88C5\u72B6\u6001", () => controller.refreshCatalogPlugin(), { className: "pf8_btn pf8_ink" }) : phase === "unavailable" || detail && !detail.installable && !["conflict", "unknown", "installing"].includes(phase) ? button2(unpublishedSource(detail) ? "\u6682\u672A\u63D0\u4F9B\u5B89\u88C5\u7248\u672C" : "\u5F53\u524D\u7248\u672C\u6682\u4E0D\u53EF\u5B89\u88C5", () => {
   }, { disabled: true }) : button2(detail ? "\u6838\u5BF9\u5B89\u88C5\u72B6\u6001" : "\u91CD\u65B0\u8BFB\u53D6\u8BE6\u60C5", () => controller.refreshCatalogPlugin(), { className: "pf8_btn pf8_ink" });
-  const note = ready ? "\u5DF2\u5B89\u88C5\u5E76\u542F\u7528\uFF0C\u53EF\u4EE5\u5728 DeepSeek Harness \u4E2D\u4F7F\u7528\u3002" : primarySourceRetry ? `${text4(detail.unavailableReason) || "\u56FA\u5B9A\u5B89\u88C5\u5305\u9700\u8981\u91CD\u65B0\u6838\u5BF9\u539F\u6765\u6E90\u3002"}${phase === "unknown" ? " \u5F53\u524D\u5B89\u88C5\u72B6\u6001\u4ECD\u5F85\u6838\u5BF9\u3002" : ""}` : localInstalled ? `\u672C\u673A\u5DF2\u5B89\u88C5${installation.componentOnly ? "\u914D\u5957\u7EC4\u4EF6 " : " "}${text4(installation.packageName)}${actualVersion ? `@${actualVersion}` : ""}\uFF0C${localState}\u3002${localNewer ? `\u76EE\u5F55\u91CC\u8BB0\u7684\u662F ${version} \u7248\uFF1B\u4F60\u88C5\u7684\u6BD4\u76EE\u5F55\u91CC\u8BB0\u7684\u65B0\u3002` : ""}${text4(detail?.unavailableReason) || "\u672C\u9875\u5B89\u88C5\u6765\u6E90\u5C1A\u5F85\u6838\u5BF9\uFF0C\u4FDD\u7559\u5F53\u524D\u5B89\u88C5\u3002"}` : canInPlaceUpgrade ? `\u672C\u673A\u5DF2\u5B89\u88C5 ${actualVersion} \u7248\uFF0C\u76EE\u5F55\u5DF2\u6709\u66F4\u65B0\u7684 ${version} \u7248\uFF0C\u53EF\u76F4\u63A5\u5728\u672C\u9875\u5C31\u5730\u5347\u7EA7\u3002` : (conflictNote ? `${conflictNote} \u672C\u673A\u72B6\u6001\uFF1A${localState}\u3002` : "") || (unsupported ? text4(detail?.unavailableReason) : "") || (["PLUGIN_INSTALL_APPROVAL_REQUIRED", "PLUGIN_INSTALL_RESTART_REQUIRED"].includes(installation?.code) ? problemMessages[installation.code] : "") || (phase === "unknown" ? text4(installation?.message) || problemMessages[installation?.code] : "") || text4(detail?.unavailableReason) || (phase === "conflict" && installation?.installed === false ? text4(installation.message) : "") || problemMessages[installation?.code] || text4(installation?.message) || (phase === "unknown" || phase === "installing" ? "\u5B89\u88C5\u7ED3\u679C\u5C1A\u672A\u786E\u8BA4\u3002\u6838\u5BF9\u72B6\u6001\u4F1A\u7EE7\u7EED\u67E5\u770B\u8FD9\u4E00\u6B21\u5B89\u88C5\uFF0C\u4E0D\u4F1A\u91CD\u590D\u5B89\u88C5\u3002" : phase === "installed-disabled" ? "\u63D2\u4EF6\u5DF2\u5B89\u88C5\uFF0C\u542F\u7528\u540E\u5373\u53EF\u4F7F\u7528\u3002" : phase === "conflict" ? "\u5F53\u524D\u5DF2\u6709\u4E0D\u540C\u7248\u672C\u6216\u6765\u6E90\u7684\u540C\u540D\u63D2\u4EF6\uFF0C\u672C\u6B21\u6CA1\u6709\u66FF\u6362\u3002" : phase === "failed" ? "\u8FD9\u6B21\u5B89\u88C5\u6CA1\u6709\u5B8C\u6210\uFF0C\u539F\u6709\u63D2\u4EF6\u672A\u88AB\u66FF\u6362\u3002" : detail?.installable ? "\u8FD8\u6CA1\u88C5\u3002\u70B9\u300C\u5B89\u88C5\u63D2\u4EF6\u300D\u5C31\u4F1A\u88C5\u5230\u5F53\u524D DeepSeek Harness\uFF0C\u4E0D\u7528\u53BB\u63D2\u4EF6\u7BA1\u7406\u5668\u3002" : "\u6B63\u5728\u6838\u5BF9\u6240\u9009\u63D2\u4EF6\u7684\u6765\u6E90\u548C\u5B89\u88C5\u72B6\u6001\u3002");
+  const note = ready ? "\u5DF2\u5B89\u88C5\u5E76\u542F\u7528\uFF0C\u53EF\u4EE5\u5728 DeepSeek Harness \u4E2D\u4F7F\u7528\u3002" : primarySourceRetry ? `${text4(detail.unavailableReason) || "\u56FA\u5B9A\u5B89\u88C5\u5305\u9700\u8981\u91CD\u65B0\u6838\u5BF9\u539F\u6765\u6E90\u3002"}${phase === "unknown" ? " \u5F53\u524D\u5B89\u88C5\u72B6\u6001\u4ECD\u5F85\u6838\u5BF9\u3002" : ""}` : localInstalled ? `\u672C\u673A\u5DF2\u5B89\u88C5${installation.componentOnly ? "\u914D\u5957\u7EC4\u4EF6 " : " "}${text4(installation.packageName)}${actualVersion ? `@${actualVersion}` : ""}\uFF0C${localState}\u3002${localNewer ? `\u76EE\u5F55\u91CC\u8BB0\u7684\u662F ${version} \u7248\uFF1B\u4F60\u88C5\u7684\u6BD4\u76EE\u5F55\u91CC\u8BB0\u7684\u65B0\u3002` : ""}${text4(detail?.unavailableReason) || "\u672C\u9875\u5B89\u88C5\u6765\u6E90\u5C1A\u5F85\u6838\u5BF9\uFF0C\u4FDD\u7559\u5F53\u524D\u5B89\u88C5\u3002"}` : canInPlaceUpgrade && reviewUpdate ? "\u6765\u6E90\u53D8\u66F4\u6216\u672C\u63D2\u4EF6\u81EA\u8EAB\u7684\u66F4\u65B0\u8981\u5355\u72EC\u786E\u8BA4\u3002\u8BF7\u5148\u6838\u5BF9\u5DF2\u88C5\u6765\u6E90\u548C\u53EF\u7528\u7248\u672C\u3002" : canInPlaceUpgrade ? `\u672C\u673A\u5DF2\u5B89\u88C5 ${actualVersion} \u7248\uFF0C\u76EE\u5F55\u5DF2\u6709\u66F4\u65B0\u7684 ${version} \u7248\uFF0C\u53EF\u76F4\u63A5\u5728\u672C\u9875\u5C31\u5730\u5347\u7EA7\u3002` : (conflictNote ? `${conflictNote} \u672C\u673A\u72B6\u6001\uFF1A${localState}\u3002` : "") || (unsupported ? text4(detail?.unavailableReason) : "") || (["PLUGIN_INSTALL_APPROVAL_REQUIRED", "PLUGIN_INSTALL_RESTART_REQUIRED"].includes(installation?.code) ? problemMessages[installation.code] : "") || (phase === "unknown" ? text4(installation?.message) || problemMessages[installation?.code] : "") || text4(detail?.unavailableReason) || (phase === "conflict" && installation?.installed === false ? text4(installation.message) : "") || problemMessages[installation?.code] || text4(installation?.message) || (phase === "unknown" || phase === "installing" ? "\u5B89\u88C5\u7ED3\u679C\u5C1A\u672A\u786E\u8BA4\u3002\u6838\u5BF9\u72B6\u6001\u4F1A\u7EE7\u7EED\u67E5\u770B\u8FD9\u4E00\u6B21\u5B89\u88C5\uFF0C\u4E0D\u4F1A\u91CD\u590D\u5B89\u88C5\u3002" : phase === "installed-disabled" ? "\u63D2\u4EF6\u5DF2\u5B89\u88C5\uFF0C\u542F\u7528\u540E\u5373\u53EF\u4F7F\u7528\u3002" : phase === "conflict" ? "\u5F53\u524D\u5DF2\u6709\u4E0D\u540C\u7248\u672C\u6216\u6765\u6E90\u7684\u540C\u540D\u63D2\u4EF6\uFF0C\u672C\u6B21\u6CA1\u6709\u66FF\u6362\u3002" : phase === "failed" ? "\u8FD9\u6B21\u5B89\u88C5\u6CA1\u6709\u5B8C\u6210\uFF0C\u539F\u6709\u63D2\u4EF6\u672A\u88AB\u66FF\u6362\u3002" : detail?.installable ? "\u8FD8\u6CA1\u88C5\u3002\u70B9\u300C\u5B89\u88C5\u63D2\u4EF6\u300D\u5C31\u4F1A\u88C5\u5230\u5F53\u524D DeepSeek Harness\uFF0C\u4E0D\u7528\u53BB\u63D2\u4EF6\u7BA1\u7406\u5668\u3002" : "\u6B63\u5728\u6838\u5BF9\u6240\u9009\u63D2\u4EF6\u7684\u6765\u6E90\u548C\u5B89\u88C5\u72B6\u6001\u3002");
   const nextStep = ready ? "" : canInstall ? "\u70B9\u51FB\u540E\u4F1A\u5F39\u51FA\u786E\u8BA4\u6846\u3002" : primarySourceRetry ? "\u4F1A\u91CD\u65B0\u6838\u5BF9\u539F\u6765\u6E90\uFF0C\u4E0D\u4F1A\u91CD\u590D\u5B89\u88C5\u3002" : "";
   const requirements = strings(detail?.requirements ?? fallback?.requirements).map((value) => value === "\u8D26\u53F7\u3001\u8F93\u5165\u8F93\u51FA\u548C\u9996\u6B21\u4F7F\u7528\u524D\u63D0\u6765\u81EA\u4F5C\u8005\u8D44\u6599\uFF1B\u672A\u77E5\u6761\u4EF6\u9700\u5728\u4F1A\u8BDD\u786E\u8BA4\u3002" ? "\u5177\u4F53\u914D\u7F6E\u548C\u6388\u6743\u8981\u6C42\u4EE5\u4F5C\u8005\u8BF4\u660E\u4E3A\u51C6\u3002" : value);
   const limitations = strings(detail?.limitations ?? fallback?.limitations).filter((value) => !/^来自动态来源与作者资料的候选线索；|^已核对精确 npm 版本的 bundle 清单，/.test(value));
@@ -2746,7 +2841,7 @@ function renderPluginDetailView({ h, state, controller, onRequestConfirm }) {
             { className: "pf8_detail_actions" },
             action,
             consult ? button2("\u5148\u95EE\u95EE\u9002\u4E0D\u9002\u5408\u6211", consult, { disabled: busy }) : null,
-            sourceRetry && !primarySourceRetry ? button2("\u91CD\u65B0\u6838\u5BF9\u6765\u6E90", () => controller.refreshCatalogPlugin(), { disabled: busy }) : canInPlaceUpgrade && typeof controller.showUpdates === "function" ? button2("\u524D\u5F80\u5DF2\u88C5\u4E0E\u66F4\u65B0", () => {
+            sourceRetry && !primarySourceRetry ? button2("\u91CD\u65B0\u6838\u5BF9\u6765\u6E90", () => controller.refreshCatalogPlugin(), { disabled: busy }) : canInPlaceUpgrade && !reviewUpdate && typeof controller.showUpdates === "function" ? button2("\u524D\u5F80\u5DF2\u88C5\u4E0E\u66F4\u65B0", () => {
               controller.closeCatalogPlugin?.();
               controller.showUpdates();
             }, { disabled: busy }) : installedConflict || localInstalled || canInstall && phase === "failed" ? button2("\u6838\u5BF9\u5B89\u88C5\u72B6\u6001", () => controller.refreshCatalogPlugin(), { disabled: busy }) : null,
@@ -3042,7 +3137,7 @@ function renderCreationGuide({ h, state, controller, busy = false }) {
 
 // src/v8-lego.js
 var LEGO_LABELS = Object.freeze({
-  have: "\u73B0\u6210\u7684\uFF0C\u80FD\u76F4\u63A5\u7528",
+  have: "\u73B0\u6210\u7684\uFF0C\u4F7F\u7528\u524D\u6838\u5BF9",
   build: "\u8FD8\u6CA1\u6709\uFF0C\u8981\u4E00\u8D77\u505A",
   done: "\u5DF2\u7ECF\u505A\u6210\u4E86",
   seen: "\u88C5\u7740\u7684\uFF0C\u6216\u770B\u8FC7\u6CA1\u9009\u7684",
@@ -3388,15 +3483,15 @@ var HOME_EXAMPLES = Object.freeze([
   "\u7ED9\u5BB6\u91CC\u4EBA\u505A\u4E2A\u8BB0\u8D26\u5DE5\u5177"
 ]);
 var HOME_WAYS = Object.freeze([
-  { res: "\u6709\u73B0\u6210\u7684\uFF0C\u66FF\u4F60\u88C5\u597D", blocks: [{ kinds: ["have"], label: "\u4E00\u4E2A\u73B0\u6210\u7684\u63D2\u4EF6" }] },
+  { res: "\u4E00\u4E2A\u63D2\u4EF6\u5C31\u591F", blocks: [{ kinds: ["have"], label: "\u4E00\u4E2A\u73B0\u6210\u7684\u63D2\u4EF6" }] },
   {
-    res: "\u4E00\u5757\u4E0D\u591F\uFF0C\u66FF\u4F60\u62FC\u8D77\u6765",
+    res: "\u9700\u8981\u51E0\u4E2A\uFF0C\u5C31\u62FC\u8D77\u6765",
     blocks: [{ kinds: ["have", "have"], label: "\u51E0\u4E2A\u73B0\u6210\u7684\u63D2\u4EF6" }, { kinds: ["build"], label: "\u7F3A\u7684\u90A3\u5757\uFF0C\u4E00\u8D77\u505A" }]
   },
-  { res: "\u90FD\u6CA1\u6709\uFF0C\u966A\u4F60\u505A\u51FA\u6765", blocks: [{ kinds: ["build"], label: "\u4E00\u4E2A\u65B0\u63D2\u4EF6\uFF0C\u4E00\u8D77\u505A" }] }
+  { res: "\u7F3A\u7684\u90E8\u5206\uFF0C\u4E00\u8D77\u505A", blocks: [{ kinds: ["build"], label: "\u4E00\u4E2A\u65B0\u63D2\u4EF6\uFF0C\u4E00\u8D77\u505A" }] }
 ]);
 var HOME_LEGEND = Object.freeze([
-  { kind: "have", text: "\u73B0\u6210\u7684\uFF0C\u80FD\u76F4\u63A5\u7528" },
+  { kind: "have", text: "\u73B0\u6210\u7684\uFF0C\u4F7F\u7528\u524D\u6838\u5BF9" },
   { kind: "build", text: "\u8FD8\u6CA1\u6709\uFF0C\u8981\u4E00\u8D77\u505A" },
   { kind: "done", text: "\u5DF2\u7ECF\u505A\u6210\u4E86" },
   { kind: "seen", text: "\u88C5\u7740\u7684\uFF0C\u6216\u770B\u8FC7\u6CA1\u9009\u7684" },
@@ -3405,9 +3500,9 @@ var HOME_LEGEND = Object.freeze([
 ]);
 function renderLegend({ h, Lego }) {
   const rows = [
-    { kind: "done", text: "\u672C\u673A\u5DF2\u88C5\u597D" },
-    { kind: "have", text: "\u793E\u533A\u73B0\u6210\u53EF\u76F4\u88C5" },
-    { kind: "build", text: "\u8FD8\u6CA1\u73B0\u6210\u7684\uFF0C\u966A\u4F60\u4E00\u8D77\u505A" }
+    { kind: "done", text: "\u672C\u673A\u5DF2\u6FC0\u6D3B" },
+    { kind: "have", text: "\u793E\u533A\u73B0\u6210\uFF0C\u4F7F\u7528\u524D\u6838\u5BF9" },
+    { kind: "build", text: "\u9700\u8981\u8865\u9F50" }
   ];
   return h(
     "div",
@@ -3451,7 +3546,7 @@ function renderExamples({ h, Lego, onPick, onStore, disabled }) {
         "aria-label": `\u628A\u300C${say}\u300D\u586B\u8FDB\u8F93\u5165\u6846`
       }, say))
     ),
-    h("p", { className: "pf8_waylead" }, "\u8BF4\u5B8C\u4E4B\u540E\uFF0C\u6211\u4F1A\u8FD9\u6837\u529E"),
+    h("p", { className: "pf8_waylead" }, "\u786E\u5B9E\u9700\u8981\u63D2\u4EF6\u65F6"),
     h("div", { className: "pf8_ways" }, ...ways)
   );
 }
@@ -3463,7 +3558,10 @@ function renderMine({ h, installed, updatesSummary = null, onOpenUpdates = null 
     const isAttn = (item) => item.hasUpdate && (item.sourceKind === "file" || item.startupCritical || item.selfUpdate || item.incompatibleReason);
     const attnCount = updatableItems.filter(isAttn).length;
     const haveCount = Math.max(0, updatableCount - attnCount);
-    const okCount = Math.max(1, summaryItems.length - updatableCount);
+    const pending = updatesSummary.checking || !updatesSummary.lastCheckedAt;
+    const incomplete = updatesSummary.checkError || updatesSummary.uncheckedCount > 0;
+    const label = updatesSummary.checkError ? "\u6838\u5BF9\u5931\u8D25" : updatesSummary.checking ? "\u6B63\u5728\u6838\u5BF9\u2026" : updatableCount ? updatableCount + " \u4E2A\u6709\u65B0\u7248" : pending ? "\u5C1A\u672A\u6838\u5BF9" : incomplete ? "\u90E8\u5206\u672A\u6838\u5BF9" : "\u6682\u65E0\u53EF\u7528\u66F4\u65B0";
+    const okCount = Math.max(0, summaryItems.length - updatableCount - (updatesSummary.uncheckedCount || 0));
     return h(
       "aside",
       { className: "pf8_mine pf8_upd_card", "aria-label": "\u4F60\u7684 DSH \u73B0\u5728\u88C5\u7740\u7684\u63D2\u4EF6" },
@@ -3471,7 +3569,7 @@ function renderMine({ h, installed, updatesSummary = null, onOpenUpdates = null 
         "div",
         { className: "pf8_upd_card_hd" },
         h("b", null, "\u672C\u673A\u5DF2\u88C5 ", h("span", { className: "tnum" }, String(summaryItems.length)), " \u4E2A"),
-        h("span", { className: updatableCount > 0 ? "" : "is_calm" }, updatableCount > 0 ? `${updatableCount} \u4E2A\u6709\u65B0\u7248` : "\u5168\u90E8\u5DF2\u662F\u6700\u65B0")
+        h("span", { className: updatableCount > 0 ? "" : "is_calm" }, label)
       ),
       h(
         "div",
@@ -3504,7 +3602,7 @@ function renderMine({ h, installed, updatesSummary = null, onOpenUpdates = null 
             h("span", { className: "ver tnum" }, `${item.installed || ""} \u2192 ${item.targetVersion || ""}`)
           );
         })
-      ) : h("p", { className: "pf8_upd_calm_note" }, "\u540E\u53F0\u6BCF 30 \u5206\u949F\u9759\u9ED8\u5DE1\u68C0\uFF0C\u6709\u517C\u5BB9\u65B0\u7248\u4F1A\u5728\u8FD9\u91CC\u70B9\u540D\u63D0\u9192\u3002"),
+      ) : h("p", { className: "pf8_upd_calm_note" }, incomplete ? "\u6253\u5F00\u66F4\u65B0\u9875\u91CD\u65B0\u68C0\u67E5\u3002\u79C1\u6709\u548C\u6765\u6E90\u4E0D\u660E\u7684\u672C\u5730\u5305\u4E0D\u8054\u7F51\u67E5\u540D\u3002" : "\u540E\u53F0\u6BCF 30 \u5206\u949F\u6838\u5BF9\u4E00\u6B21\uFF0C\u6709\u517C\u5BB9\u65B0\u7248\u4F1A\u5728\u8FD9\u91CC\u63D0\u9192\u3002"),
       h("button", {
         type: "button",
         className: `pf8_mine_cta${updatableCount > 0 ? "" : " is_calm"}`,
@@ -3512,7 +3610,7 @@ function renderMine({ h, installed, updatesSummary = null, onOpenUpdates = null 
       }, updatableCount > 0 ? "\u67E5\u770B\u66F4\u65B0\u4E0E\u4E00\u952E\u5347\u7EA7 \u203A" : "\u7BA1\u7406\u5DF2\u88C5\u63D2\u4EF6\u4E0E\u8BB0\u5F55 \u203A")
     );
   }
-  const list3 = items2(installed).filter((name) => text7(name).trim());
+  const list3 = items2(installed).map((item) => text7(item?.name || item)).filter((name) => name.trim());
   if (!list3.length) return null;
   return h(
     "aside",
@@ -3523,16 +3621,11 @@ function renderMine({ h, installed, updatesSummary = null, onOpenUpdates = null 
       h("b", null, "\u672C\u673A\u5DF2\u88C5 ", h("span", { className: "tnum" }, String(list3.length)), " \u4E2A")
     ),
     h(
-      "div",
-      { className: "pf8_meter", "aria-hidden": "true" },
-      h("span", { className: "m-ok", style: { flex: list3.length } })
-    ),
-    h(
       "p",
       { className: "pf8_upd_calm_note" },
       list3.slice(0, 3).join(" \xB7 "),
       list3.length > 3 ? ` \u7B49 ${list3.length} \u6B3E` : "",
-      "\uFF0C\u505A\u65B0\u65B9\u6848\u65F6\u4F18\u5148\u76F4\u63A5\u590D\u7528\u3002"
+      "\uFF0C\u4F7F\u7528\u524D\u4F1A\u6838\u5BF9\u7248\u672C\u548C\u6FC0\u6D3B\u72B6\u6001\u3002"
     )
   );
 }
@@ -3613,15 +3706,15 @@ function createHomeView(React2) {
     tokenSavings = null,
     onOpenLedger = null
   }) {
-    const [searchMode, setSearchMode] = typeof React2.useState === "function" ? React2.useState("ask") : ["ask", () => {
-    }];
+    const [searchMode, setSearchMode] = React2.useState("ask");
+    const [query, setQuery] = React2.useState("");
     const history = items3(state.history).filter((record2) => record2 && typeof record2 === "object");
     const used = history.length > 0 || Boolean(state.plan) || Boolean(state.taskId);
-    const request = text8(state.homeRequest);
     const isDirectSearch = searchMode === "search";
+    const request = isDirectSearch ? query : text8(state.homeRequest);
     const openCommunity = (intent) => onCommunity?.(intent);
     const submit = () => {
-      if (busy) return;
+      if (busy || locked) return;
       if (isDirectSearch) {
         openCommunity({ categoryId: "", query: request.trim() });
         return;
@@ -3635,14 +3728,17 @@ function createHomeView(React2) {
     const total = Number.isSafeInteger(overview?.total) && overview.total >= 0 ? overview.total : 0;
     const snapshotDate = dateOnly(overview?.fetchedAt);
     const categories = items3(overview?.categories).filter((item) => text8(item?.label) && Number.isSafeInteger(item?.count)).sort((left, right) => right.count - left.count).slice(0, 6);
-    const installed = items3(state.installedPlugins).filter((name) => text8(name).trim());
+    const installed = items3(state.installedPlugins);
     const updatesSummary = state.updatesSummary && typeof state.updatesSummary === "object" ? state.updatesSummary : null;
     const updatableCount = Number.isSafeInteger(updatesSummary?.updatableCount) ? updatesSummary.updatableCount : 0;
     const autoRecap = updatesSummary?.lastAutoRunSummary && !updatesSummary.lastAutoRunSummary.dismissed && updatesSummary.lastAutoRunSummary.count > 0 ? updatesSummary.lastAutoRunSummary : null;
     const stories = history.length ? Number.isSafeInteger(state.historyTotal) && state.historyTotal >= history.length ? state.historyTotal : history.length : used ? 1 : 0;
-    const finished = state.execution?.phase === "completed" || state.execution?.phase === "cancelled";
-    const pending = !state.searching && !finished && state.plan ? { title: text8(state.plan.title) || text8(state.intent?.goal), action: typeof controller.showFind === "function" ? () => controller.showFind() : null } : null;
-    const meta = used ? `\u4F60\u4EA4\u4EE3\u8FC7 ${stories} \u4EF6\u4E8B` : "\u6211\u662F\u4F4F\u5728 DSH \u91CC\u7684\u63D2\u4EF6\u4E13\u5BB6\u3002\u8BF4\u4E00\u53E5\u5C31\u884C\uFF0C\u5269\u4E0B\u7684\u6211\u6765\u3002";
+    const result = items3(state.feedback).findLast((entry) => entry.type === "result" && entry.revisionId === state.revisionId);
+    const accepted = result?.outcome === "complete";
+    const hasSession = items3(state.executions).some((item) => item.provenance === "local" && item.revisionId === state.revisionId && item.taskId === state.taskId && item.sessionId);
+    const review = accepted || state.execution?.phase === "completed";
+    const pending = !state.searching && state.plan && (review || state.execution?.phase !== "cancelled") ? { title: text8(state.plan.title) || text8(state.intent?.goal), action: typeof controller.showFind === "function" ? () => controller.showFind() : null } : null;
+    const meta = used ? `\u4F60\u4EA4\u4EE3\u8FC7 ${stories} \u4EF6\u4E8B` : "\u80FD\u76F4\u63A5\u505A\u5C31\u4E0D\u7528\u88C5\u3002\u7F3A\u4EC0\u4E48\uFF0C\u6211\u518D\u5E2E\u4F60\u627E\u3002";
     const savedTotal = Number.isSafeInteger(tokenSavings?.totalTokens) && tokenSavings.totalTokens > 0 ? tokenSavings.totalTokens : 0;
     const eyebrowLedger = savedTotal > 0 ? h(
       "button",
@@ -3659,9 +3755,10 @@ function createHomeView(React2) {
     const hero = pending ? h(
       "h1",
       { className: "pf8_line", id: "pfv_home_title" },
-      h(Lego, { kinds: ["build"], label: "\u8FD9\u4EF6\u4E8B\u8FD8\u6CA1\u505A\u5B8C" }),
-      `${short(text8(pending.title).replace(/[。.!！?？]+$/, ""), 60)} \u8FD8\u6CA1\u505A\u5B8C\u3002`,
-      pending.action ? h("button", { type: "button", className: "pf8_lk", onClick: pending.action }, "\u63A5\u7740\u505A") : null
+      h(Lego, { kinds: [accepted ? "done" : "build"], label: accepted ? "\u5DF2\u7ECF\u505A\u6210\u4E86" : "\u4E0A\u6B21\u7684\u4EFB\u52A1" }),
+      short(text8(pending.title).replace(/[。.!！?？]+$/, ""), 60),
+      accepted ? " \u5DF2\u7ECF\u505A\u6210\u4E86\u3002" : review ? " \u672C\u6B21\u8FD0\u884C\u5DF2\u7ED3\u675F\u3002" : hasSession ? "\u3002" : " \u8FD8\u6CA1\u505A\u5B8C\u3002",
+      pending.action ? h("button", { type: "button", className: "pf8_lk", onClick: pending.action }, review ? hasSession ? "\u67E5\u770B\u6210\u679C" : "\u56DE\u770B\u65B9\u6848" : state.creation && !hasSession ? "\u7EE7\u7EED\u4E0A\u6B21\u65B9\u6848" : "\u63A5\u7740\u505A") : null
     ) : h("h1", { className: "pf8_line", id: "pfv_home_title" }, "\u60F3\u8BA9 DSH \u5E2E\u4F60\u505A\u6210\u4EC0\u4E48\uFF1F");
     const historyRows = history.slice(0, 4).map((record2, index) => {
       const kind = historyState(record2);
@@ -3727,9 +3824,9 @@ function createHomeView(React2) {
       h(
         "div",
         { className: "pf8_solution_parts" },
-        h("span", { className: "pf8_part" }, h("code", null, "dsh-taskboard"), h("small", null, "\u7BA1\u7740\u677F\u4EFB\u52A1\uFF0C\u5DF2\u7ECF\u80FD\u5B9A\u65F6\u6267\u884C")),
+        h("span", { className: "pf8_part" }, h("code", null, "dsh-taskboard"), h("small", null, "\u6574\u7406\u770B\u677F\u91CC\u7684\u4EFB\u52A1")),
         h("span", { className: "pf8_part" }, h("code", null, "dsh-md-studio"), h("small", null, "\u628A\u7B80\u62A5\u548C\u5173\u7CFB\u56FE\u6E32\u67D3\u51FA\u6765")),
-        h("span", { className: "pf8_part pf8_new" }, h("code", null, "\u6BCF\u5468\u4E94\u81EA\u52A8\u6C47\u603B"), h("small", null, "\u73B0\u6210\u7684\u90FD\u6CA1\u6709\uFF0C\u8FD9\u4E00\u5757\u4E00\u8D77\u505A"))
+        h("span", { className: "pf8_part pf8_new" }, h("code", null, "\u6BCF\u5468\u4E94\u81EA\u52A8\u6C47\u603B"), h("small", null, "\u82E5\u8FD8\u7F3A\u5B9A\u65F6\u6C47\u603B\uFF0C\u5C31\u8865\u8FD9\u4E00\u5757"))
       )
     );
     const ideaLabel = fallbackIdea?.suggested ? "\u731C\u4F60\u559C\u6B22" : "\u8BD5\u8BD5\u8FD9\u4E2A";
@@ -3806,8 +3903,8 @@ function createHomeView(React2) {
                 )
               ) : null,
               h("span", { className: "pf8_sr", id: "pfv_expert_title" }, "\u63D2\u4EF6\u4E13\u5BB6"),
-              h("p", { className: "pf8_sr", id: "pf8_lead" }, "\u8BF4\u4E00\u4EF6\u4F60\u60F3\u505A\u6210\u7684\u4E8B\uFF0C\u6211\u5148\u53BB\u627E\u73B0\u6210\u7684\uFF1B\u6CA1\u6709\u5C31\u966A\u4F60\u505A\u3002"),
-              resumeView,
+              h("p", { className: "pf8_sr", id: "pf8_lead" }, "\u5148\u7528\u5DF2\u6709\u80FD\u529B\uFF0C\u7F3A\u4EC0\u4E48\u518D\u627E\uFF0C\u5FC5\u8981\u65F6\u53EA\u8865\u7F3A\u7684\u90E8\u5206\u3002"),
+              pending ? null : resumeView,
               state.homeCommunityEntryId ? h(
                 "p",
                 { className: "pf8_sel", "aria-label": "\u5DF2\u9009\u63D2\u4EF6" },
@@ -3827,13 +3924,23 @@ function createHomeView(React2) {
                 h("button", {
                   type: "button",
                   className: `pf8_mode_pill${!isDirectSearch ? " active" : ""}`,
-                  onClick: () => setSearchMode("ask")
+                  "aria-pressed": !isDirectSearch,
+                  disabled: locked,
+                  onClick: () => {
+                    setSearchMode("ask");
+                    homeInput.current?.focus?.();
+                  }
                 }, "\u6309\u4EFB\u52A1\u627E\u65B9\u6848"),
                 h("button", {
                   type: "button",
                   className: `pf8_mode_pill${isDirectSearch ? " active" : ""}`,
                   "data-pf-return-key": "home-store-mode-search",
-                  onClick: () => setSearchMode("search")
+                  "aria-pressed": isDirectSearch,
+                  disabled: locked,
+                  onClick: () => {
+                    setSearchMode("search");
+                    homeInput.current?.focus?.();
+                  }
                 }, total ? `\u76F4\u63A5\u641C ${countText(total)} \u4E2A\u63D2\u4EF6` : "\u76F4\u63A5\u641C\u63D2\u4EF6\u5546\u5E97")
               ),
               h(
@@ -3846,19 +3953,19 @@ function createHomeView(React2) {
                 h("textarea", {
                   ref: homeInput,
                   id: "pfv_home_input",
-                  "aria-label": "\u4EFB\u52A1\u63CF\u8FF0",
+                  "aria-label": isDirectSearch ? "\u641C\u7D22\u63D2\u4EF6" : "\u4EFB\u52A1\u63CF\u8FF0",
                   rows: 1,
                   value: request,
                   maxLength: 6e3,
                   disabled: busy || locked,
                   placeholder: isDirectSearch ? "\u8F93\u5165\u5305\u540D\u3001\u4F5C\u8005\u6216\u5173\u952E\u8BCD\u76F4\u641C\u5546\u5E97\u2026" : used ? "\u4E0B\u4E00\u4EF6\u60F3\u505A\u6210\u7684\u4E8B" : "\u8BF4\u4E00\u4EF6\u4F60\u60F3\u505A\u6210\u7684\u4E8B",
-                  onChange: (event) => controller.setHomeRequest(event.target.value),
+                  onChange: (event) => isDirectSearch ? setQuery(event.target.value) : controller.setHomeRequest(event.target.value),
                   onKeyDown: shortcut
                 }),
                 h("button", {
                   type: "submit",
                   className: "pf8_send",
-                  disabled: busy || (isDirectSearch ? false : !modelReady || !request.trim()),
+                  disabled: busy || locked || !isDirectSearch && (!modelReady || !request.trim()),
                   "aria-label": isDirectSearch ? "\u641C\u7D22\u5546\u5E97" : "\u5E2E\u6211\u627E\u65B9\u6848"
                 }, isDirectSearch ? h(
                   "svg",
@@ -3867,7 +3974,7 @@ function createHomeView(React2) {
                   h("path", { d: "m10.5 10.5 3 3", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" })
                 ) : h("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" }, h("path", { d: "M8 13V3M3.5 7.5 8 3l4.5 4.5" })))
               ),
-              used ? h(
+              !isDirectSearch && used ? h(
                 "div",
                 { className: "pf8_tries" },
                 h("span", null, "\u8BD5\u8BD5"),
@@ -3882,7 +3989,7 @@ function createHomeView(React2) {
                   }
                 }, say))
               ) : null,
-              used ? null : renderExamples({
+              used || isDirectSearch ? null : renderExamples({
                 h,
                 Lego,
                 disabled: busy || locked,
@@ -3894,10 +4001,10 @@ function createHomeView(React2) {
               }),
               renderLegend({ h, Lego }),
               state.homeWarning ? h("p", { className: "pf8_meta", role: "status" }, text8(state.homeWarning)) : null,
-              state.bootstrapLoaded && !modelReady ? h(
+              state.bootstrapLoaded && !modelReady && !isDirectSearch ? h(
                 "div",
                 { className: "pf8_meta" },
-                "\u5148\u5728 DSH \u8BBE\u7F6E\u4E2D\u914D\u7F6E\u9ED8\u8BA4\u6A21\u578B\uFF0C\u518D\u5F00\u59CB\u67E5\u627E\u3002",
+                "\u6309\u4EFB\u52A1\u627E\u65B9\u6848\u9700\u8981\u5728 DSH \u8BBE\u7F6E\u4E2D\u914D\u7F6E\u9ED8\u8BA4\u6A21\u578B\u3002\u4F60\u4E5F\u53EF\u4EE5\u76F4\u63A5\u641C\u63D2\u4EF6\u3002",
                 h("button", { type: "button", className: "pf8_lk", disabled: busy, onClick: () => controller.bootstrap?.() }, "\u91CD\u65B0\u8BFB\u53D6\u914D\u7F6E")
               ) : null
             ),
@@ -4245,7 +4352,7 @@ function hasActionableUpdate(item) {
 }
 function isAttentionItem(item) {
   if (!item || ["official", "link", "file-private"].includes(item.sourceKind)) return false;
-  return Boolean(item.selfUpdate && hasActionableUpdate(item) || item.incompatibleReason || isItemIgnored(item));
+  return Boolean(item.unchecked || item.selfUpdate && hasActionableUpdate(item) || item.incompatibleReason || isItemIgnored(item));
 }
 function isRegularUpdatableItem(item) {
   return hasActionableUpdate(item) && !item.selfUpdate && !item.incompatibleReason;
@@ -4351,7 +4458,7 @@ function createUpdatesView(React2) {
             "div",
             null,
             h("b", null, "\u5F00\u542F\u7A7A\u95F2\u81EA\u52A8\u9759\u9ED8\u66F4\u65B0"),
-            h("small", null, "\u53EA\u5728\u7535\u8111\u7A7A\u95F2\u4E14\u6CA1\u6709\u8FD0\u884C\u4E2D\u5BF9\u8BDD\u65F6\uFF0C\u6309\u4E0B\u65B9\u89C4\u5219\u6084\u6084\u628A\u5B89\u5168\u65B0\u7248\u88C5\u597D\u3002")
+            h("small", null, "\u7B49\u5F85\u8FD0\u884C\u4E2D\u7684\u5BF9\u8BDD\u7ED3\u675F\uFF0C\u6309\u4E0B\u65B9\u9009\u62E9\u66F4\u65B0\u517C\u5BB9\u7248\u672C\u3002")
           )
         ),
         draft.mode === "auto" ? h(
@@ -4423,7 +4530,7 @@ function createUpdatesView(React2) {
           h("strong", null, "\u59CB\u7EC8\u751F\u6548\u7684\u5B89\u5168\u9650\u5236"),
           h("span", null, "1. \u4EC5\u5728\u65E0\u6D3B\u8DC3\u4F1A\u8BDD\u4E14\u540E\u53F0\u4EFB\u52A1\u9759\u9ED8 10 \u79D2\u540E\u624D\u6267\u884C\uFF1B"),
           h("span", null, "2. \u81EA\u52A8\u8DF3\u8FC7\u4E0D\u517C\u5BB9\u7248\u3001\u968F\u542F\u52A8\u52A0\u8F7D\u7684\u5173\u952E\u7EC4\u4EF6\u4E0E\u672C\u63D2\u4EF6\u81EA\u8EAB\uFF1B"),
-          h("span", null, "3. \u66F4\u65B0\u524D\u81EA\u52A8\u6821\u9A8C\u5B8C\u6574\u5EA6\u4E0E\u5BBF\u4E3B\u7248\u672C\uFF0C\u5931\u8D25\u81EA\u52A8\u6062\u590D\u539F\u7248\uFF1B"),
+          h("span", null, "3. \u66F4\u65B0\u524D\u6838\u5BF9\u7248\u672C\u548C\u6765\u6E90\uFF0C\u5931\u8D25\u540E\u6838\u5BF9\u539F\u7248\u662F\u5426\u5DF2\u6062\u590D\uFF1B"),
           h("span", null, "4. \u7EDD\u4E0D\u64C5\u81EA\u5F3A\u6740\u6216\u91CD\u542F DeepSeek Harness\uFF0C\u4EC5\u7559\u8F7B\u8BB0\u5F55\u4E0E\u4E00\u952E\u56DE\u9000\u3002")
         )
       ),
@@ -4451,7 +4558,7 @@ function createUpdatesView(React2) {
     const history = items6(data.history);
     const regularUpdatable = allItems.filter(isRegularUpdatableItem);
     const attentionList = allItems.filter(isAttentionItem);
-    const uptodateList = allItems.filter((p) => !hasActionableUpdate(p) && !isAttentionItem(p) && !["official", "link", "file-private"].includes(p.sourceKind));
+    const uptodateList = allItems.filter((p) => !p.unchecked && !hasActionableUpdate(p) && !isAttentionItem(p) && !["official", "link", "file-private"].includes(p.sourceKind));
     const localList = allItems.filter((p) => ["official", "link", "file-private"].includes(p.sourceKind));
     const tab = state.updatesTab || "updatable";
     const [selectedIds, setSelectedIds] = React2.useState(() => new Set(regularUpdatable.filter((p) => !p.startupCritical).map((p) => p.id)));
@@ -4481,8 +4588,8 @@ function createUpdatesView(React2) {
       const target = targetVersionOf(p);
       if (p.sourceKind === "file") {
         confirmOrRun({
-          title: `\u5207\u56DE npm \u5E76\u5347\u7EA7\u300C${text11(p.title) || p.id}\u300D`,
-          body: `\u4F60\u5F53\u524D\u5B89\u88C5\u7684\u662F\u672C\u5730 .tgz \u5305\uFF08${p.installed}\uFF09\uFF0C\u5B98\u65B9\u66F4\u65B0\u5668\u4F1A\u8DF3\u8FC7\u5B83\u3002\u786E\u8BA4\u540E\u5C06\u4ECE npm \u5B98\u65B9\u6E90\u5B89\u88C5 ${p.id}@${target}\uFF1B\u82E5\u5931\u8D25\u5C06\u81EA\u52A8\u6062\u590D\u539F\u672C\u5730\u5305\u3002`,
+          title: p.selfUpdate ? "\u5355\u72EC\u66F4\u65B0\u300C\u53D1\u73B0\u597D\u63D2\u4EF6\u300D\u5E76\u5207\u56DE npm" : `\u5207\u56DE npm \u5E76\u5347\u7EA7\u300C${text11(p.title) || p.id}\u300D`,
+          body: `\u786E\u8BA4\u540E\u5C06\u7528 npm \u5B98\u65B9\u6E90\u7684 ${p.id}@${target} \u66FF\u6362\u672C\u5730\u5305\u3002\u5148\u6838\u5BF9\u539F\u5305\u662F\u5426\u53EF\u7528\uFF0C\u5931\u8D25\u540E\u68C0\u67E5\u6062\u590D\u7ED3\u679C\u3002${p.selfUpdate ? "\u672C\u63D2\u4EF6\u9700\u5355\u72EC\u66F4\u65B0\uFF0C\u8BF7\u624B\u52A8\u91CD\u542F\u5BBF\u4E3B\u4F7F\u5176\u751F\u6548\u3002" : ""}`,
           facts: [
             { label: "\u63D2\u4EF6", value: p.id },
             { label: "\u539F\u6765\u6E90", value: text11(p.source) || "file:.tgz" },
@@ -4490,7 +4597,7 @@ function createUpdatesView(React2) {
           ],
           confirmLabel: `\u5207\u56DE npm \u5E76\u5347\u7EA7\u5230 ${target}`,
           cancelLabel: "\u53D6\u6D88"
-        }, () => controller.applyUpdates?.({ items: [{ packageName: p.id, targetVersion: target }], confirmSwitch: true }));
+        }, () => controller.applyUpdates?.({ items: [{ packageName: p.id, targetVersion: target }], confirmSwitch: true, confirmSelf: Boolean(p.selfUpdate) }));
         return;
       }
       if (p.selfUpdate) {
@@ -4518,8 +4625,8 @@ function createUpdatesView(React2) {
       if (hasFile) {
         confirmOrRun({
           title: "\u6279\u91CF\u66F4\u65B0\u542B\u672C\u5730 .tgz \u63D2\u4EF6",
-          body: "\u5DF2\u9009\u5217\u8868\u4E2D\u5305\u542B\u901A\u8FC7\u672C\u5730 .tgz \u5B89\u88C5\u7684\u63D2\u4EF6\uFF0C\u5C06\u5148\u5907\u4EFD\u539F\u5305\u8DEF\u5F84\u5E76\u4ECE npm \u5B98\u65B9\u6E90\u5347\u7EA7\uFF1B\u82E5\u5355\u4E2A\u5931\u8D25\u4F1A\u81EA\u52A8\u6062\u590D\u539F\u7248\uFF0C\u5176\u4F59\u63D2\u4EF6\u4E0D\u53D7\u5F71\u54CD\u3002",
-          facts: selectedValid.map((p) => ({ label: text11(p.title) || p.id, value: `${p.installed} \u2192 ${targetVersionOf(p)}` })),
+          body: "\u672C\u5730 .tgz \u63D2\u4EF6\u5C06\u6539\u7528 npm \u5B98\u65B9\u6E90\u3002\u5148\u6838\u5BF9\u539F\u5305\uFF0C\u518D\u66FF\u6362\uFF0C\u9010\u9879\u62A5\u544A\u66F4\u65B0\u53CA\u6062\u590D\u7ED3\u679C\u3002",
+          facts: selectedValid.map((p) => ({ label: text11(p.title) || p.id, value: `${p.sourceKind === "file" ? "\u672C\u5730 .tgz \u2192 npm \xB7 " : ""}${p.installed} \u2192 ${targetVersionOf(p)}` })),
           confirmLabel: `\u5F00\u59CB\u66F4\u65B0 (${selectedValid.length})`,
           cancelLabel: "\u53D6\u6D88"
         }, runBatch);
@@ -4530,7 +4637,7 @@ function createUpdatesView(React2) {
     const requestRollback = (row) => {
       confirmOrRun({
         title: `\u56DE\u9000\u300C${text11(row.title) || row.pluginId}\u300D\u5230 ${row.from}`,
-        body: `\u5C06\u79FB\u9664\u5F53\u524D\u7684 ${row.to}\uFF0C\u5E76\u6062\u590D\u4E3A\u539F\u6765\u7684 ${row.from}\uFF08${row.fromSource === "file" ? "\u539F\u672C\u5730 .tgz \u5305" : "npm \u7248\u672C"}\uFF09\u3002`,
+        body: `\u5C06\u5C1D\u8BD5\u6062\u590D ${row.from}\uFF08${row.fromSource === "file" ? "\u539F\u672C\u5730 .tgz \u5305" : "npm \u7248\u672C"}\uFF09\uFF0C\u4FDD\u7559\u542F\u7528\u9009\u62E9\uFF0C\u5E76\u5FFD\u7565\u521A\u9000\u56DE\u7684 ${row.to}\u3002`,
         facts: [
           { label: "\u63D2\u4EF6", value: row.pluginId },
           { label: "\u56DE\u9000\u7248\u672C", value: `${row.to} \u2192 ${row.from}` }
@@ -4567,7 +4674,8 @@ function createUpdatesView(React2) {
       if (p.incompatibleReason) tags.push(h("span", { key: "inc", className: "pf8_tag is_err" }, `\u6700\u65B0 ${text11(p.latestVersion)} \u6682\u4E0D\u517C\u5BB9`));
       if (ignored) tags.push(h("span", { key: "ign", className: "pf8_tag" }, `\u5DF2\u5FFD\u7565 ${target || text11(p.latestVersion)}`));
       if (p.sourceKind === "link") tags.push(h("span", { key: "lnk", className: "pf8_tag" }, "\u672C\u5730\u5F00\u53D1\u94FE\u63A5 \xB7 \u8DF3\u8FC7\u68C0\u6D4B"));
-      if (p.sourceKind === "file-private") tags.push(h("span", { key: "priv", className: "pf8_tag" }, "\u672C\u5730 .tgz\uFF08\u672A\u516C\u5F00\u53D1\u5E03\uFF09"));
+      if (p.sourceKind === "file-private") tags.push(h("span", { key: "priv", className: "pf8_tag" }, "\u79C1\u6709\u6216\u6765\u6E90\u672A\u786E\u8BA4\uFF0C\u8DF3\u8FC7\u8054\u7F51\u6838\u5BF9"));
+      if (p.unchecked) tags.push(h("span", { key: "unread", className: "pf8_tag is_build" }, "\u672A\u80FD\u6838\u5BF9\uFF0C\u8BF7\u91CD\u65B0\u68C0\u67E5"));
       if (p.sourceKind === "official") tags.push(h("span", { key: "off", className: "pf8_tag" }, "\u5B98\u65B9\u968F\u5BBF\u4E3B\u5305"));
       let verLine;
       if (["official", "link", "file-private"].includes(p.sourceKind)) {
@@ -4698,25 +4806,26 @@ function createUpdatesView(React2) {
           { className: "pf8_upd_title" },
           h("b", null, text11(row.title) || row.pluginId),
           h("code", null, row.pluginId),
-          h("span", { className: `pf8_tag${row.rolledBack ? "" : " is_ok"}` }, row.rolledBack ? "\u5DF2\u56DE\u9000" : text11(row.mode) || "\u5DF2\u66F4\u65B0")
+          h("span", { className: `pf8_tag${row.rolledBack ? "" : " is_ok"}` }, row.rolledBack ? "\u5DF2\u56DE\u9000" : row.recoveryPending ? "\u5F85\u6062\u590D" : text11(row.mode) || "\u5DF2\u66F4\u65B0")
         ),
         h(
           "div",
           { className: "pf8_ver_line" },
           h("span", { className: "pf8_ver_mono" }, `${row.from} \u2192 ${row.to}`),
           h("span", null, `\xB7 ${row.updatedAt ? new Date(row.updatedAt).toLocaleString("zh-CN") : "\u521A\u521A"}`),
-          row.fromSource === "file" ? h("span", null, "\xB7 \u7531\u672C\u5730 .tgz \u5207\u56DE npm") : null
-        )
+          row.fromSource === "file" ? h("span", null, "\xB7 \u672C\u5730 .tgz \u5207\u6362 npm") : null
+        ),
+        row.error ? h("p", { role: "alert" }, [row.error, row.restoreError].filter(Boolean).join(" ")) : null
       ),
       h(
         "div",
         { className: "pf8_upd_actions" },
-        row.rolledBack ? h("span", { className: "pf8_tag" }, `\u5DF2\u6062\u590D ${row.from}`) : h("button", { type: "button", className: "pf8_btn pf8_sm", disabled: running, onClick: () => requestRollback(row) }, `\u56DE\u9000\u5230 ${row.from}`)
+        row.rolledBack ? h("span", { className: "pf8_tag" }, `\u5DF2\u6062\u590D ${row.from}`) : h("button", { type: "button", className: "pf8_btn pf8_sm", disabled: running || Boolean(data.sessionBusy), onClick: () => requestRollback(row) }, row.recoveryPending ? `\u6062\u590D ${row.from}` : `\u56DE\u9000\u5230 ${row.from}`)
       )
     )) : h("div", { className: "pf8_empty" }, "\u6682\u65E0\u66F4\u65B0\u8BB0\u5F55\u3002\u5B8C\u6210\u4E00\u6B21\u66F4\u65B0\u540E\uFF0C\u53EF\u5728\u8FD9\u91CC\u968F\u65F6\u4E00\u952E\u56DE\u9000\u65E7\u7248\u672C\u3002") : currentList.length ? currentList.map(renderRow) : h(
       "div",
       { className: "pf8_empty" },
-      tab === "updatable" ? "\u6240\u6709\u5E38\u89C4\u63D2\u4EF6\u90FD\u5DF2\u662F\u6700\u65B0\u7248\u4E86\u3002" : tab === "attention" ? "\u5F53\u524D\u6CA1\u6709\u9700\u8981\u7279\u522B\u7559\u610F\u7684\u63D2\u4EF6\u3002" : tab === "uptodate" ? "\u6682\u65E0\u5DF2\u5BF9\u9F50\u6700\u65B0\u7248\u7684\u63D2\u4EF6\u3002" : "\u6682\u65E0\u672C\u5730\u5F00\u53D1\u6216\u5B98\u65B9\u968F\u5BBF\u4E3B\u5305\u3002"
+      tab === "updatable" ? checking ? "\u6B63\u5728\u6838\u5BF9\u53EF\u7528\u7248\u672C\u2026" : data.checkError ? "\u6838\u5BF9\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5\u3002" : !data.lastCheckedAt ? "\u5C1A\u672A\u6838\u5BF9\u7248\u672C\u3002" : data.uncheckedCount ? "\u6709\u63D2\u4EF6\u672A\u80FD\u6838\u5BF9\uFF0C\u8BF7\u67E5\u770B\u201C\u9700\u7559\u610F\u201D\u3002" : "\u6682\u65E0\u53EF\u76F4\u63A5\u66F4\u65B0\u7684\u5E38\u89C4\u63D2\u4EF6\u3002" : tab === "attention" ? "\u5F53\u524D\u6CA1\u6709\u9700\u8981\u7279\u522B\u7559\u610F\u7684\u63D2\u4EF6\u3002" : tab === "uptodate" ? "\u6682\u65E0\u5DF2\u5BF9\u9F50\u6700\u65B0\u7248\u7684\u63D2\u4EF6\u3002" : "\u6682\u65E0\u672C\u5730\u5F00\u53D1\u6216\u5B98\u65B9\u968F\u5BBF\u4E3B\u5305\u3002"
     );
     const stepIndex = activeRun ? Math.max(0, STEP_LABELS.findIndex(([k]) => k === activeRun.step)) : 0;
     const totalRun = activeRun?.items?.length || 1;
@@ -4779,11 +4888,11 @@ function createUpdatesView(React2) {
             onClick: () => void controller.refreshUpdates?.()
           }, checking ? "\u6B63\u5728\u6838\u5BF9\u2026" : "\u91CD\u65B0\u68C0\u67E5")
         ),
-        state.updatesError ? h("div", { className: "pf_banner pf_error", role: "alert", style: { marginTop: "14px" } }, state.updatesError) : null,
-        data.sessionBusy ? h(
+        state.updatesError || data.checkError ? h("div", { className: "pf_banner pf_error", role: "alert", style: { marginTop: "14px" } }, state.updatesError || data.checkError) : null,
+        data.sessionBusy || data.queuedIds?.length ? h(
           "div",
           { className: "pf8_banner_row", role: "status" },
-          h("div", null, h("strong", null, "\u6D3B\u8DC3\u4F1A\u8BDD\u907F\u8BA9\u4E2D\uFF1A"), "\u5F53\u524D\u6709\u4F1A\u8BDD\u6B63\u5728\u8FD0\u884C\uFF0C\u4E3A\u9632\u6B62\u4E2D\u65AD\u4EFB\u52A1\uFF0C\u70B9\u51FB\u66F4\u65B0\u5C06\u8FDB\u5165\u7A7A\u95F2\u961F\u5217\u5E76\u5728\u9759\u9ED8 10 \u79D2\u540E\u81EA\u52A8\u6267\u884C\u3002"),
+          h("div", null, data.sessionBusy ? "\u6709\u8FD0\u884C\u4E2D\u7684\u4F1A\u8BDD\u3002\u66F4\u65B0\u4F1A\u6392\u961F\uFF0C\u56DE\u9000\u8BF7\u7B49\u4F1A\u8BDD\u7ED3\u675F\u3002" : "\u7B49\u5F85\u4F1A\u8BDD\u9759\u9ED8 10 \u79D2\u518D\u7EE7\u7EED\u66F4\u65B0\u3002"),
           items6(data.queuedIds).length ? h(
             "div",
             { className: "pf8_banner_actions" },
@@ -4844,9 +4953,16 @@ function createUpdatesView(React2) {
           h(
             "div",
             { className: "pf8_progress_top" },
-            h("div", null, activeRun.done ? h("strong", null, `${activeRun.cancelled ? "\u5DF2\u53D6\u6D88\u5269\u4F59\u66F4\u65B0" : "\u672C\u6279\u66F4\u65B0\u5DF2\u5B8C\u6210"}\uFF1A\u5171\u5904\u7406 ${activeRun.completedCount} \u4E2A\u63D2\u4EF6${activeRun.failedCount ? `\uFF08${activeRun.failedCount} \u4E2A\u5931\u8D25\u5DF2\u56DE\u6EDA\uFF09` : ""}`) : h("strong", null, `\u6B63\u5728\u66F4\u65B0\uFF08${(activeRun.currentIndex || 0) + 1}/${totalRun}\uFF09\uFF1A${text11(activeRun.items?.[activeRun.currentIndex]?.title)} \u2192 ${text11(activeRun.items?.[activeRun.currentIndex]?.target)}`)),
+            h("div", null, activeRun.done ? h("strong", null, `${activeRun.cancelled ? "\u5DF2\u53D6\u6D88\u5269\u4F59\u66F4\u65B0" : activeRun.deferred ? "\u5269\u4F59\u66F4\u65B0\u5DF2\u6682\u505C" : "\u672C\u6279\u66F4\u65B0\u7ED3\u675F"}\uFF0C\u6210\u529F ${activeRun.completedCount} \u4E2A\uFF0C\u5931\u8D25 ${activeRun.failedCount} \u4E2A`) : h("strong", null, `\u6B63\u5728\u66F4\u65B0\uFF08${(activeRun.currentIndex || 0) + 1}/${totalRun}\uFF09\uFF1A${text11(activeRun.items?.[activeRun.currentIndex]?.title)} \u2192 ${text11(activeRun.items?.[activeRun.currentIndex]?.target)}`)),
             !activeRun.done ? h("button", { type: "button", className: "pf8_btn pf8_sm", onClick: () => void controller.cancelUpdates?.() }, "\u53D6\u6D88\u5269\u4F59") : null
           ),
+          activeRun.error ? h("p", { role: "alert" }, activeRun.error) : null,
+          ...items6(activeRun.results).filter((r) => !r.ok).map((r) => h(
+            "div",
+            { key: r.id, role: "alert" },
+            h("p", null, r.id, " \xB7 ", r.error, r.originalVerified ? " \u539F\u7248\u672C\u3001\u6765\u6E90\u4E0E\u542F\u7528\u72B6\u6001\u5DF2\u6838\u5B9E\u3002" : " ", r.restoreError),
+            r.recoveryPending ? h("button", { type: "button", className: "pf8_btn pf8_sm", onClick: () => controller.setUpdatesTab?.("history") }, "\u67E5\u770B\u6062\u590D\u9009\u9879") : null
+          )),
           h("div", { className: "pf8_progress_track" }, h("div", { className: "pf8_progress_fill", style: { width: `${pct}%` } })),
           !activeRun.done ? h(
             "div",
@@ -4899,7 +5015,7 @@ var records = (value) => items7(value).filter((item) => item && typeof item === 
 var safeCount = (value) => Number.isSafeInteger(value) && value >= 0 ? value : 0;
 var countText2 = (value) => safeCount(value).toLocaleString("en-US");
 var BLOCK_STATE = Object.freeze({
-  have: "\u73B0\u6210\u7684\uFF0C\u80FD\u76F4\u63A5\u7528",
+  have: "\u73B0\u6210\u7684\uFF0C\u4F7F\u7528\u524D\u6838\u5BF9",
   build: "\u8FD8\u6CA1\u6709\uFF0C\u8981\u4E00\u8D77\u505A",
   native: "\u4E0D\u7528\u88C5\uFF0CDSH \u81EA\u5E26"
 });
@@ -4982,28 +5098,9 @@ function signatureText(searchedAt, discovery) {
   if (state === "missing") return `${head}\uFF0C\u8FD9\u6B21\u6CA1\u8BFB\u5230\u793E\u533A\u76EE\u5F55`;
   return `${head}\uFF0C\u8FD9\u6B21\u6CA1\u7559\u4E0B\u793E\u533A\u76EE\u5F55\u7684\u8BFB\u53D6\u8BB0\u5F55`;
 }
-var normalizedPluginSet = (list3) => {
-  const keys = /* @__PURE__ */ new Set();
-  for (const raw of items7(list3)) {
-    const value = text12(raw).trim().toLowerCase();
-    if (!value) continue;
-    keys.add(value);
-    const slash = value.lastIndexOf("/");
-    if (slash >= 0) keys.add(value.slice(slash + 1));
-  }
-  return keys;
-};
-var isBlockInstalled = (candidate, installedKeys) => {
-  if (!installedKeys.size || !candidate) return false;
-  for (const raw of [candidate.install?.packageName, candidate.name, candidate.id]) {
-    const value = text12(raw).trim().toLowerCase();
-    if (value && installedKeys.has(value)) return true;
-  }
-  return false;
-};
 function planBlocks({ plan, candidates, request, installedPlugins = [] }) {
   const selected = new Set(items7(plan?.pluginIds));
-  const installedKeys = normalizedPluginSet(installedPlugins);
+  const installedKeys = installedPluginMap(installedPlugins);
   const steps = records(plan?.steps);
   const blocks = [];
   if (plan?.kind === "native") {
@@ -5012,9 +5109,11 @@ function planBlocks({ plan, candidates, request, installedPlugins = [] }) {
   }
   for (const candidate of records(candidates).filter((item) => selected.has(item.id))) {
     const capability = steps.filter((step) => text12(step.owner) === candidate.id).map((step) => text12(step.capability)).filter(Boolean);
+    const local = candidateInstallation(candidate, installedKeys);
     blocks.push({
       kind: "have",
-      installed: isBlockInstalled(candidate, installedKeys),
+      installed: local?.ready === true,
+      local,
       name: text12(candidate.name) || text12(candidate.id),
       note: capability.length ? capability.join("\u3001") : text12(candidate.capability),
       version: text12(candidate.install?.version) || text12(candidate.version)
@@ -5144,11 +5243,11 @@ function createPlanSurface(React2) {
     const blockChildren = [];
     blocks.forEach((block, index) => {
       if (index > 0) blockChildren.push(h("span", { key: `conn-${index}`, className: "pf8_conn", "aria-hidden": "true" }, "+"));
-      const stateLabel = block.kind === "have" && block.installed ? "\u5DF2\u88C5\u597D\uFF0C\u80FD\u76F4\u63A5\u7528" : BLOCK_STATE[block.kind] || "";
-      const brickKind = block.kind === "have" && block.installed ? "done" : block.kind === "native" ? "ghost" : block.kind;
+      const stateLabel = block.local?.label || BLOCK_STATE[block.kind] || "";
+      const brickKind = block.kind === "have" && block.local?.ready ? "done" : block.kind === "native" ? "ghost" : block.kind;
       blockChildren.push(h(
         "div",
-        { key: `${block.kind}-${index}`, className: `pf8_blk ${block.kind}${block.installed ? " pf8_blk_installed" : ""}` },
+        { key: `${block.kind}-${index}`, className: `pf8_blk ${block.kind}${block.local?.ready ? " pf8_blk_installed" : ""}` },
         h(
           "div",
           { className: "pf8_blk_top" },
@@ -5157,7 +5256,8 @@ function createPlanSurface(React2) {
         ),
         h("code", null, text12(block.name)),
         block.note ? h("span", null, text12(block.note)) : null,
-        block.version ? h("span", { className: "pf8_blk_ver" }, `\u73B0\u5728\u662F ${block.version} \u7248`) : null
+        block.local ? h("span", { className: "pf8_blk_ver" }, "\u672C\u673A " + (block.local.version || "\u7248\u672C\u5F85\u6838")) : null,
+        block.kind === "have" ? h("span", { className: "pf8_blk_ver" }, "\u65B9\u6848 " + (block.version || "\u7248\u672C\u5F85\u6838")) : null
       ));
     });
     const cardTag = embedded ? "div" : "article";
@@ -5326,6 +5426,65 @@ function createPlanSurface(React2) {
   return { solution, searching, incomplete, clarification, savingsStrip, planBlocks, planSourceRows, sourceFunnelSteps };
 }
 
+// src/eligibility.js
+var SOFT = /最好|尽量|优先|倾向|更希望|尽可能|如果|可以考虑|不一定|\bprefer\b|\bideally\b|\bif\s+possible\b|\bwhere\s+possible\b/i;
+var KEY = /api[\s_-]*keys?|api\s*密钥|密钥|\btokens?\b|令牌/i;
+var ACCOUNT = /(?:第三方|外部|额外|新的?|其他)[^，；。]{0,6}(?:账户|账号)|(?:third[- ]party|additional|extra|another)\s+accounts?/i;
+var PROTECTION = /泄露|删除|展示|打印|泄漏|记录|写.{0,6}日志|写入|保存|上传|\b(?:leak|delete|display|print|log|store|upload)\b/i;
+var KEY_BAN_ZH = /(?:不要|禁止|不得|不能|不允许|拒绝|无需|无须|不需要|不想|不愿意|不再|不用|不)[^，；。]{0,30}(?:api[\s_-]*keys?|api\s*密钥|密钥|\btokens?\b|令牌|(?:第三方|外部|额外|新的?|其他)[^，；。]{0,6}(?:账户|账号))/i;
+var KEY_BAN_EN = /(?:\bno\b|\bwithout\b|\b(?:do|must|should)\s+not\b|\bdon['’]t\b)[^.;,]{0,45}(?:api[\s_-]*keys?|credentials?|tokens?|(?:third[- ]party|additional|extra|another)\s+accounts?)/i;
+var API_BAN = /(?:不要|禁止|不得|不能|不允许|拒绝|无需|无须|不需要|不想|不愿意|不再|不用|不)[^，；。]{0,12}(?:提供|配置|申请|购买|接入|使用|开通|绑定|连接|调用)[^，；。]{0,12}(?:(?:第三方|外部|额外|独立)[^，；。]{0,6})?\bapi\b/i;
+var DIRECT_REFUSAL = /(?:不要|别再|别|禁止|不得|不能|不允许|拒绝|不想|不再|不)\s*(?:再|自动|替我|帮我|继续|给我|额外|重新|新)*\s*(?:安装|装(?:新|这个|它|了|$)|启用)|(?:只|仅)(?:用|使用|靠)\s*(?:dsh\s*)?原生|(?:\b(?:do|must|should)\s+not\b|\bdon['’]t\b|\bno\b|\bnever\b|\bwithout\b)\s+(?:install(?:ation|ing)?|enabl(?:e|ing))\b/iu;
+var INSTALL_BAN = /(?:不要|禁止|不得|不能|不允许|拒绝|无需|无须|不需要|不想|不愿意|不再|不)[^，；。]{0,10}(?:安装|装|新增|启用|添加)[^，；。]{0,10}插件|(?:只|仅|限定)[^，；。]{0,12}(?:dsh|宿主)?[^，；。]{0,6}原生能力|(?:\b(?:do|must|should)\s+not\b|\bdon['’]t\b|\bno\b|\bnever\b|\bwithout\b)[^.;,]{0,25}(?:install|add|enable)[^.;,]{0,15}plugins?/i;
+function extractEligibility(constraints = []) {
+  if (!Array.isArray(constraints) || constraints.some((value) => typeof value !== "string")) throw new TypeError("constraints must be a string array");
+  const result = { requiresNoApiKey: false, nativeOnly: false, filters: [], unresolvedConstraints: [] };
+  const keyConstraints = /* @__PURE__ */ new Set();
+  const nativeConstraints = /* @__PURE__ */ new Set();
+  const unresolved = /* @__PURE__ */ new Set();
+  let accountOrApiCondition = false;
+  for (const original of constraints) {
+    if (!original.trim()) continue;
+    const clauses = original.normalize("NFKC").split(/[，,；;。.!！?？]/u).map((clause) => clause.trim()).filter(Boolean);
+    let partiallyUnresolved = clauses.length === 0;
+    for (const clause of clauses) {
+      if (SOFT.test(clause)) {
+        partiallyUnresolved = true;
+        continue;
+      }
+      const account = ACCOUNT.test(clause);
+      const api = API_BAN.test(clause) && !KEY.test(clause);
+      const keyBan = !PROTECTION.test(clause) && (KEY_BAN_ZH.test(clause) || KEY_BAN_EN.test(clause) || api);
+      const installBan = INSTALL_BAN.test(clause) || DIRECT_REFUSAL.test(clause);
+      if (keyBan) {
+        result.requiresNoApiKey = true;
+        keyConstraints.add(original);
+      }
+      if (installBan) {
+        result.nativeOnly = true;
+        nativeConstraints.add(original);
+      }
+      if (!keyBan && !installBan || account || api) partiallyUnresolved = true;
+      if (keyBan && (account || api)) accountOrApiCondition = true;
+    }
+    if (partiallyUnresolved) unresolved.add(original);
+  }
+  if (result.requiresNoApiKey) result.filters.push({
+    key: "requiresNoApiKey",
+    label: "\u6392\u9664\u660E\u786E\u9700\u8981\u989D\u5916 API Key \u6216\u5BC6\u94A5\u524D\u63D0\u672A\u77E5\u7684\u5019\u9009",
+    constraints: [...keyConstraints],
+    note: accountOrApiCondition ? "Key \u5B57\u6BB5\u53EA\u80FD\u6838\u5BF9\u5BC6\u94A5\u524D\u63D0\uFF0C\u4E0D\u80FD\u4FDD\u8BC1\u6CA1\u6709\u7B2C\u4E09\u65B9\u8D26\u53F7\u3001\u8D26\u6237\u3001\u8054\u7F51\u6216 API \u8C03\u7528\uFF1B\u8FD9\u4E9B\u6761\u4EF6\u4ECD\u9700\u786E\u8BA4\u3002" : "\u4EC5\u6309\u76EE\u5F55\u58F0\u660E\u4FDD\u7559\u4E0D\u9700\u8981\u989D\u5916 Key\uFF0C\u6216\u57FA\u7840\u8DEF\u5F84\u652F\u6301\u514D Key \u7684\u5019\u9009\uFF1B\u53EF\u9009\u529F\u80FD\u53EF\u80FD\u53E6\u9700 Key\uFF0C\u5C1A\u672A\u5B9E\u8DD1\u3002"
+  });
+  if (result.nativeOnly) result.filters.push({
+    key: "nativeOnly",
+    label: "\u4E0D\u63A8\u8350\u65B0\u589E\u63D2\u4EF6\uFF0C\u4EC5\u4FDD\u7559\u5BBF\u4E3B\u539F\u751F\u6216\u4F9B\u7ED9\u7F3A\u53E3\u8DEF\u5F84",
+    constraints: [...nativeConstraints],
+    note: "\u9996\u7248\u6CA1\u6709\u6838\u5BF9\u5DF2\u5B89\u88C5\u63D2\u4EF6\u6E05\u5355\uFF1B\u4ECD\u9700\u786E\u8BA4\u5BBF\u4E3B\u539F\u751F\u5DE5\u5177\u80FD\u5426\u5B8C\u6210\u4EFB\u52A1\u3002"
+  });
+  result.unresolvedConstraints = [...unresolved];
+  return result;
+}
+
 // src/experience-view.js
 var text13 = (value) => typeof value === "string" ? value : "";
 var items8 = (value) => Array.isArray(value) ? value : [];
@@ -5402,7 +5561,7 @@ function createExperienceView(React2) {
   const h = React2.createElement;
   const CommunityView = createCommunityView(React2);
   const UpdatesView = createUpdatesView(React2);
-  const renderHomeV8 = createHomeView(React2);
+  const HomeView = createHomeView(React2);
   const Lego = createLego(React2);
   const planSurface = createPlanSurface(React2);
   const button2 = (label, onClick, attrs = {}) => h("button", { type: "button", className: "pfv_button", onClick, ...attrs }, label);
@@ -5481,7 +5640,7 @@ function createExperienceView(React2) {
         return null;
       }
     })();
-    const home = () => renderHomeV8({
+    const home = () => h(HomeView, {
       state,
       controller,
       busy,
@@ -5539,6 +5698,7 @@ function createExperienceView(React2) {
     }
     if (state.view === "home" && !state.searching) return home();
     if (state.view === "find" && state.stage === "describe" && !busy && !state.request && !plan) return home();
+    const expertHold = Boolean(state.expert?.taskId === state.taskId && (pendingExpertRevision(state.expert, state.expertAdoption) || pendingExpertMessage(state.expertMessage, state.expertAdoption)));
     const executionTitle = execution ? {
       preparing: "\u6B63\u5728\u51C6\u5907",
       running: execution.kind === "create" ? "\u6B63\u5728\u521B\u5EFA" : "\u6B63\u5728\u4F7F\u7528\u65B9\u6848",
@@ -5558,7 +5718,7 @@ function createExperienceView(React2) {
         h("div", { className: "pfv_execution_heading" }, h("h3", null, executionTitle), executionActive ? button2("\u505C\u6B62", () => controller.cancelExecution(), { className: "pfv_button pfv_quiet", "aria-label": "\u505C\u6B62\u5F53\u524D\u6267\u884C" }) : null),
         paragraph(executionSummary),
         text13(execution.details) ? paragraph(execution.details, { className: "pfv_hint pfv_execution_details" }) : list3(strings2(execution.details)),
-        execution.canContinue ? primary("\u7EE7\u7EED\u6267\u884C", () => controller.continueExecution(), { disabled: busy }) : null
+        execution.canContinue && !expertHold ? primary("\u7EE7\u7EED\u6267\u884C", () => controller.continueExecution(), { disabled: busy }) : null
       ),
       sections.executionConversation
     ) : null;
@@ -5590,8 +5750,12 @@ function createExperienceView(React2) {
       text13(state.expertError) ? h("p", { className: "pfv_hint pfv_expert_error", role: "alert" }, state.expertError) : null,
       sections.expertConversation
     ) : null;
-    const expertPlan = !isCreating && state.expert?.plan && typeof state.expert.plan === "object" ? state.expert.plan : null;
-    const expertPlanCard = expertPlan ? h(
+    const expert = state.expert?.taskId === state.taskId ? state.expert : null;
+    const proposed = pendingExpertRevision(expert, state.expertAdoption);
+    const reviewExpert = expertHold;
+    const expertPlan = proposed ? expert.plan : {};
+    const nativeOnly = extractEligibility(strings2(state.intent?.constraints)).nativeOnly;
+    const expertPlanCard = reviewExpert ? h(
       "section",
       { className: "pfv_expert_plan", "aria-label": "\u4E13\u5BB6\u4F1A\u8BDD\u91CC\u7684\u6700\u65B0\u65B9\u6848" },
       h(
@@ -5600,12 +5764,21 @@ function createExperienceView(React2) {
         h("span", { className: "pfv_kind" }, "\u4E13\u5BB6\u4F1A\u8BDD\u91CC\u7684\u6700\u65B0\u65B9\u6848"),
         Number.isInteger(state.expert.planVersion) ? h("span", { className: "pfv_hint" }, `\u7B2C ${state.expert.planVersion} \u6B21\u66F4\u65B0`) : null
       ),
-      h("h3", null, text13(expertPlan.title)),
+      h("h3", null, text13(expertPlan.title) || "\u6709\u65B0\u7684\u8865\u5145"),
       paragraph(expertPlan.summary),
+      state.expertMessage?.editing || state.expertMessage?.note?.length > 1500 ? h(
+        "label",
+        { className: "pfv_field" },
+        "\u672C\u6B21\u8981\u4FDD\u7559\u7684\u8865\u5145\uFF08\u6700\u591A 1500 \u5B57\uFF09",
+        h("textarea", { value: state.expertMessage.note, disabled: followupBusy, onChange: (event) => controller.editExpertMessage(event.target.value) })
+      ) : state.expertMessage?.note && state.expertMessage.note !== expertPlan.summary ? paragraph("\u4F60\u7684\u8865\u5145\uFF1A" + state.expertMessage.note) : null,
       records2(expertPlan.plugins).length ? h("ul", { className: "pfv_expert_plugins" }, ...records2(expertPlan.plugins).map((item, index) => h("li", { key: index }, h("strong", null, text13(item.name)), text13(item.reason) ? h("span", null, ` \u2014 ${text13(item.reason)}`) : null))) : null,
       strings2(expertPlan.steps).length ? h("ol", { className: "pfv_expert_steps" }, ...strings2(expertPlan.steps).map((step, index) => h("li", { key: index }, step))) : null,
       strings2(expertPlan.limits).length ? disclosure("\u9650\u5236\u4E0E\u5F85\u6838\u5B9E", list3(strings2(expertPlan.limits))) : null,
-      h("p", { className: "pfv_hint" }, "\u6765\u81EA\u4E13\u5BB6\u4F1A\u8BDD\u7684\u65B9\u6848\u8BB0\u5F55\uFF0C\u4E0D\u4EE3\u8868\u63D2\u4EF6\u5DF2\u5B89\u88C5\u6216\u5DF2\u9A8C\u8BC1\u3002")
+      h("p", { className: "pfv_hint" }, "\u539F\u65B9\u6848\u5DF2\u6682\u505C\u3002\u4E13\u5BB6\u5EFA\u8BAE\u4E0D\u4EE3\u8868\u63D2\u4EF6\u5DF2\u5B89\u88C5\u6216\u5DF2\u9A8C\u8BC1\u3002\u66F4\u65B0\u65B9\u6848\u4E0D\u4F1A\u5B89\u88C5\u6216\u6267\u884C\u3002"),
+      h("div", { className: "pf8_acts" }, primary("\u6309\u8865\u5145\u66F4\u65B0\u65B9\u6848", () => controller.adoptExpert(), {
+        disabled: followupBusy || expertOpening || !modelReady || !controller.adoptExpert
+      }))
     ) : null;
     const history = h("div", { className: "pfv_messages", "aria-label": "\u5F53\u524D\u9700\u6C42\u7684\u5BF9\u8BDD\u8BB0\u5F55" }, ...messages2.map((message, index) => h(
       "article",
@@ -5630,7 +5803,8 @@ function createExperienceView(React2) {
     const canAct = !locked && !previousOutcome && Boolean(state.taskId) && modelReady;
     const workspacePending = state.workspacePhase != null && state.workspacePhase !== "ready";
     const workspaceStatus = workspacePending ? h("p", { className: "pfv_hint", role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u5DE5\u4F5C\u533A\uFF0C\u51C6\u5907\u597D\u540E\u5373\u53EF\u5F00\u59CB\u3002") : null;
-    const showActions = !executionActive && !execution?.canContinue && execution?.phase !== "completed";
+    const completed = records2(state.feedback).findLast((entry) => entry.type === "result" && entry.revisionId === state.revisionId)?.outcome === "complete";
+    const showActions = !completed && !reviewExpert && !expertOpening && !executionActive && !execution?.canContinue && execution?.phase !== "completed";
     const capabilityMap = () => {
       if (!plan) return null;
       const selected = records2(outcome.candidates).filter((candidate) => items8(plan.pluginIds).includes(candidate.id));
@@ -5700,15 +5874,30 @@ function createExperienceView(React2) {
       }
     });
     const confirmOrRun = (spec, run) => {
-      if (typeof onRequestConfirm === "function") return onRequestConfirm({ ...spec, onConfirm: run });
+      if (typeof onRequestConfirm === "function") return onRequestConfirm({ ...spec, requireWorkspace: true, onConfirm: () => {
+        const latest = controller.getSnapshot?.();
+        if (latest && (latest.taskId !== state.taskId || latest.revisionId !== state.revisionId)) return false;
+        return run();
+      } });
       return run();
     };
     const selectedPluginFacts = () => {
       const selected = new Set(items8(plan?.pluginIds));
-      const names = records2(outcome?.candidates).filter((c) => selected.has(c.id)).map((c) => text13(c.name) || text13(c.id)).filter(Boolean);
+      const chosen = records2(outcome?.candidates).filter((c) => selected.has(c.id));
+      const names = chosen.map(pluginDescription);
+      const access = chosen.flatMap((c) => [
+        ...strings2(c.permissions),
+        ...strings2(c.requirements?.permissions),
+        ...strings2(c.install?.permissions),
+        ...strings2(c.requirements?.notes),
+        ...c.requirements?.extraApiKey === true || c.requirements?.extraApiKey === "required" ? ["\u9700\u8981\u989D\u5916 API Key"] : [],
+        ...c.install?.lifecycleScripts?.length ? ["\u5B89\u88C5\u811A\u672C " + c.install.lifecycleScripts.join("\u3001")] : []
+      ]);
       const facts = [];
       if (names.length) facts.push({ label: "\u7528\u5230\u63D2\u4EF6", value: names.join("\u3001") });
-      if (state.executionWorkspaceLabel) facts.push({ label: "\u5DE5\u4F5C\u533A", value: text13(state.executionWorkspaceLabel) });
+      if (access.length) facts.push({ label: "\u4F7F\u7528\u524D\u63D0", value: unique(access).join("\uFF1B") });
+      if (state.creation?.answers?.length) facts.push({ label: "\u5DF2\u8865\u5145", value: state.creation.answers.map((answer) => text13(answer.answer)).join("\uFF1B") });
+      if (state.expertAdoption?.note) facts.push({ label: "\u8FD9\u6B21\u8865\u5145", value: text13(state.expertAdoption.note) });
       return facts;
     };
     const planSavings = !uncertainGap && plan ? estimatePlanSavings({ plan, candidates: outcome.candidates, mode: "plan" }) : null;
@@ -5751,8 +5940,8 @@ function createExperienceView(React2) {
     };
     const solutionCard = () => {
       const primaryChoice = primaryAction();
-      const secondary = !needsCreation || uncertainGap ? { label: "\u521B\u5EFA\u81EA\u5DF1\u7684\u63D2\u4EF6", onClick: () => controller.startCreation(), disabled: !canAct } : null;
-      const actions = showActions ? [primaryChoice, secondary].filter(Boolean) : [];
+      const secondary = !nativeOnly && (!needsCreation || uncertainGap) ? { label: "\u521B\u5EFA\u81EA\u5DF1\u7684\u63D2\u4EF6", onClick: () => controller.startCreation(), disabled: !canAct } : null;
+      const actions = showActions && (!nativeOnly || plan.kind === "native") ? [primaryChoice, secondary].filter(Boolean) : [];
       return planSurface.solution({
         request,
         understanding,
@@ -5854,7 +6043,7 @@ function createExperienceView(React2) {
       discovery,
       actions: [
         retryAction(),
-        plan ? { label: "\u521B\u5EFA\u81EA\u5DF1\u7684\u63D2\u4EF6", onClick: () => controller.startCreation(), disabled: !canAct } : null
+        plan && !nativeOnly ? { label: "\u521B\u5EFA\u81EA\u5DF1\u7684\u63D2\u4EF6", onClick: () => controller.startCreation(), disabled: !canAct } : null
       ].filter(Boolean),
       tentative: plan ? planSurface.solution({
         request,
@@ -5902,20 +6091,23 @@ function createExperienceView(React2) {
       ["\u5B8C\u6210\u6807\u51C6", blueprint.acceptance]
     ].filter(([, value]) => text13(value));
     const createSavings = creation ? estimatePlanSavings({ plan, candidates: state.candidates, creation, mode: "create" }) : null;
+    const maintainReuse = prefersExisting(creation);
+    const reuseReady = maintainReuse && creation.status === "ready" && !state.creationDirty && ["single", "combo", "native"].includes(plan?.kind);
     const startBlueprintAction = () => ({
-      label: "\u5F00\u59CB\u521B\u5EFA",
+      label: reuseReady ? "\u4F7F\u7528\u8FD9\u4E2A\u65B9\u6848" : maintainReuse ? "\u8865\u9F50\u5E76\u4F7F\u7528" : "\u5F00\u59CB\u521B\u5EFA",
       primary: true,
       onClick: () => !workspacePending && confirmOrRun({
-        title: "\u5F00\u59CB\u5728\u5DE5\u4F5C\u533A\u521B\u5EFA\u8FD9\u4E2A\u63D2\u4EF6\uFF1F",
-        body: "\u4F1A\u5148\u628A\u5F53\u524D\u65B9\u6848\u5B58\u6210\u8349\u7A3F\u5E76\u4EA4\u7ED9\u6267\u884C\u5BF9\u8BDD\uFF0C\u6309\u4E94\u6B65\u966A\u505A\u8282\u594F\u63A8\u8FDB\u3002",
+        title: reuseReady ? "\u4F7F\u7528\u590D\u67E5\u540E\u7684\u65B9\u6848\uFF1F" : maintainReuse ? "\u6309\u6700\u65B0\u8981\u6C42\u8865\u9F50\u5E76\u4F7F\u7528\uFF1F" : "\u5F00\u59CB\u5728\u5DE5\u4F5C\u533A\u521B\u5EFA\u8FD9\u4E2A\u63D2\u4EF6\uFF1F",
+        body: reuseReady ? actionNote("\u4F7F\u7528\u8FD9\u4E2A\u65B9\u6848") : maintainReuse ? "\u5148\u6838\u5BF9\u73B0\u6210\u80FD\u529B\u3002\u80FD\u76F4\u63A5\u5B8C\u6210\u5C31\u4F7F\u7528\u73B0\u6210\u65B9\u6848\uFF0C\u53EA\u521B\u5EFA\u4ECD\u7136\u7F3A\u5C11\u7684\u90E8\u5206\u3002" : "\u4F1A\u5148\u628A\u5F53\u524D\u65B9\u6848\u5B58\u6210\u8349\u7A3F\u5E76\u4EA4\u7ED9\u6267\u884C\u5BF9\u8BDD\uFF0C\u6309\u4E94\u6B65\u966A\u505A\u8282\u594F\u63A8\u8FDB\u3002",
         facts: [
+          state.scopeChange ? { label: "\u672C\u6B21\u53D8\u5316", value: state.scopeChange } : null,
+          ...selectedPluginFacts(),
           text13(blueprint?.name) ? { label: "\u63D2\u4EF6\u8349\u7A3F", value: text13(blueprint.name) } : null,
           text13(blueprint?.purpose) ? { label: "\u76EE\u6807", value: short2(blueprint.purpose, 80) } : null,
-          state.executionWorkspaceLabel ? { label: "\u5DE5\u4F5C\u533A", value: text13(state.executionWorkspaceLabel) } : null,
           createSavings?.confirmFact ? { label: "\u9884\u8BA1\u8282\u7701", value: createSavings.confirmFact } : null
         ].filter(Boolean),
         showWorkspacePicker: true,
-        confirmLabel: "\u786E\u8BA4\u5F00\u59CB\u521B\u5EFA",
+        confirmLabel: reuseReady ? "\u786E\u8BA4\u4F7F\u7528" : maintainReuse ? "\u786E\u8BA4\u8865\u9F50\u5E76\u4F7F\u7528" : "\u786E\u8BA4\u5F00\u59CB\u521B\u5EFA",
         cancelLabel: "\u518D\u6539\u6539"
       }, () => controller.createInWorkspace()),
       disabled: !canAct || workspacePending || Boolean(question)
@@ -5948,7 +6140,7 @@ function createExperienceView(React2) {
       return h(
         "article",
         { className: "pf8_card", "aria-label": "\u63D2\u4EF6\u65B9\u6848" },
-        h("p", { className: "pf8_q" }, "\u521B\u5EFA\u81EA\u5DF1\u7684\u63D2\u4EF6"),
+        h("p", { className: "pf8_q" }, reuseReady ? "\u5DF2\u6709\u73B0\u6210\u65B9\u6848" : maintainReuse ? "\u5148\u590D\u7528\uFF0C\u518D\u8865\u9F50" : "\u521B\u5EFA\u81EA\u5DF1\u7684\u63D2\u4EF6"),
         h("h1", { className: "pf8_verdict" }, text13(blueprint.name) || "\u6211\u7684\u63D2\u4EF6"),
         !execution && text13(blueprint.purpose) ? h("p", { className: "pf8_why" }, short2(blueprint.purpose, 260)) : null,
         !execution && summaryRows.length ? h("dl", { className: "pfv_creation_summary" }, ...summaryRows.map(([label, value]) => h("div", { key: label }, h("dt", null, label), h("dd", null, short2(value, 200))))) : null,
@@ -5971,7 +6163,7 @@ function createExperienceView(React2) {
             v8Action(startBlueprintAction()),
             v8Action({ label: "\u56DE\u770B\u65B9\u6848", onClick: () => controller.showFind(), disabled: locked })
           ),
-          h("p", { className: "pf8_next" }, "\u4F1A\u5148\u5728\u53D1\u73B0\u597D\u63D2\u4EF6\u91CC\u5B58\u4E00\u4EFD\u8349\u7A3F\uFF0C\u518D\u4ECE\u7B2C\u4E00\u6B65\u5F00\u59CB\uFF1B\u968F\u65F6\u53EF\u4EE5\u56DE\u6765\u6539\u3002")
+          h("p", { className: "pf8_next" }, reuseReady ? "\u73B0\u6210\u65B9\u6848\u5DF2\u8986\u76D6\u4F60\u7684\u8981\u6C42\uFF0C\u65E0\u9700\u518D\u521B\u5EFA\u3002" : maintainReuse ? "\u80FD\u76F4\u63A5\u5B8C\u6210\u5C31\u7528\u73B0\u6210\u65B9\u6848\uFF0C\u53EA\u8865\u7F3A\u5C11\u7684\u90E8\u5206\u3002" : "\u4F1A\u5148\u5728\u53D1\u73B0\u597D\u63D2\u4EF6\u91CC\u5B58\u4E00\u4EFD\u8349\u7A3F\uFF0C\u518D\u4ECE\u7B2C\u4E00\u6B65\u5F00\u59CB\uFF1B\u968F\u65F6\u53EF\u4EE5\u56DE\u6765\u6539\u3002")
         ) : null,
         state.creationDirty ? h("p", { className: "pf8_fine", role: "status" }, "\u4FEE\u6539\u5DF2\u4FDD\u7559\uFF0C\u5F00\u59CB\u521B\u5EFA\u65F6\u4F1A\u4E00\u5E76\u4F7F\u7528\u3002") : null,
         blueprintEditorDisclosure()
@@ -6002,7 +6194,7 @@ function createExperienceView(React2) {
       h("summary", { className: "pf8_lk" }, "\u67E5\u770B\u672C\u6B21\u65B9\u6848\u8BE6\u60C5"),
       h("div", { className: "pf8_disclosure_body" }, content)
     ) : null;
-    const completedCreationAction = execution?.phase === "completed" && execution.kind === "use" ? { label: "\u521B\u5EFA\u81EA\u5DF1\u7684\u63D2\u4EF6", onClick: () => controller.startCreation(), disabled: locked || !modelReady } : null;
+    const completedCreationAction = !nativeOnly && !reviewExpert && execution?.phase === "completed" && execution.kind === "use" ? { label: "\u521B\u5EFA\u81EA\u5DF1\u7684\u63D2\u4EF6", onClick: () => controller.startCreation(), disabled: locked || !modelReady } : null;
     const executionOverview = () => {
       if (isCreating) {
         if (!creation) {
@@ -6048,7 +6240,7 @@ function createExperienceView(React2) {
       }
       if (plan) {
         const execBlocks = planSurface.planBlocks({ plan, candidates: outcome.candidates, request });
-        const secondary = !needsCreation || uncertainGap ? { label: "\u521B\u5EFA\u81EA\u5DF1\u7684\u63D2\u4EF6", onClick: () => controller.startCreation(), disabled: !canAct } : null;
+        const secondary = !nativeOnly && (!needsCreation || uncertainGap) ? { label: "\u521B\u5EFA\u81EA\u5DF1\u7684\u63D2\u4EF6", onClick: () => controller.startCreation(), disabled: !canAct } : null;
         const execActions = showActions ? [primaryAction(), secondary].filter(Boolean) : completedCreationAction ? [completedCreationAction] : [];
         return h(
           React2.Fragment,
@@ -6080,9 +6272,19 @@ function createExperienceView(React2) {
     const body = startingNew ? searchingCard() : execution ? h(
       "div",
       { className: "pfv_result_grid" },
-      h("div", { className: "pfv_result_primary" }, executionView),
+      h("div", { className: "pfv_result_primary" }, !executionActive && !completed ? expertPlanCard : null, executionView),
       h("aside", { className: "pfv_solution_overview", "aria-label": "\u672C\u6B21\u80FD\u529B\u65B9\u6848" }, executionOverview())
-    ) : isCreating ? blueprintView() : h("section", { className: "pf8_planwrap", "aria-label": "\u5F53\u524D\u65B9\u6848" }, expertPlanCard, planCardArea());
+    ) : reviewExpert ? h(
+      "section",
+      { className: "pf8_planwrap", "aria-label": "\u5F85\u6838\u5BF9\u7684\u8C03\u6574" },
+      expertPlanCard,
+      plan ? disclosure("\u67E5\u770B\u4E0A\u6B21\u7684\u65B9\u6848", solutionCard()) : null
+    ) : isCreating ? blueprintView() : h(
+      "section",
+      { className: "pf8_planwrap", "aria-label": "\u5F53\u524D\u65B9\u6848" },
+      state.expertAdoption?.note ? paragraph("\u5DF2\u91C7\u7EB3\u7684\u8865\u5145\uFF1A" + state.expertAdoption.note) : null,
+      planCardArea()
+    );
     return h(
       "div",
       { className: "pf_v8 pf8_findpage" },
@@ -6316,13 +6518,13 @@ function createTokenLedgerDialog(React2) {
       h(
         "div",
         { className: "pf_modal_head" },
-        h("h2", { id: "pf_ledger_title" }, `\u672C\u673A\u7D2F\u8BA1\u5E2E\u4F60\u7701\u4E0B\u4E86\u7EA6 ${formatWanTokens(tokenSavings.totalTokens)} Token`),
+        h("h2", { id: "pf_ledger_title" }, `\u7D2F\u8BA1\u7701\u53BB\u7684\u5F00\u53D1\u91CF\u4F30\u7B97\u7EA6 ${formatWanTokens(tokenSavings.totalTokens)} Token`),
         h("button", { type: "button", className: "pf_modal_x", "aria-label": "\u5173\u95ED\u7701 Token \u8BE6\u60C5", onClick: finishClose }, "\xD7")
       ),
       h(
         "p",
         { className: "pf_modal_body" },
-        `\u57FA\u4E8E\u8FD9\u53F0\u673A\u5668\u901A\u8FC7\u53D1\u73B0\u597D\u63D2\u4EF6\u5B9E\u9645\u5B89\u88C5\u3001\u6267\u884C\u6216\u5E26\u7ECF\u9A8C\u5F00\u9020\u7684\u8BB0\u5F55\u6C47\u603B\uFF08\u590D\u7528\u73B0\u6210\u63D2\u4EF6 ${tokenSavings.reuseCount || 0} \u6B3E \xB7 \u5E26\u7ECF\u9A8C\u81EA\u5EFA ${tokenSavings.createCount || 0} \u6B21\uFF09\u3002\u540C\u4E00\u63D2\u4EF6\u4E0D\u91CD\u590D\u7D2F\u8BA1\uFF0C\u4EC5\u641C\u7D22\u6216\u6D4F\u89C8\u8FC7\u7684\u5019\u9009\u4E0D\u8BA1\u5165\u3002`
+        `\u672C\u673A\u5DF2\u6838\u5B9E\u5B89\u88C5\u6216\u590D\u7528 ${tokenSavings.reuseCount || 0} \u6B3E\u3001\u5E26\u7ECF\u9A8C\u81EA\u5EFA ${tokenSavings.createCount || 0} \u6B21\u3002\u4F60\u53CD\u9988\u5DF2\u5B8C\u6210\u7684\u4EFB\u52A1\u5171 ${tokenSavings.acceptedTaskCount || 0} \u9879\u3002\u63D2\u4EF6\u5C31\u7EEA\u548C\u4EFB\u52A1\u5B8C\u6210\u5206\u5F00\u8BB0\u5F55\u3002`
       ),
       rows.length ? h(
         "ul",
@@ -6342,9 +6544,9 @@ function createTokenLedgerDialog(React2) {
       h(
         "dl",
         { className: "pf_modal_facts" },
-        h("div", null, h("dt", null, "\u590D\u7528\u63D2\u4EF6"), h("dd", null, "\u666E\u901A\u63D2\u4EF6\u6309 90 \u4E07/\u6B3E\u3001\u591A\u6A21\u5757\u5DE5\u4F5C\u53F0\u6309 180 \u4E07/\u6B3E\u8BA1\uFF08\u540C\u63D2\u4EF6\u53EA\u8BA1\u4E00\u6B21\uFF09")),
-        h("div", null, h("dt", null, "\u5E26\u7ECF\u9A8C\u81EA\u5EFA"), h("dd", null, "\u6BCF\u6B21\u5B9E\u9645\u5F00\u9020\u6309 45 \u4E07\u8BA1\uFF08\u6CE8\u5165\u5148\u67E5\u540E\u5EFA\u4E0E 5 \u6B65\u907F\u5751\u5411\u5BFC\uFF0C\u5C11\u8D70 3\u20135 \u8F6E\u8FD4\u5DE5\uFF09")),
-        h("div", null, h("dt", null, "\u53E3\u5F84\u8BF4\u660E"), h("dd", null, "\u4F9D\u636E\u771F\u5B9E DSH \u63D2\u4EF6\u6784\u5EFA\u4F1A\u8BDD\u7528\u91CF\u4FDD\u5B88\u6298\u7B97\uFF0C\u4EC5\u8861\u91CF\u5C11\u8D70\u5F2F\u8DEF\u7684\u6536\u76CA\uFF0C\u975E API \u8D26\u5355\u6263\u8D39"))
+        h("div", null, h("dt", null, "\u590D\u7528\u63D2\u4EF6"), h("dd", null, "\u666E\u901A\u63D2\u4EF6 90 \u4E07\u3001\u5DE5\u4F5C\u53F0 180 \u4E07\u3002\u7EC4\u5408\u6BCF\u591A\u4E00\u5757\u52A0 60 \u4E07\uFF0C\u6700\u591A 300 \u4E07\u3002\u540C\u63D2\u4EF6\u53EA\u8BA1\u4E00\u6B21\u3002")),
+        h("div", null, h("dt", null, "\u5E26\u7ECF\u9A8C\u81EA\u5EFA"), h("dd", null, "\u6838\u5B9E\u81EA\u5EFA\u8FDB\u5C55\u540E\u8BA1 45 \u4E07\u3002\u6DF7\u5408\u65B9\u6848\u590D\u7528\u90E8\u5206\u4ECE 65 \u4E07\u6216 115 \u4E07\u8D77\uFF0C\u6BCF\u591A\u4E00\u5757\u52A0 30 \u4E07\uFF0C\u6700\u591A 185 \u4E07\u3002")),
+        h("div", null, h("dt", null, "\u53E3\u5F84\u8BF4\u660E"), h("dd", null, "\u6309\u907F\u514D\u91CD\u590D\u5F00\u53D1\u7684\u5DE5\u4F5C\u91CF\u4F30\u7B97\u3002\u8FD9\u91CC\u6CA1\u6709\u6D4B\u91CF\u5B9E\u9645\u7528\u91CF\u6216\u8D26\u5355\u5DEE\u989D\u3002"))
       ),
       h(
         "div",
@@ -6508,7 +6710,7 @@ var v8Css = `
 .pf_v8 .pf8_way .pf8_waylego { --h: 21px; margin: 0 7px 0 -2px; }
 @container finder (max-width: 700px) {
   .pf_v8 .pf8_says .pf8_pill { height: auto; min-height: 32px; padding: 5px 14px; white-space: normal; text-align: left; }
-  .pf_v8 .pf8_ways { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .pf_v8 .pf8_waylead, .pf_v8 .pf8_ways { display: none; }
   .pf_v8 .pf8_way { padding: 12px 0; border-top: 1px solid var(--line); }
   .pf_v8 .pf8_way .pf8_wayres { font-size: 16px; }
   .pf_v8 .pf8_way .pf8_waygot { margin-top: 6px; flex-direction: row; flex-wrap: wrap; gap: 4px 16px; }
@@ -9030,6 +9232,7 @@ var inject = ["slots", "layout", "uiWorkspace", "workspaces", "sessions", "uiSes
 var PANEL = "dsh-plugin-finder";
 var endpoint2 = "/api/plugin_finder/";
 var text15 = (value) => typeof value === "string" ? value : "";
+var installedFacts = (value) => [...installedPluginMap(value).values()];
 var strings3 = (value) => Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
 var readable = (value) => typeof value === "string" ? value : value?.label ?? value?.message ?? value?.status ?? "";
 var validIntent = (value) => value && ["goal", "input", "output"].every((key) => typeof value[key] === "string") && ["constraints", "capabilities", "queries"].every((key) => Array.isArray(value[key]) && value[key].every((item) => typeof item === "string"));
@@ -9180,6 +9383,7 @@ function createFinderController(ctx, options = {}) {
   let updatesReturnPoint = null;
   let communityRefreshTimer = null;
   let updatesPollTimer = null;
+  let updatesPollGeneration = 0;
   const catalogControllers = /* @__PURE__ */ new Set();
   const catalogInstalls = /* @__PURE__ */ new Map();
   let state = Object.freeze({
@@ -9209,6 +9413,8 @@ function createFinderController(ctx, options = {}) {
     executions: [],
     executionWorkspaceLabel: "",
     expert: null,
+    expertAdoption: null,
+    expertMessage: null,
     expertReference: null,
     expertPhase: "",
     expertError: "",
@@ -9295,11 +9501,13 @@ function createFinderController(ctx, options = {}) {
       return void 0;
     }
   };
+  let chosenWorkspace = null;
   const syncWorkspaces = () => {
     const value = workspaceSnapshot();
     const items9 = Array.isArray(value?.items) ? value.items.filter((item) => typeof item?.workspaceId === "string" && typeof item?.title === "string") : [];
     const inferred = inferWorkspace(ctx, state.workspaceId);
-    const workspaceId = inferred?.workspaceId || (inferred?.reason === "pending" && items9.some((item) => item.workspaceId === state.workspaceId) ? state.workspaceId : "");
+    const explicit = chosenWorkspace?.taskId && chosenWorkspace.taskId === state.taskId ? chosenWorkspace.workspaceId : null;
+    const workspaceId = explicit !== null ? items9.some((item) => item.workspaceId === explicit) ? explicit : "" : inferred?.workspaceId || (inferred?.reason === "pending" && items9.some((item) => item.workspaceId === state.workspaceId) ? state.workspaceId : "");
     const labelWorkspaceId = state.execution && executionSource?.taskId === state.taskId && executionSource?.revisionId === state.revisionId ? executionSource.workspaceId : workspaceId;
     const executionWorkspaceLabel = items9.find((item) => item.workspaceId === labelWorkspaceId)?.title || "";
     publish({ workspaces: items9, workspacePhase: value?.phase === "ready" ? "ready" : "pending", workspaceId, executionWorkspaceLabel, preservedTarget: state.preservedTarget?.workspaceId === workspaceId ? state.preservedTarget : null });
@@ -9386,8 +9594,8 @@ function createFinderController(ctx, options = {}) {
       if (value?.tokenSavings && typeof value.tokenSavings === "object") {
         publish({ tokenSavings: normalizeTokenSavings(value.tokenSavings) });
       }
-      if (Array.isArray(value?.installedPlugins)) {
-        publish({ installedPlugins: strings3(value.installedPlugins) });
+      if (value?.installedPlugins !== void 0) {
+        publish({ installedPlugins: installedFacts(value.installedPlugins) });
       }
       if (value?.updatesSummary && typeof value.updatesSummary === "object") {
         publish({ updatesSummary: value.updatesSummary });
@@ -9409,8 +9617,9 @@ function createFinderController(ctx, options = {}) {
     }
   };
   const stopUpdatesPoll = () => {
+    updatesPollGeneration += 1;
     if (updatesPollTimer) {
-      globalThis.clearInterval?.(updatesPollTimer);
+      globalThis.clearTimeout?.(updatesPollTimer);
       updatesPollTimer = null;
     }
   };
@@ -9419,6 +9628,9 @@ function createFinderController(ctx, options = {}) {
     const list3 = Array.isArray(data.items) ? data.items : [];
     return {
       available: Boolean(data.available),
+      checking: Boolean(data.checking),
+      checkError: text15(data.checkError),
+      uncheckedCount: data.uncheckedCount || 0,
       totalCount: list3.length,
       updatableCount: Number.isSafeInteger(data.updatableCount) ? data.updatableCount : 0,
       pendingRestartCount: Number.isSafeInteger(data.pendingRestartCount) ? data.pendingRestartCount : 0,
@@ -9459,25 +9671,37 @@ function createFinderController(ctx, options = {}) {
     }
     return value;
   };
-  const scheduleUpdatesPoll = () => {
-    if (closed || updatesPollTimer || typeof globalThis.setInterval !== "function") return;
-    updatesPollTimer = globalThis.setInterval(async () => {
-      if (closed) {
-        stopUpdatesPoll();
-        return;
-      }
+  const updateState = (data) => ({
+    updatesData: data,
+    updatesSummary: summaryFromUpdatesStatus(data),
+    ...data?.installedPlugins !== void 0 ? { installedPlugins: installedFacts(data.installedPlugins) } : {}
+  });
+  const scheduleUpdatesPoll = (data) => {
+    stopUpdatesPoll();
+    if (closed || !data || typeof globalThis.setTimeout !== "function") return;
+    const active = data.checking || data.activeRun && !data.activeRun.done;
+    const waiting = data.waitingForIdle || data.queuedIds?.length || state.updatesOpen && data.sessionBusy;
+    if (!active && !waiting && !data.available && !data.checkError) return;
+    const generation = updatesPollGeneration;
+    const delay = active ? 600 : waiting ? 2500 : 30 * 60 * 1e3;
+    updatesPollTimer = globalThis.setTimeout(async () => {
+      if (closed || generation !== updatesPollGeneration) return;
       try {
-        const data = await updatesRequest("updates-status");
-        if (closed) {
-          stopUpdatesPoll();
-          return;
-        }
-        publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data), updatesError: "" });
-        if (!data?.activeRun || data.activeRun.done) stopUpdatesPoll();
+        const next = await updatesRequest("updates-status");
+        if (closed || generation !== updatesPollGeneration) return;
+        publish(updateState(next));
+        scheduleUpdatesPoll(next);
       } catch {
-        stopUpdatesPoll();
+        if (closed || generation !== updatesPollGeneration) return;
+        const checkError = "\u6838\u5BF9\u4E2D\u65AD\uFF0C\u8BF7\u91CD\u65B0\u68C0\u67E5\u3002";
+        publish({
+          updatesError: checkError,
+          updatesData: { ...state.updatesData, checking: false, checkError },
+          updatesSummary: { ...state.updatesSummary, checking: false, checkError }
+        });
       }
-    }, 500);
+    }, delay);
+    updatesPollTimer?.unref?.();
   };
   const rememberCatalogReturnPoint = (origin) => {
     const focus = origin || globalThis.document?.activeElement;
@@ -9706,6 +9930,9 @@ function createFinderController(ctx, options = {}) {
     if (!validSavedWorkflow(workflow)) throw handoffFailure("\u672C\u673A\u65B9\u6848\u683C\u5F0F\u65E0\u6CD5\u6062\u590D\uFF0C\u5F53\u524D\u5185\u5BB9\u5DF2\u4FDD\u7559\u3002");
     const changed = state.taskId !== workflow.taskId || state.revisionId !== workflow.revisionId;
     const editor = storedEditor(workflow);
+    if (workflow.expertAdoption && (chosenWorkspace?.taskId !== workflow.taskId || state.expertAdoption?.rpcId !== workflow.expertAdoption.rpcId) && /(?:换|改|切|转|移|另一个).{0,16}工作区|工作区.{0,12}(?:换|改|切|转|移)|(?:change|switch|another).{0,16}workspace/iu.test(workflow.expertAdoption.note)) {
+      chosenWorkspace = { taskId: workflow.taskId, workspaceId: "" };
+    }
     savedWorkflowSignature = workflow.taskId && workflow.revisionId ? workflowSignature(workflow) : null;
     publish({
       stage: workflow.stage,
@@ -9725,7 +9952,8 @@ function createFinderController(ctx, options = {}) {
       handoff: workflow.handoff ?? null,
       conversation: Array.isArray(workflow.conversation) ? workflow.conversation.filter((item) => item && ["user", "assistant"].includes(item.role) && typeof item.text === "string" && typeof item.revisionId === "string").slice(-600) : [],
       executions: Array.isArray(workflow.executions) ? workflow.executions : [],
-      ...changed ? { execution: null, executionReference: null } : {},
+      expertAdoption: workflow.expertAdoption ?? null,
+      ...changed ? { execution: null, executionReference: null, scopeChange: "" } : {},
       creation: workflow.creation ?? null,
       creationForm: editor ?? creationForm(workflow.creation),
       creationDirty: !!editor,
@@ -9833,16 +10061,30 @@ function createFinderController(ctx, options = {}) {
       if (signal?.aborted) stop();
     });
   };
+  const savedExecution = (workflow) => (workflow.executions || []).findLast((item) => item.provenance === "local" && item.taskId === workflow.taskId && item.revisionId === workflow.revisionId && item.sessionId && ["create", "use"].includes(item.kind));
+  const resumeView = (workflow) => {
+    const kind = savedExecution(workflow)?.kind;
+    if (kind) return kind === "create" ? "create" : "find";
+    return workflow.creation ? "create" : "find";
+  };
   const resumeSavedExecution = () => {
     if (closed || operation || executionStarting || state.execution || !["find", "create"].includes(state.view)) return false;
-    const kind = state.view === "create" ? "create" : "use";
-    const attempt = [...state.executions].reverse().find((item) => item.kind === kind && item.sessionId && item.provenance === "local");
-    return attempt ? startExecution(kind, attempt) : false;
+    const attempt = savedExecution(state);
+    if (!attempt) return false;
+    const view = resumeView(state);
+    if (view !== state.view) publish({ view });
+    return startExecution(attempt.kind, attempt);
   };
   const startExecution = async (kind, resumeAttempt = null, continueCreated = false) => {
     if (closed || operation || executionStarting || !state.taskId || !state.revisionId) return false;
     if (kind === "use" && (!state.plan || ["gap", "hybrid"].includes(state.plan.kind))) return false;
+    if ((!resumeAttempt || continueCreated) && expertPending()) return false;
+    const expectedWorkspace = state.workspaceId;
     syncWorkspaces();
+    if (!resumeAttempt && expectedWorkspace !== state.workspaceId) {
+      publish({ error: "\u5DE5\u4F5C\u533A\u5DF2\u53D8\u5316\uFF0C\u8BF7\u6838\u5BF9\u6267\u884C\u4F4D\u7F6E\u540E\u518D\u7EE7\u7EED\u3002" });
+      return false;
+    }
     const workspaceId = resumeAttempt?.workspaceId || state.workspaceId;
     if (!workspaceId || !workspaceSnapshot()?.items?.some((item) => item.workspaceId === workspaceId)) {
       publish({ error: resumeAttempt ? "\u539F\u4EFB\u52A1\u5DE5\u4F5C\u533A\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\uFF0C\u6267\u884C\u8BB0\u5F55\u4ECD\u4FDD\u7559\u3002" : "\u8BF7\u9009\u62E9\u8FD9\u6B21\u4EFB\u52A1\u4F7F\u7528\u7684\u5DE5\u4F5C\u533A\u3002" });
@@ -10003,23 +10245,62 @@ function createFinderController(ctx, options = {}) {
     } catch {
     }
   };
+  const expertKey = (expert) => "dsh.plugin-finder.expert-message." + expert.taskId + "." + expert.sessionId;
+  const expertPending = () => {
+    if (state.expertPhase === "opening") return true;
+    const pending = state.expert?.taskId === state.taskId && (pendingExpertRevision(state.expert, state.expertAdoption) || pendingExpertMessage(state.expertMessage, state.expertAdoption));
+    if (pending) publish({ error: "\u5BF9\u8BDD\u91CC\u6709\u65B0\u7684\u8865\u5145\uFF0C\u8BF7\u5148\u6838\u5BF9\u6700\u65B0\u65B9\u6848\u3002" });
+    return Boolean(pending);
+  };
+  const rememberExpertMessage = (expert, message) => {
+    if (!message || !expert || closed || state.taskId !== expert.taskId || state.expert?.sessionId !== expert.sessionId) return;
+    if (state.expertMessage?.rpcId === message.rpcId) return;
+    const previous = state.expertMessage;
+    const combine = pendingExpertMessage(previous, state.expertAdoption);
+    const next = { rpcId: message.rpcId, note: combine ? previous.note + "\n" + message.note : message.note };
+    publish({ expertMessage: next });
+    try {
+      draftStorage?.setItem(expertKey(expert), JSON.stringify(next));
+    } catch {
+    }
+  };
+  let expertRefresh = 0;
   const refreshExpert = async (taskId) => {
     if (!taskId) return null;
+    const token = ++expertRefresh;
     const value = await executionPost("expert-state", { taskId });
-    if (closed || state.taskId !== taskId) return null;
+    if (closed || state.taskId !== taskId || token !== expertRefresh) return null;
     const expert = value?.expert && value.expert.taskId === taskId ? value.expert : null;
-    publish({ expert });
+    let message = state.expert?.sessionId === expert?.sessionId ? state.expertMessage : null;
+    if (expert && !message) try {
+      const cached = JSON.parse(draftStorage?.getItem(expertKey(expert)) || "null");
+      if (typeof cached?.note === "string" && typeof cached.rpcId === "string") message = cached;
+    } catch {
+    }
+    publish({ expert, expertMessage: message });
     return expert;
   };
   const watchExpertPlan = (binding, taskId) => {
     let seen = -1, timer = null;
+    const seenMessages = /* @__PURE__ */ new Set();
     const count2 = () => {
       const entries = binding.eventSource?.getSnapshot?.()?.entries;
       if (!Array.isArray(entries)) return 0;
       let total = 0;
+      const messages2 = [];
       for (const entry of entries) {
         const event = entry?.event;
+        const message = entry?.type === "event" && expertUserMessage(event);
+        if (message && !seenMessages.has(message.rpcId)) {
+          seenMessages.add(message.rpcId);
+          messages2.push(message);
+        }
         if (entry?.type === "event" && (event?.type === "turn/end" || event?.type === "tool/call" && event.data?.name === "finder_plan_update")) total += 1;
+      }
+      const anchor = state.expertMessage?.rpcId || state.expertAdoption?.rpcId;
+      const index = anchor ? messages2.findLastIndex((message) => message.rpcId === anchor) : -1;
+      if (state.taskId === taskId && (!anchor || index >= 0 || seen !== -1)) {
+        for (const message of messages2.slice(index + 1)) rememberExpertMessage(state.expert, message);
       }
       return total;
     };
@@ -10058,7 +10339,7 @@ function createFinderController(ctx, options = {}) {
     if (closed || !expertSupported() || state.taskId === expertTask) return;
     expertTask = state.taskId;
     releaseExpert();
-    publish({ expert: null, expertReference: null, expertPhase: "", expertError: "", expertVerification: null });
+    publish({ expert: null, expertMessage: null, expertReference: null, expertPhase: "", expertError: "", expertVerification: null });
     const taskId = expertTask;
     if (!taskId) return;
     void refreshExpert(taskId).catch(() => null).then((expert) => expert && !closed && state.taskId === taskId ? bindExpert(expert).catch(() => {
@@ -10120,9 +10401,12 @@ function createFinderController(ctx, options = {}) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ categoryId, query, sort, filter, page, pageSize })
       });
-      if (closed || signal?.aborted || !response?.ok) return null;
+      if (closed || signal?.aborted) return null;
+      if (!response?.ok) throw new Error("\u63D2\u4EF6\u76EE\u5F55\u8BFB\u53D6\u5931\u8D25");
       const value = await response.json();
-      if (closed || signal?.aborted || !value || !Array.isArray(value.entries)) return null;
+      if (closed || signal?.aborted) return null;
+      if (!Array.isArray(value?.entries) || !Number.isSafeInteger(value.total) || value.total < 0 || !Number.isSafeInteger(value.pageSize) || value.pageSize < 1 || value.pageSize > 60 || value.pages !== Math.ceil(value.total / value.pageSize) || !Number.isSafeInteger(value.page) || value.page < 1 || value.page > Math.max(value.pages, 1) || value.entries.length !== Math.min(value.pageSize, value.total - (value.page - 1) * value.pageSize) || value.entries.some((item) => !item || !text15(item.id))) throw new Error("\u63D2\u4EF6\u76EE\u5F55\u8FD4\u56DE\u4E0D\u5B8C\u6574");
+      if (value.installedPlugins !== void 0) publish({ installedPlugins: installedFacts(value.installedPlugins) });
       rememberCommunityEntries(value.entries);
       if (value.overview && typeof value.overview === "object") {
         setCommunityOverview(value.overview);
@@ -10149,11 +10433,12 @@ function createFinderController(ctx, options = {}) {
           modelLabel: text15(value.model.label),
           storageWarning: warning,
           ...overviewValue && typeof overviewValue === "object" && Array.isArray(overviewValue.categories) ? { communityOverview: overviewValue } : {},
-          ...Array.isArray(installedValue) ? { installedPlugins: strings3(installedValue) } : {},
+          ...installedValue !== void 0 ? { installedPlugins: installedFacts(installedValue) } : {},
           ...updatesValue && typeof updatesValue === "object" ? { updatesSummary: updatesValue } : {},
           ...historyPatch(value),
           ...warning ? { notice: warning } : {}
         });
+        if (updatesValue) scheduleUpdatesPoll(updatesValue);
         if (firstRead && revision === 0 && draftRevision === revision && !state.request.trim() && state.stage === "describe" && workflow) {
           if (validSavedWorkflow(workflow)) {
             applyWorkflow(workflow, { view: state.view, restoredFrom: "\u672C\u673A\u5386\u53F2", notice: warning || "\u5DF2\u6062\u590D\u672C\u673A\u4EFB\u52A1\u4E0E\u65B9\u6848\uFF0C\u53EF\u7EE7\u7EED\u5B89\u88C5\u6216\u63A5\u7EED\u4F1A\u8BDD\u3002" });
@@ -10178,7 +10463,7 @@ function createFinderController(ctx, options = {}) {
       saveFollowup(text15(value).slice(0, 1500));
       publish({ error: "", notice: "" });
     },
-    async submitFollowup() {
+    async submitFollowup(expertRevision) {
       if (closed || operation || state.followupPending) return false;
       const note = state.followupText.trim();
       if (!state.taskId || !state.revisionId || !note || note.length > 1500) {
@@ -10186,7 +10471,7 @@ function createFinderController(ctx, options = {}) {
         return false;
       }
       const source = identity3();
-      const edits = state.view === "create" && state.creation ? JSON.parse(JSON.stringify(state.creationForm)) : null;
+      const edits = !expertRevision && state.view === "create" && state.creation ? JSON.parse(JSON.stringify(state.creationForm)) : null;
       const previous = state.pendingOutcome || (state.plan ? { request: state.request, plan: state.plan, intent: state.intent, candidates: state.candidates, discovery: state.discovery, warnings: state.warnings, creation: state.creation, revisionNumber: state.revisionNumber } : null);
       const retry = state.followupRetry;
       const generation = ++searchGeneration;
@@ -10203,7 +10488,7 @@ function createFinderController(ctx, options = {}) {
           if (!success || !current()) return false;
         } else {
           const resumeRecommendation = retry?.taskId === source.taskId && retry.revisionId === source.revisionId && retry.note === note;
-          if (!resumeRecommendation && (!await this.refine(note) || !current())) return false;
+          if (!resumeRecommendation && (!await this.refine(note, expertRevision) || !current())) return false;
           const refined = identity3();
           draftKeys.push(refined);
           saveFollowup(note);
@@ -10224,6 +10509,31 @@ function createFinderController(ctx, options = {}) {
     },
     ensureExpert() {
       ensureExpert();
+    },
+    editExpertMessage(note) {
+      if (closed || operation || state.followupPending || !state.expertMessage || typeof note !== "string") return;
+      publish({ expertMessage: { ...state.expertMessage, note, editing: true } });
+    },
+    async adoptExpert() {
+      if (closed || operation || state.followupPending || expertStarting || !state.expert) return false;
+      const expert = state.expert, source = identity3(), message = state.expertMessage;
+      if (expert.taskId !== source.taskId) return false;
+      const note = (message?.note ?? expert.plan?.summary ?? "").trim();
+      if (!note || note.length > 1500) {
+        publish({ error: "\u8BF7\u5C06\u672C\u6B21\u8981\u4FDD\u7559\u7684\u8865\u5145\u7CBE\u7B80\u5230 1 \u81F3 1500 \u5B57\u3002" });
+        return false;
+      }
+      const mark = { sessionId: expert.sessionId, planVersion: expert.planVersion, rpcId: message?.rpcId || "" };
+      saveFollowup(note);
+      const ok = await this.submitFollowup(mark);
+      if (ok && state.taskId === source.taskId && state.expertMessage?.rpcId === mark.rpcId) {
+        try {
+          draftStorage?.removeItem(expertKey(expert));
+        } catch {
+        }
+      }
+      if (!ok && state.taskId === source.taskId) void refreshExpert(source.taskId).catch(() => null);
+      return ok;
     },
     async startExpert() {
       if (closed || operation || state.followupPending || expertStarting) return false;
@@ -10275,6 +10585,8 @@ function createFinderController(ctx, options = {}) {
         const requestId = globalThis.crypto?.randomUUID?.() ?? `finder-expert-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
         const result = await binding.session.prompt([{ type: "text", text: note }], "queue", void 0, requestId);
         if (result?.ok !== true || result.value?.accepted !== true) throw handoffFailure("\u6D88\u606F\u5C1A\u672A\u786E\u8BA4\u9001\u8FBE\u4E13\u5BB6\u4F1A\u8BDD\uFF0C\u4F60\u7684\u8865\u5145\u5DF2\u4FDD\u7559\u3002");
+        if (closed || state.taskId !== source.taskId || state.revisionId !== source.revisionId) return false;
+        rememberExpertMessage(expert, { note, rpcId: requestId });
         saveFollowup("");
         publish({ expertPhase: "ready", notice: "" });
         void executionPost("expert-verify", { taskId: source.taskId }).then((value) => {
@@ -10346,8 +10658,8 @@ function createFinderController(ctx, options = {}) {
             else resolvedTab = "uptodate";
           }
         }
-        publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data), updatesTab: resolvedTab, updatesBusy: "", updatesError: "" });
-        if (data?.activeRun && !data.activeRun.done) scheduleUpdatesPoll();
+        publish({ ...updateState(data), updatesTab: resolvedTab, updatesBusy: "", updatesError: "" });
+        scheduleUpdatesPoll(data);
         return true;
       } catch (error) {
         if (!closed) publish({ updatesBusy: "", updatesError: error?.safeForUser ? error.message : "\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u5DF2\u88C5\u63D2\u4EF6\u66F4\u65B0\u72B6\u6001\u3002" });
@@ -10369,14 +10681,21 @@ function createFinderController(ctx, options = {}) {
     },
     async refreshUpdates() {
       if (closed) return false;
+      stopUpdatesPoll();
       publish({ updatesBusy: "check", updatesError: "" });
       try {
         const data = await updatesRequest("updates-check", {});
         if (closed) return false;
-        publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data), updatesBusy: "" });
+        publish({ ...updateState(data), updatesBusy: "" });
+        scheduleUpdatesPoll(data);
         return true;
       } catch (error) {
-        if (!closed) publish({ updatesBusy: "", updatesError: error?.safeForUser ? error.message : "\u68C0\u67E5\u66F4\u65B0\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002" });
+        if (!closed) publish({
+          updatesBusy: "",
+          updatesData: { ...state.updatesData, checking: false, checkError: "\u6838\u5BF9\u4E2D\u65AD" },
+          updatesSummary: { ...state.updatesSummary, checking: false, checkError: "\u6838\u5BF9\u4E2D\u65AD" },
+          updatesError: error?.safeForUser ? error.message : "\u68C0\u67E5\u66F4\u65B0\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002"
+        });
         return false;
       }
     },
@@ -10386,9 +10705,9 @@ function createFinderController(ctx, options = {}) {
       try {
         const res = await updatesRequest("updates-apply", { ...payload, background: true });
         if (closed) return false;
-        const data = res?.status || await updatesRequest("updates-status");
-        publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data), updatesBusy: "" });
-        if (data?.activeRun && !data.activeRun.done) scheduleUpdatesPoll();
+        const data = res?.status ? { ...res.status, installedPlugins: res.installedPlugins } : await updatesRequest("updates-status");
+        publish({ ...updateState(data), updatesBusy: "" });
+        scheduleUpdatesPoll(data);
         return true;
       } catch (error) {
         if (!closed) publish({ updatesBusy: "", updatesError: error?.safeForUser ? error.message : "\u66F4\u65B0\u672A\u80FD\u5F00\u59CB\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002" });
@@ -10399,7 +10718,10 @@ function createFinderController(ctx, options = {}) {
       if (closed) return false;
       try {
         const data = await updatesRequest("updates-cancel", {});
-        if (!closed) publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data) });
+        if (!closed) {
+          publish(updateState(data));
+          scheduleUpdatesPoll(data);
+        }
         return true;
       } catch {
         return false;
@@ -10411,10 +10733,12 @@ function createFinderController(ctx, options = {}) {
       try {
         const data = await updatesRequest("updates-rollback", { historyId });
         if (closed) return false;
-        publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data), updatesBusy: "" });
+        publish({ ...updateState(data), updatesBusy: "" });
+        scheduleUpdatesPoll(data);
         return true;
       } catch (error) {
-        if (!closed) publish({ updatesBusy: "", updatesError: error?.safeForUser ? error.message : "\u56DE\u9000\u672A\u5B8C\u6210\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002" });
+        const latest = await updatesRequest("updates-status").catch(() => null);
+        if (!closed) publish({ ...latest ? updateState(latest) : {}, updatesBusy: "", updatesError: error?.safeForUser ? error.message : "\u56DE\u9000\u672A\u5B8C\u6210\uFF0C\u8BF7\u6838\u5BF9\u66F4\u65B0\u8BB0\u5F55\u3002" });
         return false;
       }
     },
@@ -10437,7 +10761,8 @@ function createFinderController(ctx, options = {}) {
       try {
         const data = await updatesRequest("updates-settings", patch || {});
         if (closed) return false;
-        publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data), updatesBusy: "" });
+        publish({ ...updateState(data), updatesBusy: "" });
+        scheduleUpdatesPoll(data);
         return true;
       } catch (error) {
         if (!closed) publish({ updatesBusy: "", updatesError: error?.safeForUser ? error.message : "\u4FDD\u5B58\u81EA\u52A8\u66F4\u65B0\u8BBE\u7F6E\u5931\u8D25\u3002" });
@@ -10448,7 +10773,10 @@ function createFinderController(ctx, options = {}) {
       if (closed || !packageName) return false;
       try {
         const data = await updatesRequest("updates-ignore", { packageName, version });
-        if (!closed) publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data) });
+        if (!closed) {
+          publish(updateState(data));
+          scheduleUpdatesPoll(data);
+        }
         return true;
       } catch {
         return false;
@@ -10465,26 +10793,34 @@ function createFinderController(ctx, options = {}) {
       }
     },
     async upgradeCatalogPlugin({ packageName, targetVersion }) {
-      if (closed || !packageName) return false;
+      if (closed || !packageName || state.catalogBusy) return false;
+      const generation = catalogGeneration;
       publish({ catalogBusy: "install", catalogError: "" });
       try {
         const res = await updatesRequest("updates-apply", {
           items: [{ packageName, ...targetVersion ? { targetVersion } : {} }],
-          confirmSwitch: true,
-          confirmSelf: true,
           background: false
         });
         if (closed) return false;
         const data = res?.status;
-        if (data) publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data) });
-        if (res?.queued) {
-          publish({ catalogBusy: "", catalogError: "\u5F53\u524D\u6709\u6D3B\u8DC3\u4F1A\u8BDD\u8FD0\u884C\u4E2D\uFF0C\u5DF2\u52A0\u5165\u7A7A\u95F2\u961F\u5217\uFF0C\u4EFB\u52A1\u7ED3\u675F\u540E\u5C06\u81EA\u52A8\u5347\u7EA7\u3002" });
+        if (data) {
+          publish(updateState({ ...data, installedPlugins: res.installedPlugins }));
+          scheduleUpdatesPoll(data);
+        }
+        if (generation !== catalogGeneration) return false;
+        const run2 = data?.activeRun;
+        if (res?.queued || res?.started && run2?.deferred) {
+          publish({ catalogBusy: "", catalogError: "\u5DF2\u52A0\u5165\u7A7A\u95F2\u961F\u5217\u3002\u4F1A\u8BDD\u7ED3\u675F\u540E\u4F1A\u7EE7\u7EED\u5347\u7EA7\uFF0C\u53EF\u5230\u201C\u5DF2\u88C5\u4E0E\u66F4\u65B0\u201D\u67E5\u770B\u8FDB\u5EA6\u3002" });
           return true;
         }
-        await this.refreshCatalogPlugin();
-        return true;
+        if (!res?.started || !run2?.done || !run2.completedCount || run2.failedCount || run2.error) {
+          publish({ catalogBusy: "", catalogError: "\u5347\u7EA7\u672A\u786E\u8BA4\uFF0C\u8BF7\u5230\u201C\u5DF2\u88C5\u4E0E\u66F4\u65B0\u201D\u6838\u5BF9\u7248\u672C\u548C\u6062\u590D\u8BB0\u5F55\u3002" });
+          return false;
+        }
+        publish({ catalogBusy: "" });
+        return this.refreshCatalogPlugin();
       } catch (error) {
-        if (!closed) publish({ catalogBusy: "", catalogError: error?.safeForUser ? error.message : "\u5347\u7EA7\u672A\u80FD\u5B8C\u6210\uFF0C\u539F\u6709\u63D2\u4EF6\u5DF2\u4FDD\u7559\u3002" });
+        if (!closed && generation === catalogGeneration) publish({ catalogBusy: "", catalogError: error?.safeForUser ? error.message : "\u5347\u7EA7\u672A\u80FD\u786E\u8BA4\uFF0C\u8BF7\u5230\u201C\u5DF2\u88C5\u4E0E\u66F4\u65B0\u201D\u6838\u5BF9\u7248\u672C\u3002" });
         return false;
       }
     },
@@ -10616,12 +10952,13 @@ function createFinderController(ctx, options = {}) {
         publish({ stage: "plan", plan, candidates: value.candidates, catalogUpdatedAt: text15(value.catalogUpdatedAt), discovery: value.discovery && typeof value.discovery === "object" ? value.discovery : null, warnings: strings3(value.warnings), modelLabel: text15(value.model?.label) || state.modelLabel, feedbackSaved: false, handoffRequested: false, preservedTarget: null, storageWarning: warning, notice: warning });
       });
     },
-    startCreation(reason = "\u6211\u5E0C\u671B\u56F4\u7ED5\u8FD9\u4EFD\u9700\u6C42\u4E00\u8D77\u5B9A\u5236\u63D2\u4EF6\u3002") {
+    startCreation(reason = "\u6211\u5E0C\u671B\u56F4\u7ED5\u8FD9\u4EFD\u9700\u6C42\u4E00\u8D77\u5B9A\u5236\u63D2\u4EF6\u3002", trigger = "user-customization") {
+      if (expertPending()) return Promise.resolve(false);
       if (!state.taskId || !state.revisionId || !state.plan) {
         publish({ error: "\u8BF7\u5148\u786E\u8BA4\u9700\u6C42\u5E76\u5B8C\u6210\u4E00\u6B21\u63D2\u4EF6\u5339\u914D\u3002" });
         return Promise.resolve(false);
       }
-      return run("creation-start", "creation-start", { ...identity3(), trigger: "user-customization", reason }, (value) => {
+      return run("creation-start", "creation-start", { ...identity3(), trigger, reason }, (value) => {
         ensureResponseIdentity(value);
         if (!value.workflow?.creation) throw handoffFailure("\u5171\u521B\u8349\u6848\u5C1A\u672A\u751F\u6210\uFF0C\u539F\u65B9\u6848\u4ECD\u5DF2\u4FDD\u5B58\u3002");
         applyEnvelope(value, { view: "create", notice: "" });
@@ -10629,15 +10966,15 @@ function createFinderController(ctx, options = {}) {
     },
     async completeHybridPlan() {
       if (closed || operation || executionStarting || state.plan?.kind !== "hybrid" || !state.taskId || !state.revisionId) return false;
-      const taskId = state.taskId;
-      if (!await this.startCreation("\u4FDD\u7559\u8FD9\u4EFD\u9700\u6C42\u4E2D\u5DF2\u9009\u7684\u73B0\u6210\u80FD\u529B\uFF0C\u53EA\u8865\u9F50\u660E\u786E\u7F3A\u5931\u90E8\u5206\uFF0C\u5E76\u5728\u5F53\u524D\u5DE5\u4F5C\u533A\u5B8C\u6210\u539F\u4EFB\u52A1\u3002")) return false;
+      const taskId = state.taskId, approved = state;
+      if (!await this.startCreation(hybridReason, "hybrid-completion")) return false;
       if (closed || operation || state.taskId !== taskId || !state.creation) return false;
       const answered = new Set((state.creation.answers || []).filter((answer) => text15(answer.answer).trim()).map((answer) => answer.id));
       if ((state.creation.questions || []).some((question) => !answered.has(question.id))) {
         publish({ view: "create", notice: "\u8FD8\u5DEE\u4E00\u9879\u4F1A\u5F71\u54CD\u7ED3\u679C\u7684\u4FE1\u606F\uFF0C\u5728\u8FD9\u91CC\u8865\u5145\u5373\u53EF\u3002" });
         return false;
       }
-      return this.createInWorkspace({ preferExisting: true });
+      return this.createInWorkspace({ preferExisting: true, approved });
     },
     showCreation() {
       if (!closed && !operation && state.creation) {
@@ -10686,15 +11023,25 @@ function createFinderController(ctx, options = {}) {
       this.editCreation({ answers: [...state.creationForm.answers.filter((item) => item.id !== id), { id, answer: text15(answer), assumed: false }] });
       return this.updateCreation(false, false);
     },
-    async createInWorkspace({ preferExisting = false } = {}) {
+    async createInWorkspace({ preferExisting = prefersExisting(state.creation), approved = state } = {}) {
       if (closed || operation || executionStarting || !state.creation) return false;
       if (state.creationDirty || state.creation.status !== "ready" || state.creation.supply?.status !== "current") {
         if (!await this.updateCreation(true, false)) return false;
       }
-      if (preferExisting && ["native", "single", "combo"].includes(state.plan?.kind)) return startExecution("use");
       if (state.creation?.status !== "ready" || state.creation.supply?.status !== "current") {
         publish({ error: "\u8FD8\u6709\u5F71\u54CD\u521B\u5EFA\u7684\u4E8B\u9879\u9700\u8981\u8865\u5145\uFF0C\u8BF7\u5728\u8FD9\u91CC\u56DE\u7B54\u3002" });
         return false;
+      }
+      if (closed || operation || state.taskId !== approved.taskId) return false;
+      const useExisting = preferExisting && ["native", "single", "combo"].includes(state.plan?.kind);
+      const change = changedInstallation(approved, state);
+      if (change) {
+        publish({ view: "create", notice: change + " \u5C1A\u672A\u5B89\u88C5\u6216\u6267\u884C\u3002", scopeChange: change });
+        return false;
+      }
+      if (useExisting) {
+        publish({ view: "find" });
+        return startExecution("use");
       }
       return startExecution("create");
     },
@@ -10791,7 +11138,8 @@ function createFinderController(ctx, options = {}) {
     selectWorkspace(workspaceId) {
       if (!closed && !operation) {
         const nextId = state.workspaces.some((item) => item.workspaceId === workspaceId) ? workspaceId : "";
-        publish({ workspaceId: nextId, error: "", notice: "", handoffRequested: false, preservedTarget: nextId === state.workspaceId ? state.preservedTarget : null });
+        chosenWorkspace = { taskId: state.taskId, workspaceId: nextId };
+        publish({ workspaceId: nextId, executionWorkspaceLabel: state.workspaces.find((item) => item.workspaceId === nextId)?.title || "", error: "", notice: "", handoffRequested: false, preservedTarget: nextId === state.workspaceId ? state.preservedTarget : null });
       }
     },
     async handoff() {
@@ -11097,10 +11445,10 @@ function createFinderController(ctx, options = {}) {
       return clearStoredWorkflow();
     },
     showFind() {
-      if (!closed && !operation) {
-        publish({ view: "find" });
-        void resumeSavedExecution();
-      }
+      if (closed || operation) return;
+      const view = state.view === "home" || savedExecution(state) ? resumeView(state) : "find";
+      publish({ view });
+      void resumeSavedExecution();
     },
     // 打开独立的商店页，带回搜索词或分类；首页原来的滚动位置留给返回时还原（SPEC 5.6）。
     showCommunity(intent = null) {
@@ -11122,16 +11470,16 @@ function createFinderController(ctx, options = {}) {
       return run("open", "open", { taskId, ...revisionId ? { revisionId } : {} }, (value) => {
         if (value?.workflow?.taskId !== taskId || revisionId && value.workflow.revisionId !== revisionId) throw handoffFailure("\u8FD4\u56DE\u7684\u5386\u53F2\u65B9\u6848\u4E0E\u6240\u9009\u7248\u672C\u4E0D\u4E00\u81F4\uFF0C\u5F53\u524D\u5185\u5BB9\u5DF2\u4FDD\u7559\u3002");
         draftRevision += 1;
-        applyEnvelope(value, { view: value.workflow.creation ? "create" : "find", restoredFrom: value.workflow.origin ? "\u4ECE\u5907\u4EFD\u6062\u590D\u7684\u5386\u53F2" : "\u672C\u673A\u5386\u53F2", notice: "\u5DF2\u6253\u5F00\u5386\u53F2\u65B9\u6848\uFF1B\u6765\u6E90\u548C\u641C\u7D22\u65F6\u95F4\u6CBF\u7528\u5F53\u65F6\u8BB0\u5F55\uFF0C\u6CA1\u6709\u91CD\u65B0\u641C\u7D22\u6216\u8C03\u7528\u6A21\u578B\u3002", feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null });
+        applyEnvelope(value, { view: resumeView(value.workflow), restoredFrom: value.workflow.origin ? "\u4ECE\u5907\u4EFD\u6062\u590D\u7684\u5386\u53F2" : "\u672C\u673A\u5386\u53F2", notice: "\u5DF2\u6253\u5F00\u5386\u53F2\u65B9\u6848\uFF1B\u6765\u6E90\u548C\u641C\u7D22\u65F6\u95F4\u6CBF\u7528\u5F53\u65F6\u8BB0\u5F55\uFF0C\u6CA1\u6709\u91CD\u65B0\u641C\u7D22\u6216\u8C03\u7528\u6A21\u578B\u3002", feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null });
       });
     },
-    refine(feedback) {
+    refine(feedback, expertRevision) {
       const note = text15(feedback).trim();
       if (!state.taskId || !state.revisionId || !note || note.length > 1500) {
         publish({ error: "\u8BF7\u586B\u5199 1\u20141500 \u5B57\u7684\u8C03\u6574\u610F\u89C1\uFF0C\u539F\u65B9\u6848\u4E0E\u53CD\u9988\u4F1A\u4FDD\u7559\u3002" });
         return Promise.resolve(false);
       }
-      return run("refine", "refine", { ...identity3(), feedback: note }, (value) => {
+      return run("refine", "refine", { ...identity3(), feedback: note, ...expertRevision ? { expertRevision } : {} }, (value) => {
         ensureResponseIdentity(value);
         if (value?.workflow?.stage !== "understand") throw handoffFailure("\u8C03\u6574\u540E\u7684\u9700\u6C42\u672A\u80FD\u786E\u8BA4\uFF0C\u539F\u65B9\u6848\u5DF2\u4FDD\u7559\u3002");
         applyEnvelope(value, { view: "find", restoredFrom: "", notice: "\u5DF2\u6839\u636E\u8C03\u6574\u610F\u89C1\u751F\u6210\u65B0\u7248\u672C\uFF0C\u8BF7\u5148\u6838\u5BF9\u7406\u89E3\uFF0C\u518D\u786E\u8BA4\u641C\u7D22\u3002\u65E7\u65B9\u6848\u4E0E\u53CD\u9988\u4FDD\u7559\u5728\u5386\u53F2\u7248\u672C\u4E2D\u3002", feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null });

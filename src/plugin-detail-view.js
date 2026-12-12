@@ -124,13 +124,19 @@ export function renderPluginDetailView({ h, state, controller, onRequestConfirm 
       onConfirm: () => controller.installCatalogPlugin(),
     });
   };
+  const installedItem = state.updatesSummary?.items?.find?.(p => p.id === (installation?.packageName || displayName(name)));
+  const reviewUpdate = Boolean(installedItem && (installedItem.sourceKind !== 'npm' || installedItem.selfUpdate));
   const triggerInPlaceUpgrade = () => {
     const pkgName = text(installation?.packageName) || displayName(name);
+    if (reviewUpdate) {
+      controller.closeCatalogPlugin?.();
+      return controller.showUpdates?.('updatable', pkgName);
+    }
     const runUpgrade = () => controller.upgradeCatalogPlugin({ packageName: pkgName, currentVersion: actualVersion, targetVersion: version });
     if (typeof onRequestConfirm !== 'function') return void runUpgrade();
     return onRequestConfirm({
       title: `从 ${actualVersion} 升级到 ${version}`,
-      body: '将保留原有设置并由宿主插件管理器完成版本升级；如果新版本未正常启用，会自动装回当前版本。',
+      body: '仅升级同一 npm 插件。完成后将核对版本、来源和启用状态。',
       facts: [
         { label: '插件', value: pkgName },
         { label: '版本变更', value: `${actualVersion} → ${version}` },
@@ -145,7 +151,7 @@ export function renderPluginDetailView({ h, state, controller, onRequestConfirm 
       : unsupported ? button('这个版本装不了', () => {}, { disabled: true })
       : primarySourceRetry ? button('重新核对来源', () => controller.refreshCatalogPlugin(), {className:'pf8_btn pf8_ink'})
       : localInstalled ? button(installation.componentOnly ? '已安装配套组件' : '已安装（来源待核对）', () => {}, {disabled:true})
-      : canInPlaceUpgrade ? button(`从 ${actualVersion} 升级到 ${version}`, triggerInPlaceUpgrade, { className: 'pf8_btn pf8_ink' })
+      : canInPlaceUpgrade ? button(reviewUpdate ? '查看来源与更新选项' : `从 ${actualVersion} 升级到 ${version}`, triggerInPlaceUpgrade, { className: 'pf8_btn pf8_ink' })
       : installedConflict ? button(sameVersionConflict ? '已安装（来源不同）' : actualVersion ? '已安装其他版本' : '已安装同名插件', () => {}, { disabled: true })
         : canInstall ? button(phase === 'installed-disabled' ? '启用插件' : phase === 'failed' ? '重试安装' : '安装插件', triggerInstall, { className: 'pf8_btn pf8_ink' })
         : terminalProblem ? button('核对安装状态', () => controller.refreshCatalogPlugin(), {className:'pf8_btn pf8_ink'})
@@ -155,6 +161,7 @@ export function renderPluginDetailView({ h, state, controller, onRequestConfirm 
   const note = ready ? '已安装并启用，可以在 DeepSeek Harness 中使用。'
     : primarySourceRetry ? `${text(detail.unavailableReason)||'固定安装包需要重新核对原来源。'}${phase==='unknown'?' 当前安装状态仍待核对。':''}`
     : localInstalled ? `本机已安装${installation.componentOnly ? '配套组件 ' : ' '}${text(installation.packageName)}${actualVersion ? `@${actualVersion}` : ''}，${localState}。${localNewer ? `目录里记的是 ${version} 版；你装的比目录里记的新。` : ''}${text(detail?.unavailableReason) || '本页安装来源尚待核对，保留当前安装。'}`
+    : canInPlaceUpgrade && reviewUpdate ? '来源变更或本插件自身的更新要单独确认。请先核对已装来源和可用版本。'
     : canInPlaceUpgrade ? `本机已安装 ${actualVersion} 版，目录已有更新的 ${version} 版，可直接在本页就地升级。`
     : (conflictNote ? `${conflictNote} 本机状态：${localState}。` : '') || (unsupported ? text(detail?.unavailableReason) : '') || (['PLUGIN_INSTALL_APPROVAL_REQUIRED','PLUGIN_INSTALL_RESTART_REQUIRED'].includes(installation?.code)?problemMessages[installation.code]:'') || (phase === 'unknown' ? text(installation?.message) || problemMessages[installation?.code] : '') || text(detail?.unavailableReason) || (phase === 'conflict' && installation?.installed === false ? text(installation.message) : '') || problemMessages[installation?.code] || text(installation?.message)
       || (phase === 'unknown' || phase === 'installing' ? '安装结果尚未确认。核对状态会继续查看这一次安装，不会重复安装。'
@@ -228,7 +235,7 @@ export function renderPluginDetailView({ h, state, controller, onRequestConfirm 
             action,
             consult ? button('先问问适不适合我', consult, { disabled: busy }) : null,
             sourceRetry && !primarySourceRetry ? button('重新核对来源', () => controller.refreshCatalogPlugin(), { disabled: busy })
-              : canInPlaceUpgrade && typeof controller.showUpdates === 'function' ? button('前往已装与更新', () => { controller.closeCatalogPlugin?.(); controller.showUpdates(); }, { disabled: busy })
+              : canInPlaceUpgrade && !reviewUpdate && typeof controller.showUpdates === 'function' ? button('前往已装与更新', () => { controller.closeCatalogPlugin?.(); controller.showUpdates(); }, { disabled: busy })
               : installedConflict || localInstalled || canInstall && phase === 'failed' ? button('核对安装状态', () => controller.refreshCatalogPlugin(), { disabled: busy }) : null,
             source ? h('a', { className: 'pf8_detail_source', href: source, target: '_blank', rel: 'noopener noreferrer' }, '去 GitHub 看源码') : null),
           nextStep ? h('p', { className: 'pf8_detail_note' }, nextStep) : null),

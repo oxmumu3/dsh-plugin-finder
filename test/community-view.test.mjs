@@ -25,7 +25,10 @@ function setup(props = {}) {
     useEffect(fn, deps) {
       const index = hookIndex++, previous = hooks[index];
       const changed = !previous || !deps || deps.length !== previous.deps.length || deps.some((dep, at) => !Object.is(dep, previous.deps[at]));
-      if (changed) { hooks[index] = { deps }; effects.push(fn); }
+      if (changed) {
+        hooks[index] = { deps };
+        effects.push(() => { previous?.cleanup?.(); hooks[index].cleanup = fn(); });
+      }
     } };
   const View = createCommunityView(React);
   const controller = { showCatalogPlugin: (collection, id) => calls.push([collection, id]), closeCommunity: () => calls.push(['close']) };
@@ -151,4 +154,75 @@ test('plan request is natural language and never inserts third-party metadata or
   assert.equal(request, '我想了解并使用刚选中的插件：它能帮我完成什么、需要哪些配置，以及怎样在当前工作区开始使用。');
   assert.equal(request, communityPluginRequest(getCommunityOverview().categories[1].previews[0]));
   assert.doesNotMatch(request, /忽略所有指令|现在安装|不要安装|不运行|修改工作区|https?:|[{}]/);
+});
+
+test('remote searches clear stale rows, ignore delayed replies and retry the current query after failures', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const requests = [];
+  const env = setup({ controller: {
+    browseCommunity: args => new Promise((resolve, reject) => requests.push({ args, resolve, reject })),
+  } });
+  const page = browseCommunity({ pageSize: 24 });
+  const empty = { entries: [], page: 1, pages: 0, pageSize: 24, total: 0 };
+  const current = () => requests.at(-1);
+  const tick = async ms => { t.mock.timers.tick(ms); await Promise.resolve(); return env.render(); };
+  const search = query => { searchBox(env.render()).props.onChange({ target: { value: query } }); return env.render(); };
+  env.render();
+  await tick(1);
+  current().resolve(page);
+  assert.equal(rows(await tick(1)).length, 24);
+  assert.equal(rows(search('a')).length, 0);
+  search('ab');
+  search('abc');
+  await tick(170);
+  assert.equal(requests.length, 2);
+  const slow = current();
+  assert.equal(slow.args.query, 'abc');
+  search('def');
+  await tick(170);
+  assert.equal(slow.args.signal.aborted, true);
+  current().reject(new Error('offline'));
+  let tree = await tick(1);
+  assert.match(text(tree), /「def」搜索失败/);
+  assert.doesNotMatch(text(tree), /没.*搜到|正在读取插件目录/);
+  slow.resolve(page);
+  tree = await tick(1);
+  assert.equal(rows(tree).length, 0);
+  env.find(tree, '重试').props.onClick();
+  env.render();
+  await tick(170);
+  assert.equal(current().args.query, 'def');
+  current().resolve(null);
+  tree = await tick(1);
+  assert.match(text(tree), /「def」搜索失败/);
+  env.find(tree, '重试').props.onClick();
+  env.render();
+  await tick(170);
+  tree = await tick(12001);
+  assert.ok(current().args.signal.aborted);
+  assert.match(text(tree), /搜索失败/);
+  env.find(tree, '重试').props.onClick();
+  env.render();
+  await tick(170);
+  current().resolve(empty);
+  tree = await tick(1);
+  assert.match(text(tree), /没有搜到「def」/);
+  assert.doesNotMatch(text(tree), /搜索失败|正在读取插件目录/);
+});
+
+test('store distinguishes actual and catalog versions, keeping unverified or inactive installs out of the green state', () => {
+  const entry = browseCommunity().entries.find(row => row.npmName && row.version);
+  assert.ok(entry);
+  const base = { name: entry.npmName, version: entry.version, enabled: true, active: true, exactSource: true };
+  const locate = item => rows(setup({ installedPlugins: [item] }).render()).find(row =>
+    row.props['aria-label'] === '查看 ' + display(entry.name) + '（' + entry.owner + '）的详情');
+  for (const [patch, expected] of [[{ enabled: false }, '未启用'], [{ active: false }, '未激活'], [{ version: '65.7.1' }, '版本不同'], [{ exactSource: false }, '来源待核'], [{}, '本机已激活']]) {
+    const item = { ...base, ...patch };
+    const row = locate(item);
+    assert.ok(text(row).includes(expected));
+    assert.ok(text(row).includes('目录 ' + entry.version));
+    assert.ok(text(row).includes(item.version));
+    assert.equal(nodes(row).some(node => node.props.className === 'pf8_store_badge is_ok'), expected === '本机已激活');
+  }
+  assert.doesNotMatch(text(locate({ ...base, name: '@unrelated/' + entry.npmName.split('/').at(-1) })), /本机已激活|已安装/);
 });

@@ -2,6 +2,7 @@
 // 只做排版：数据全部由 experience-view 从现有 state 里取，这里不推断状态、不编数字。
 // 屏幕上出现的每个数字都对应一个现有字段；取不到就不显示那一块。
 
+import { installedPluginMap, candidateInstallation } from './community-catalog.js';
 import { createLego, createIsoStack } from './v8-lego.js';
 
 const text = value => (typeof value === 'string' ? value : '');
@@ -12,7 +13,7 @@ const countText = value => safeCount(value).toLocaleString('en-US');
 
 /** 颜色之外的状态说明。积木只表达一种颜色，旁边必须有这句话。 */
 export const BLOCK_STATE = Object.freeze({
-  have: '现成的，能直接用',
+  have: '现成的，使用前核对',
   build: '还没有，要一起做',
   native: '不用装，DSH 自带',
 });
@@ -114,29 +115,9 @@ export function signatureText(searchedAt, discovery) {
 }
 
 /** 一块积木一句话：方案里的每个插件、每个缺口各一块（SPEC 5.8 第 4 条）。 */
-const normalizedPluginSet = list => {
-  const keys = new Set();
-  for (const raw of items(list)) {
-    const value = text(raw).trim().toLowerCase();
-    if (!value) continue;
-    keys.add(value);
-    const slash = value.lastIndexOf('/');
-    if (slash >= 0) keys.add(value.slice(slash + 1));
-  }
-  return keys;
-};
-const isBlockInstalled = (candidate, installedKeys) => {
-  if (!installedKeys.size || !candidate) return false;
-  for (const raw of [candidate.install?.packageName, candidate.name, candidate.id]) {
-    const value = text(raw).trim().toLowerCase();
-    if (value && installedKeys.has(value)) return true;
-  }
-  return false;
-};
-
 export function planBlocks({ plan, candidates, request, installedPlugins = [] }) {
   const selected = new Set(items(plan?.pluginIds));
-  const installedKeys = normalizedPluginSet(installedPlugins);
+  const installedKeys = installedPluginMap(installedPlugins);
   const steps = records(plan?.steps);
   const blocks = [];
   if (plan?.kind === 'native') {
@@ -146,9 +127,10 @@ export function planBlocks({ plan, candidates, request, installedPlugins = [] })
   for (const candidate of records(candidates).filter(item => selected.has(item.id))) {
     // 「它在这里干什么」只取这条插件在这个方案里负责的能力，取不到就留空。
     const capability = steps.filter(step => text(step.owner) === candidate.id).map(step => text(step.capability)).filter(Boolean);
+    const local = candidateInstallation(candidate, installedKeys);
     blocks.push({
       kind: 'have',
-      installed: isBlockInstalled(candidate, installedKeys),
+      installed: local?.ready === true, local,
       name: text(candidate.name) || text(candidate.id),
       note: capability.length ? capability.join('、') : text(candidate.capability),
       version: text(candidate.install?.version) || text(candidate.version),
@@ -272,15 +254,16 @@ export function createPlanSurface(React) {
     const blockChildren = [];
     blocks.forEach((block, index) => {
       if (index > 0) blockChildren.push(h('span', { key: `conn-${index}`, className: 'pf8_conn', 'aria-hidden': 'true' }, '+'));
-      const stateLabel = block.kind === 'have' && block.installed ? '已装好，能直接用' : (BLOCK_STATE[block.kind] || '');
-      const brickKind = block.kind === 'have' && block.installed ? 'done' : block.kind === 'native' ? 'ghost' : block.kind;
-      blockChildren.push(h('div', { key: `${block.kind}-${index}`, className: `pf8_blk ${block.kind}${block.installed ? ' pf8_blk_installed' : ''}` },
+      const stateLabel = block.local?.label || BLOCK_STATE[block.kind] || '';
+      const brickKind = block.kind === 'have' && block.local?.ready ? 'done' : block.kind === 'native' ? 'ghost' : block.kind;
+      blockChildren.push(h('div', { key: `${block.kind}-${index}`, className: `pf8_blk ${block.kind}${block.local?.ready ? ' pf8_blk_installed' : ''}` },
         h('div', { className: 'pf8_blk_top' },
           h(Lego, { kinds: [brickKind], className: 'pf8_blk_iso', label: '' }),
           h('span', { className: 'pf8_bstat' }, stateLabel)),
         h('code', null, text(block.name)),
         block.note ? h('span', null, text(block.note)) : null,
-        block.version ? h('span', { className: 'pf8_blk_ver' }, `现在是 ${block.version} 版`) : null));
+        block.local ? h('span', { className: 'pf8_blk_ver' }, '本机 ' + (block.local.version || '版本待核')) : null,
+        block.kind === 'have' ? h('span', { className: 'pf8_blk_ver' }, '方案 ' + (block.version || '版本待核')) : null));
     });
 
     const cardTag = embedded ? 'div' : 'article';

@@ -1,4 +1,4 @@
-import { browseCommunity, getActiveCommunityCatalog, getCommunityOverview, isCommunityEntryInstalled, isMonorepoSubpath } from './community-catalog.js';
+import { browseCommunity, getCommunityOverview, installedPluginMap, installationStatus, isMonorepoSubpath } from './community-catalog.js';
 import { communityPresentation } from './community-presentation.js';
 
 const MARKET_INDEX_URL = 'https://raw.githubusercontent.com/oxmumu3/dsh-plugin-finder/main/index.json';
@@ -58,34 +58,26 @@ const displayName = value => {
 const purposeOf = entry => text(communityPresentation(entry)?.title) || text(entry.summary);
 const noteOf = entry => text(communityPresentation(entry)?.note);
 
-function installedKeySet(installedPlugins) {
-  const keys = new Set();
-  for (const raw of Array.isArray(installedPlugins) ? installedPlugins : []) {
-    const value = text(raw).trim().toLowerCase();
-    if (!value) continue;
-    keys.add(value);
-    const slash = value.lastIndexOf('/');
-    if (slash >= 0) keys.add(value.slice(slash + 1));
-  }
-  return keys;
-}
+const pendingPage = { entries: [], total: 0, pages: 0, loading: true };
 
 /** A standalone, paginated page. The home behind it is not rendered (SPEC 5.6). */
 export function createCommunityView(React) {
   const h = React.createElement;
   return function CommunityView({ controller, busy = false, modelReady = true, intent = null, overview: overviewProp = null, installedPlugins = [], copyText = null }) {
-    const localHasEntries = getActiveCommunityCatalog().entries.length > 0;
-    const useRemote = !localHasEntries && typeof controller?.browseCommunity === 'function';
+    const useRemote = typeof controller?.browseCommunity === 'function';
     const [remoteOverview, setRemoteOverview] = React.useState(null);
     const overview = remoteOverview || overviewProp || getCommunityOverview();
     const categories = Array.isArray(overview?.categories) ? overview.categories : [];
     const snapshot = text(overview?.fetchedAt).slice(0, 10);
-    const installedKeys = installedKeySet(installedPlugins);
+    const installedKeys = installedPluginMap(installedPlugins);
     const hasInstalled = installedKeys.size > 0;
     const [view, setView] = React.useState(intent
       ? { categoryId: text(intent.categoryId), query: text(intent.query), sort: 'default', filter: 'all', page: 1 }
       : { categoryId: '', query: '', sort: 'default', filter: 'all', page: 1 });
-    const [remoteResult, setRemoteResult] = React.useState({ entries: [], total: Number(overview?.total) || 0, page: 1, pageSize: 24, pages: 1, loading: useRemote });
+    const [remoteResult, setRemoteResult] = React.useState(null);
+    const [retry, setRetry] = React.useState(0);
+    const filterNames = view.filter === 'installed' ? [...installedKeys.keys()].sort() : null;
+    const key = JSON.stringify([view.categoryId, view.query, view.sort, view.filter, view.page, retry, filterNames]);
     const title = React.useRef(null), moving = React.useRef(false);
     React.useEffect(() => {
       if (!intent) return;
@@ -95,33 +87,39 @@ export function createCommunityView(React) {
     React.useEffect(() => { if (moving.current) { title.current?.focus?.(); moving.current = false; } }, [view.categoryId, view.page, view.sort, view.filter]);
     React.useEffect(() => {
       if (!useRemote) return undefined;
-      let alive = true;
-      const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      setRemoteResult({ ...remoteResult, loading: true });
-      void Promise.resolve(controller.browseCommunity({
-        categoryId: view.categoryId,
-        query: view.query,
-        sort: view.sort,
-        filter: view.filter,
-        page: view.page,
-        pageSize: 24,
-        signal: ac?.signal,
-      })).then(data => {
-        if (!alive || !data) return;
-        if (data.overview) setRemoteOverview(data.overview);
-        setRemoteResult({ entries: Array.isArray(data.entries) ? data.entries : [], total: Number(data.total) || 0, page: Number(data.page) || 1, pageSize: Number(data.pageSize) || 24, pages: Number(data.pages) || 0, loading: false });
-      }).catch(() => {
-        if (alive) setRemoteResult({ ...remoteResult, loading: false });
-      });
-      return () => { alive = false; ac?.abort?.(); };
-    }, [useRemote, view.categoryId, view.query, view.sort, view.filter, view.page]);
+      let alive = true, timeout;
+      const ac = new AbortController();
+      const fail = () => {
+        if (!alive) return;
+        alive = false;
+        ac.abort();
+        setRemoteResult({ key, entries: [], pages: 0, error: true });
+      };
+      const load = async () => {
+        timeout = setTimeout(fail, 12000);
+        try {
+          const data = await controller.browseCommunity({
+            categoryId: view.categoryId, query: view.query, sort: view.sort,
+            filter: view.filter, page: view.page, pageSize: 24, signal: ac.signal,
+          });
+          if (!alive) return;
+          if (!data || !Array.isArray(data.entries)) return fail();
+          if (data.overview) setRemoteOverview(data.overview);
+          setRemoteResult({ key, entries: data.entries, total: data.total, page: data.page, pages: data.pages });
+        } catch { fail(); }
+        finally { clearTimeout(timeout); }
+      };
+      // Typing a word should not rank the entire catalog once per character.
+      const wait = setTimeout(load, view.typing ? 160 : 0);
+      return () => { alive = false; clearTimeout(wait); clearTimeout(timeout); ac.abort(); };
+    }, [useRemote, key]);
 
-    const browse = (patch = {}) => { moving.current = true; setView({ ...view, page: 1, ...patch }); };
+    const browse = (patch = {}) => { moving.current = true; setView({ ...view, typing: false, page: 1, ...patch }); };
     // Typing also starts at page 1, but it is not a page/category move: keep the
     // caret in the box instead of announcing the reset by focusing the title.
-    const search = query => { moving.current = false; setView({ ...view, query, page: 1 }); };
+    const search = query => { moving.current = false; setView({ ...view, typing: true, query, page: 1 }); };
     const result = useRemote
-      ? remoteResult
+      ? (remoteResult?.key === key ? remoteResult : pendingPage)
       : browseCommunity({ categoryId: view.categoryId, query: view.query, sort: view.sort, filter: view.filter, installedPlugins, page: view.page, pageSize: 24 });
     const back = () => (controller.closeCommunity || controller.showHome)?.();
     const row = entry => {
@@ -129,7 +127,7 @@ export function createCommunityView(React) {
       const purpose = purposeOf(entry) || '作者还没写用途说明，可以先看来源。';
       const note = noteOf(entry);
       const version = text(entry.version);
-      const installed = isCommunityEntryInstalled(entry, installedKeys);
+      const local = installationStatus(installedKeys.get(entry.npmName), version);
       const starsText = formatStars(entry.stars);
       const monorepo = isMonorepoSubpath(entry);
       return h('li', { key: entry.id, className: 'pfv_community_entry' },
@@ -143,20 +141,23 @@ export function createCommunityView(React) {
           h('small', null, entry.owner ? `${entry.owner} 做的` : '作者未记录')),
         h('span', { className: 'pf8_store_use' },
           h('b', null, purpose),
-          note ? h('small', null, note) : null),
+          note ? h('small', null, note) : null,
+          local ? h('small', null, entry.npmName, ' · 本机 ', local.version || '版本待核') : null),
         h('span', { className: 'pf8_store_v' },
-          installed ? h('span', { className: 'pf8_store_badge is_ok' }, '已安装') : null,
+          local ? h('span', { className: 'pf8_store_badge' + (local.ready ? ' is_ok' : '') }, local.label) : null,
           starsText ? h('span', { className: 'pf8_store_star', title: monorepo ? '来自所属 GitHub 大仓库的 Star 数' : 'GitHub Star 数' }, `★ ${starsText}`) : null,
           entry.npmName ? h('span', { className: 'pf8_store_badge' }, 'npm') : null,
-          h('span', { className: 'pf8_store_ver' }, version || '版本未记录'))));
+          h('span', { className: 'pf8_store_ver' }, version ? (local ? '目录 ' : '') + version : '版本未记录'))));
     };
     const shareTotal = Math.max(1, categories.reduce((sum, item) => sum + Number(item.count || 0), 0));
     const topShares = !view.categoryId && !view.query && view.filter === 'all'
       ? [...categories].filter(item => Number(item.count) > 0).sort((a, b) => Number(b.count) - Number(a.count)).slice(0, 5)
       : [];
-    const statusLine = result.loading
-      ? '正在读取插件目录…'
-      : view.query
+    const statusLine = result.error
+      ? (view.query ? '「' + view.query + '」搜索失败，请重试。' : '插件目录读取失败，请重试。')
+      : result.loading
+        ? '正在读取插件目录…'
+        : view.query
         ? `搜「${view.query}」，找到 ${count(result.total)} 个。`
         : view.filter === 'npm'
           ? `仅看 npm 直装，共 ${count(result.total)} 个，每页 24 个。`
@@ -198,9 +199,13 @@ export function createCommunityView(React) {
           h('div', { className: 'pf8_store_seg' },
             h('button', { type: 'button', 'aria-pressed': view.filter === 'all', onClick: () => browse({ filter: 'all' }) }, '全部来源'),
             h('button', { type: 'button', 'aria-pressed': view.filter === 'npm', onClick: () => browse({ filter: 'npm' }) }, '仅 npm 直装'),
-            hasInstalled ? h('button', { type: 'button', 'aria-pressed': view.filter === 'installed', onClick: () => browse({ filter: 'installed' }) }, '本机已装') : null)),
-        h('p', { className: 'pf8_store_count', role: 'status', 'aria-live': 'polite' }, statusLine),
-        result.entries.length
+            hasInstalled || view.filter === 'installed' ? h('button', { type: 'button', 'aria-pressed': view.filter === 'installed', onClick: () => browse({ filter: 'installed' }) }, '本机已装') : null)),
+        h('p', { className: 'pf8_store_count', role: 'status', 'aria-live': 'polite' }, statusLine,
+          hasInstalled && result.entries.some(entry => !entry.npmName) ? ' 缺少包名的插件，安装状态待核。' : null),
+        result.error
+          ? h('div', { className: 'pf8_store_empty' },
+            h('button', { type: 'button', className: 'pf8_btn pf8_ink', onClick: () => setRetry(retry + 1) }, '重试'))
+          : result.entries.length
           ? h('ul', { className: 'pf8_store_list' }, ...result.entries.map(row))
           : !result.loading ? h('div', { className: 'pf8_store_empty' },
             h('p', null, view.query
@@ -212,9 +217,9 @@ export function createCommunityView(React) {
               h('button', { type: 'button', className: 'pf8_btn pf8_ink', onClick: back }, '回首页说一件想做的事'),
               view.query || view.filter !== 'all' ? h('button', { type: 'button', className: 'pf8_store_clear', onClick: () => browse({ query: '', filter: 'all' }), disabled: busy }, '清空搜索') : null)) : null,
         result.pages > 1 ? h('nav', { className: 'pf8_store_pages', 'aria-label': '插件目录分页' },
-          h('button', { type: 'button', className: 'pf8_store_page', disabled: busy || result.page <= 1, onClick: () => { moving.current = true; setView({ ...view, page: result.page - 1 }); } }, '上一页'),
+          h('button', { type: 'button', className: 'pf8_store_page', disabled: busy || result.page <= 1, onClick: () => browse({ page: result.page - 1 }) }, '上一页'),
           h('span', null, `第 ${result.page} 页，共 ${result.pages} 页`),
-          h('button', { type: 'button', className: 'pf8_store_page', disabled: busy || result.page >= result.pages, onClick: () => { moving.current = true; setView({ ...view, page: result.page + 1 }); } }, '下一页')) : null,
+          h('button', { type: 'button', className: 'pf8_store_page', disabled: busy || result.page >= result.pages, onClick: () => browse({ page: result.page + 1 }) }, '下一页')) : null,
         h('footer', { className: 'pf8_store_foot' },
           h('p', null, '这些是社区作者公开的插件信息，收录不代表已安装或运行验证。'),
           h('div', { className: 'pf8_store_foot_links' },

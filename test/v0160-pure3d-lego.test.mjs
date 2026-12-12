@@ -116,7 +116,7 @@ test('v0.16.0 HomeView merges search inputs, shows 3-color legend, clean lists, 
   const legend = all.find(n => hasClass(n, 'pf8_color_legend'));
   assert.ok(legend);
   assert.equal(nodes(legend).filter(n => hasClass(n, 'pf8_legend_item')).length, 3);
-  assert.match(content(legend), /本机已装好.*社区现成可直装.*还没现成的，陪你一起做/);
+  assert.match(content(legend), /本机已激活.*社区现成，使用前核对.*需要补齐/);
 
   // Named update summary card in right hero
   const updCard = all.find(n => hasClass(n, 'pf8_upd_card'));

@@ -4,6 +4,36 @@ import {publicSourceText} from './provenance.js';
 const packageSpec=/^(?:npm:)?((?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*)@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const stamp=value=>typeof value==='string'&&value.length<=40&&Number.isFinite(Date.parse(value));
 export function executionCandidates(workflow,kind){return kind==='use'||kind==='create'&&workflow.plan?.kind==='hybrid'?(workflow.candidates??[]).filter(candidate=>workflow.plan?.pluginIds.includes(candidate.id)):[];}
+// A hybrid request asks for the missing part only. Old drafts have the exact
+// Finder-generated explanation but predate the dedicated trigger.
+export const hybridReason = '保留这份需求中已选的现成能力，只补齐明确缺失部分，并在当前工作区完成原任务。';
+export const prefersExisting = creation => creation?.trigger?.kind === 'hybrid-completion' ||
+  creation?.trigger?.kind === 'user-customization' && creation.trigger.reason === hybridReason;
+
+const stable = value => JSON.stringify(value, (_, item) => record(item)
+  ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
+const installationScope = workflow => (workflow.candidates || [])
+  .filter(item => workflow.plan?.pluginIds?.includes(item.id))
+  .map(({id, install, repository, communityEntryId, communitySourceUrl, permissions, requirements, sourceUrl}) =>
+    stable({id, install, repository, communityEntryId, communitySourceUrl, permissions, requirements, sourceUrl}))
+  .sort();
+export const pluginDescription = item => {
+  const source = item.install || {};
+  const spec = String(source.spec || source.packageName || item.id || '');
+  const version = source.version && !spec.endsWith('@' + source.version) ? ' · ' + source.version : '';
+  return [...new Set([item.name, spec + version, source.commit, source.registry, item.communitySourceUrl || item.sourceUrl || item.repository].filter(Boolean))].join(' · ');
+};
+const scopeLabel = workflow => executionCandidates(workflow, 'use').map(pluginDescription).join('、') || '不安装插件';
+export function changedInstallation(before, after) {
+  if (before.workspaceId !== after.workspaceId) return '工作区发生了变化，请重新选择执行位置。';
+  if (stable(installationScope(before)) === stable(installationScope(after))) return '';
+  // A native solution removes the need to install anything. Nothing new
+  // requires consent. A pure gap instead expands what needs to be built.
+  if (after.plan?.kind === 'native') return '';
+  const from = scopeLabel(before), to = scopeLabel(after);
+  return from === to ? '插件的来源、权限或安装前提发生了变化，请重新核对。'
+    : '原方案用「' + from + '」，现在是「' + to + '」。请核对变更后再继续。';
+}
 export function validatePreparation(value,workflow,kind,code='INVALID_BACKUP'){
  if(!record(value)||!['pending','ready'].includes(value.status)||!stamp(value.updatedAt)||!Array.isArray(value.plugins)||value.plugins.length>4)fail(code);
  const selected=executionCandidates(workflow,kind),seen=new Set();

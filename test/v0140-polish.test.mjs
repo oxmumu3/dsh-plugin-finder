@@ -14,6 +14,7 @@ import { inferCapabilities } from '../catalog/index.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const React = {
   Fragment: Symbol.for('react.fragment'),
+  useState: initial => [initial, () => {}],
   createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
 };
 const nodes = node => Array.isArray(node) ? node.flatMap(nodes) : node && typeof node === 'object' ? [node, ...nodes(node.children)] : [];
@@ -152,11 +153,11 @@ test('v8-plan-view marks installed have-bricks distinctly and shows progressive 
   const sol = planView.solution({
     request: '同步任务',
     plan: { kind: 'single', title: '用已有插件同步', rationale: '直接复用', pluginIds: ['@oxmumu3/dsh-superagent'], steps: [] },
-    candidates: [{ id: '@oxmumu3/dsh-superagent', name: '@oxmumu3/dsh-superagent', summary: '任务看板', install: { packageName: '@oxmumu3/dsh-superagent', version: '0.3.0' } }],
-    installedPlugins: ['@oxmumu3/dsh-superagent'],
+    candidates: [{ id: '@oxmumu3/dsh-superagent', name: '@oxmumu3/dsh-superagent', summary: '任务看板', evidence: { metadata: 'manifest-checked' }, install: { type: 'npm', spec: '@oxmumu3/dsh-superagent@0.3.0', version: '0.3.0' } }],
+    installedPlugins: [{ name: '@oxmumu3/dsh-superagent', version: '0.3.0', active: true, enabled: true, exactSource: true }],
     actions: [],
   });
-  assert.match(text(sol), /已装好，能直接用/);
+  assert.match(text(sol), /本机已激活/);
   assert.ok(nodes(sol).some(n => String(n.props.className || '').includes('pf8_blk_installed')));
 
   const searching = planView.searching({

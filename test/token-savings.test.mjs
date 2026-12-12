@@ -139,6 +139,7 @@ test('summarizeTokenSavingsLedger enforces strict adoption criteria and cross-st
   assert.deepEqual(emptyLedger.items, []);
 
   // Adopted items with duplicates across stores -> deduplicated!
+  const ready = { status: 'ready', installed: true, enabled: true, active: true };
   const ledger = summarizeTokenSavingsLedger({
     historyTasks: [
       {
@@ -151,7 +152,7 @@ test('summarizeTokenSavingsLedger enforces strict adoption criteria and cross-st
             candidates: [{ id: 'c-md', name: 'dsh-md-studio', install: { packageName: 'dsh-md-studio' } }],
           },
         }],
-        executions: [{ kind: 'use', status: 'submitted', revisionId: 'r1', sessionId: 'sess-use-1', updatedAt: '2026-11-19T03:00:00Z' }],
+        executions: [{ kind: 'use', status: 'submitted', revisionId: 'r1', preparation: {status: 'ready', plugins: [{...ready, candidateId: 'c-md', packageName: 'dsh-md-studio'}]}, sessionId: 'sess-use-1', updatedAt: '2026-11-19T03:00:00Z' }],
       },
       {
         id: 'task-create-shared',
@@ -163,7 +164,7 @@ test('summarizeTokenSavingsLedger enforces strict adoption criteria and cross-st
             creation: { blueprint: { name: '会议待办助手' } },
           },
         }],
-        creatorAttempts: [{ status: 'applied', revisionId: 'r2', sessionId: 'sess-shared-creator', updatedAt: '2026-11-19T04:00:00Z' }],
+        executions: [{ kind: 'create', status: 'submitted', revisionId: 'r2', sessionId: 'sess-shared-creator', updatedAt: '2026-11-19T04:00:00Z' }],
       },
     ],
     catalogInstalls: [
@@ -173,7 +174,7 @@ test('summarizeTokenSavingsLedger enforces strict adoption criteria and cross-st
         entryId: 'md-dup',
         entry: { name: 'BioAIEvolu#dsh-md-studio' },
         candidate: { id: 'md-cand', name: 'dsh-md-studio', install: { spec: 'dsh-md-studio@1.3.7', packageName: 'dsh-md-studio' } },
-        attempt: { status: 'ready' },
+        attempt: { status: 'ready', plugins: [ready] },
         updatedAt: '2026-11-19T02:00:00Z',
       },
       // Workbench ready install -> 180 万
@@ -182,12 +183,12 @@ test('summarizeTokenSavingsLedger enforces strict adoption criteria and cross-st
         entryId: 'dsh-dot',
         entry: { name: 'dsh-project-companion', title: 'DSH Dot' },
         candidate: { id: 'dot', name: '@oxmumu3/dsh-project-companion', install: { spec: '@oxmumu3/dsh-project-companion@0.40.1' } },
-        attempt: { status: 'ready' },
+        attempt: { status: 'ready', plugins: [ready] },
         updatedAt: '2026-11-19T05:00:00Z',
       },
     ],
     agentRequests: [
-      // Existing ready dsh-md-studio -> still deduplicated! Plus taskboard -> +90 万
+      // Existing ready dsh-md-studio -> still deduplicated! Plus taskboard -> +60 万 as second block
       {
         id: 'req-ready',
         status: 'ready',
@@ -196,8 +197,8 @@ test('summarizeTokenSavingsLedger enforces strict adoption criteria and cross-st
           kind: 'existing',
           status: 'ready',
           plugins: [
-            { status: 'ready', packageName: 'dsh-md-studio', candidateId: 'md' },
-            { status: 'ready', packageName: 'dsh-taskboard', candidateId: 'tb' },
+            { ...ready, packageName: 'dsh-md-studio', candidateId: 'md' },
+            { ...ready, packageName: 'dsh-taskboard', candidateId: 'tb' },
           ],
         },
       },
@@ -208,29 +209,29 @@ test('summarizeTokenSavingsLedger enforces strict adoption criteria and cross-st
         updatedAt: '2026-11-19T07:00:00Z',
         input: { goal: '发票整理器' },
         creator: { status: 'completed', sessionId: 'sess-agent-create' },
-        preparation: { kind: 'generated', status: 'ready', plugins: [{ status: 'ready', packageName: 'local-inv' }] },
+        preparation: { kind: 'generated', status: 'ready', plugins: [{ ...ready, packageName: 'local-inv' }] },
       },
     ],
     creatorSessions: [
       // Duplicate of task-create-shared -> skipped!
-      { sessionId: 'sess-shared-creator', steps: [{ stage: 'design', summary: 'dup', at: '2026-11-19T04:01:00Z' }] },
+      { sessionId: 'sess-shared-creator', steps: [{ stage: 'verify', summary: 'dup', at: '2026-11-19T04:01:00Z' }] },
       // Duplicate of req-gen -> skipped!
       { sessionId: 'sess-agent-create', steps: [{ stage: 'verify', summary: 'dup agent', at: '2026-11-19T07:01:00Z' }] },
-      // Independent creator session reaching design -> +45 万!
-      { sessionId: 'sess-indep', steps: [{ stage: 'skeleton', summary: '搭建面板骨架', at: '2026-11-19T08:00:00Z' }] },
+      // Independent creator session reaching verification -> +45 万!
+      { sessionId: 'sess-indep', steps: [{ stage: 'verify', summary: '已安装并核实', at: '2026-11-19T08:00:00Z' }] },
     ],
   });
 
   // Distinct items:
-  // Reused: dsh-md-studio (90w), dsh-project-companion (180w), dsh-taskboard (90w) => 3 reuse = 360w
+  // Reused: dsh-md-studio (90w), dsh-project-companion (180w), dsh-taskboard (combo increment 60w) => 3 reuse = 330w
   // Created: task-create-shared (45w), req-gen (45w), sess-indep (45w) => 3 create = 135w
-  // Total = 495w = 4,950,000
+  // Total = 465w = 4,650,000
   assert.equal(ledger.reuseCount, 3);
   assert.equal(ledger.createCount, 3);
   assert.equal(ledger.totalItems, 6);
-  assert.equal(ledger.totalTokens, 4_950_000);
+  assert.equal(ledger.totalTokens, 4_650_000);
   const normalized = normalizeTokenSavings(ledger);
-  assert.equal(normalized.totalTokens, 4_950_000);
+  assert.equal(normalized.totalTokens, 4_650_000);
 });
 
 test('HomeView Layout A keeps zero state quiet, shows eyebrow chip only when > 0, and leaves past/featured lists clean', () => {
@@ -415,4 +416,39 @@ test('TokenLedgerDialog uses native closedby="any" without role/aria-modal and E
   });
   nodes(detailTree).find(n => n.type === 'button' && content(n) === '安装插件').props.onClick();
   assert.ok(detailCalls[0].facts.some(f => f.label === '预计节省' && /90 万/.test(f.value)));
+});
+
+test('created, failed, unverified, rejected, imported or draft-only attempts never credit the cumulative estimate', () => {
+  const workflow = { plan: { kind: 'hybrid', pluginIds: ['a'] }, candidates: [{ id: 'a', name: 'dsh-demo' }] };
+  const receipt = { candidateId: 'a', packageName: 'dsh-demo', status: 'ready', installed: true, enabled: true, active: true };
+  const attempt = { revisionId: 'r', kind: 'create', sessionId: 's', preparation: { status: 'ready', plugins: [receipt] } };
+  const run = (patch, outcome) => summarizeTokenSavingsLedger({
+    historyTasks: [{ id: 't', revisions: [{ id: 'r', workflow }], executions: [{ ...attempt, ...patch }],
+      handoffs: [{ status: 'preserved', revisionId: 'r' }], creatorAttempts: [{ status: 'creating' }],
+      feedback: outcome ? [{ type: 'result', outcome, revisionId: 'r' }] : [] }],
+    agentRequests: [{ status: 'blocked', creator: { status: 'completed' } }],
+    creatorSessions: [{ sessionId: 'unconfirmed', steps: [{ stage: 'design' }] }],
+  });
+  for (const status of ['claimed', 'created', 'submitting', 'failed', 'cancelled']) assert.equal(run({ status }).totalTokens, 0);
+  assert.equal(run({ status: 'submitted', provenance: 'imported' }).totalTokens, 0);
+  assert.equal(run({ status: 'submitted', preparation: { status: 'pending' } }).totalTokens, 0);
+  assert.equal(run({ status: 'submitted' }, 'blocked').totalTokens, 0);
+  assert.equal(run({ status: 'submitted' }).totalTokens, 650000);
+  assert.equal(run({ status: 'submitted' }).acceptedTaskCount, 0);
+  assert.equal(run({ status: 'submitted' }, 'complete').acceptedTaskCount, 1);
+  assert.equal(run({ status: 'submitted' }, 'complete').totalTokens, estimatePlanSavings(workflow).tokens);
+});
+
+test('an adopted combination uses the plan estimate once, including partial dedup and workbench-first allocation', () => {
+  for (const kind of ['combo', 'hybrid']) {
+    for (const count of [2, 4]) {
+      const candidates = Array.from({ length: count }, (_, i) => ({ id: 'c' + i, name: i === 1 ? 'dsh-superagent' : 'dsh-demo-' + i }));
+      const workflow = { plan: { kind, pluginIds: candidates.map(c => c.id) }, candidates };
+      const plugins = candidates.map(c => ({ candidateId: c.id, packageName: c.name, status: 'ready', installed: true, enabled: true, active: true }));
+      const task = { id: 't', revisions: [{ id: 'r', workflow }], executions: [{ kind: kind === 'hybrid' ? 'create' : 'use', revisionId: 'r', status: 'submitted', sessionId: 's', preparation: { status: 'ready', plugins } }] };
+      const result = summarizeTokenSavingsLedger({ historyTasks: [task, task], creatorSessions: [{ sessionId: 's', steps: [{stage:'verify'}] }] });
+      assert.equal(result.totalTokens, estimatePlanSavings(workflow).tokens);
+      assert.equal(result.acceptedTaskCount, 0);
+    }
+  }
 });

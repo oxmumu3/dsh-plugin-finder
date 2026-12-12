@@ -45,27 +45,51 @@ function queryRelevance(row,tokens){
   return score;
 }
 
-function installedKeySet(installedPlugins){
-  if(!installedPlugins)return null;
-  const list=installedPlugins instanceof Set?[...installedPlugins]:Array.isArray(installedPlugins)?installedPlugins:[];
-  const keys=new Set();
-  for(const raw of list){
-    const value=normalize(raw);
-    if(!value)continue;
-    keys.add(value);
-    const slash=value.lastIndexOf('/');
-    if(slash>=0)keys.add(value.slice(slash+1));
+// Compare exact package identities. Display names, repository leaves, aliases and
+// normalized search text must never stand in for a package-manager identity.
+const packagePattern=/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+const validPackage=name=>typeof name==='string'&&name.length<=214&&packagePattern.test(name);
+const exactVersion=value=>typeof value==='string'&&value.length<=120&&/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(value);
+
+export function installedPluginMap(list){
+  const result=new Map();
+  for(const row of Array.isArray(list)||list instanceof Set?list:[]){
+    const name=typeof row==='string'?row:row?.name;
+    if(!validPackage(name)||row?.installed===false)continue;
+    // Older Hosts supplied names only. Keep the installed label, not readiness.
+    if(result.has(name)){result.set(name,{name});continue;}
+    result.set(name,{name,version:exactVersion(row.version)?row.version:'',
+      enabled:typeof row.enabled==='boolean'?row.enabled:null,
+      active:typeof row.active==='boolean'?row.active:null,exactSource:row.exactSource===true});
   }
-  return keys;
+  return result;
 }
 
 export function isCommunityEntryInstalled(entry,installedKeys){
-  if(!installedKeys||!installedKeys.size||!entry)return false;
-  const npm=normalize(entry.npmName);
-  if(npm&&installedKeys.has(npm))return true;
-  const leaf=normalize(displayLeaf(entry.name));
-  if(leaf&&installedKeys.has(leaf))return true;
-  return false;
+  return validPackage(entry?.npmName)&&installedKeys?.has(entry.npmName)===true;
+}
+
+export function installationStatus(local,version,sourceMatches=true){
+  if(!local)return null;
+  const reason=local.enabled===false?'未启用'
+    :local.active===false?'未激活'
+    :!local.version||!exactVersion(version)?'版本待核'
+    :local.version!==version?'版本不同'
+    :local.enabled!==true||local.active!==true?'激活待核'
+    :!local.exactSource||!sourceMatches?'来源待核':'';
+  return {version:local.version||'',ready:!reason,label:reason?'已安装，'+reason:'本机已激活'};
+}
+
+export function candidateInstallation(candidate,installed){
+  const install=candidate?.install;
+  if(!install)return null;
+  const npm=install.type==='npm'||!install.type;
+  const match=npm&&typeof install.spec==='string'?/^(?:npm:)?((?:@[^/]+\/)?[^@/]+)@([^@]+)$/.exec(install.spec):null;
+  const name=match?.[1]??install.packageName;
+  if(!validPackage(name)||install.packageName&&install.packageName!==name)return null;
+  const same=npm&&match?.[2]===install.version&&candidate.evidence?.metadata==='manifest-checked'
+    &&(!install.registry||/^https:\/\/registry\.npmjs\.org\/?$/.test(install.registry));
+  return installationStatus(installed.get(name),install.version,same);
 }
 
 export function canonicalCommunityId(value){
@@ -150,6 +174,7 @@ export function normalizeLiveCommunityCatalog(rawFull,{fetchedAt,baseCatalog=com
 let activeCatalog=communityCatalog;
 let activeIndex=null;
 let remoteOverview=null;
+let overviewCache=null;
 const rememberedEntries=new Map();
 
 function buildIndex(catalog){
@@ -166,7 +191,14 @@ function buildIndex(catalog){
     stars:Number.isFinite(entry.stars)&&entry.stars>0?entry.stars:0,
     text:normalize([entry.name,entry.owner,entry.summary,entry.npmName,entry.sourceCategory,labels.get(entry.categoryId)].filter(Boolean).join(' ')),
   }));
-  return {catalog,byId,categoryIds,searchable};
+  const byPackage=new Map();
+  for(const row of searchable){
+    const name=row.entry.npmName;
+    if(!validPackage(name))continue;
+    if(!byPackage.has(name))byPackage.set(name,[]);
+    byPackage.get(name).push(row);
+  }
+  return {catalog,byId,byPackage,categoryIds,searchable};
 }
 const getIndex=()=>{if(!activeIndex||activeIndex.catalog!==activeCatalog)activeIndex=buildIndex(activeCatalog);return activeIndex;};
 
@@ -177,12 +209,14 @@ export function setActiveCommunityCatalog(nextCatalog){
   }
   activeCatalog=freezeCatalog(nextCatalog);
   activeIndex=null;
+  overviewCache=null;
   remoteOverview=null;
   return activeCatalog;
 }
 export function resetActiveCommunityCatalog(){
   activeCatalog=communityCatalog;
   activeIndex=null;
+  overviewCache=null;
   remoteOverview=null;
   rememberedEntries.clear();
   return activeCatalog;
@@ -213,33 +247,49 @@ export function getCommunityOverview(){
       categories:remoteOverview.categories.map(category=>({...category,sourceCategories:[...(category.sourceCategories??[])],previews:[...(category.previews??[])]})),
     };
   }
-  const {entries,categories,...meta}=activeCatalog;
-  return{...meta,categories:categories.map(category=>({...category,sourceCategories:[...category.sourceCategories],count:entries.filter(entry=>entry.categoryId===category.id).length,previews:entries.filter(entry=>entry.categoryId===category.id&&entry.preview)}))};
+  // A frozen catalog may be reused for thousands of requests. Count once per
+  // snapshot and return fresh arrays so callers cannot change subsequent pages.
+  if(overviewCache?.catalog!==activeCatalog){
+    const {entries,categories,...meta}=activeCatalog;
+    const grouped=new Map(categories.map(category=>[category.id,{...category,count:0,previews:[]}]));
+    for(const entry of entries){
+      const group=grouped.get(entry.categoryId);
+      if(group){group.count++;if(entry.preview)group.previews.push(entry);}
+    }
+    overviewCache={catalog:activeCatalog,meta,categories:[...grouped.values()]};
+  }
+  return {...overviewCache.meta,categories:overviewCache.categories.map(c=>({...c,sourceCategories:[...c.sourceCategories],previews:[...c.previews]}))};
+}
+
+function orderedRows(index,category,tokens,sort,filter,installedPlugins){
+  const installed=filter==='installed'?installedPluginMap(installedPlugins):null;
+  const key=JSON.stringify([category,tokens,sort,filter,installed?[...installed.keys()]:null]);
+  if(index.last?.key===key)return index.last.rows;
+  const pool=installed?[...installed.keys()].flatMap(name=>index.byPackage.get(name)??[]):index.searchable;
+  const matched=pool.filter(row=>
+    (!category||row.entry.categoryId===category)&&(filter!=='npm'||row.entry.npmName)
+    &&tokens.every(token=>row.text.includes(token)));
+  const tie=(a,b)=>(b.quality-a.quality)||(a.order-b.order);
+  let rows;
+  if(sort==='stars')rows=matched.sort((a,b)=>(b.stars-a.stars)||tie(a,b));
+  else if(tokens.length){
+    // Computing this inside the comparator used to re-score broad matches O(n log n) times.
+    rows=matched.map(row=>({row,score:queryRelevance(row,tokens)}))
+      .sort((a,b)=>(b.score-a.score)||tie(a.row,b.row)).map(item=>item.row);
+  }else rows=matched.sort((a,b)=>(Number(b.entry.preview)-Number(a.entry.preview))||(a.entry.preview&&b.entry.preview?a.order-b.order:0)||tie(a,b));
+  // Keep only the current ranking, not a history of user input or local inventories.
+  index.last={key,rows};
+  return rows;
 }
 
 export function browseCommunity({categoryId='',query='',sort='default',filter='all',installedPlugins=null,page=1,pageSize=24}={}){
-  const {categoryIds,searchable}=getIndex();
+  const index=getIndex();
   const size=integer(pageSize,24,1,60),tokens=normalize(String(query).slice(0,300)).split(/\s+/u).filter(Boolean).slice(0,12),category=typeof categoryId==='string'?categoryId:'';
   const safeSort=sort==='stars'?'stars':'default';
   const safeFilter=filter==='npm'||filter==='installed'?filter:'all';
-  const installedKeys=safeFilter==='installed'?installedKeySet(installedPlugins):null;
-  const matched=category&&!categoryIds.has(category)?[]:searchable.filter(row=>{
-    if(category&&row.entry.categoryId!==category)return false;
-    if(safeFilter==='npm'&&!row.entry.npmName)return false;
-    if(safeFilter==='installed'&&!isCommunityEntryInstalled(row.entry,installedKeys))return false;
-    return tokens.every(token=>row.text.includes(token));
-  });
-  let ordered=matched;
-  if(safeSort==='stars'){
-    ordered=[...matched].sort((a,b)=>(b.stars-a.stars)||(b.quality-a.quality)||(a.order-b.order));
-  }else if(tokens.length){
-    ordered=[...matched].sort((a,b)=>(queryRelevance(b,tokens)-queryRelevance(a,tokens))||(b.quality-a.quality)||(a.order-b.order));
-  }else{
-    ordered=[...matched].sort((a,b)=>(Number(b.entry.preview)-Number(a.entry.preview))||(a.entry.preview&&b.entry.preview?a.order-b.order:0)||(b.quality-a.quality)||(a.order-b.order));
-  }
-  const rows=ordered.map(row=>row.entry);
+  const rows=category&&!index.categoryIds.has(category)?[]:orderedRows(index,category,tokens,safeSort,safeFilter,installedPlugins);
   const total=rows.length,pages=Math.ceil(total/size),current=integer(page,1,1,Math.max(1,pages));
-  return{entries:rows.slice((current-1)*size,current*size),total,page:current,pageSize:size,pages};
+  return{entries:rows.slice((current-1)*size,current*size).map(row=>row.entry),total,page:current,pageSize:size,pages};
 }
 
 export function getCommunityEntry(id){

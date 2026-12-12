@@ -508,7 +508,7 @@ test('home examples promise no result and the three ways stay descriptive', () =
   assert.deepEqual(pills.map(node => content(node)), ['把邮箱里的发票收齐，汇成 Excel', '每周五出一份项目简报', '给家里人做个记账工具']);
   const ways = nodes(view).filter(n => n.props.className === 'pf8_way');
   assert.equal(ways.length, 3);
-  assert.deepEqual(ways.map(way => content(nodes(way).find(node => node.props.className === 'pf8_wayres'))), ['有现成的，替你装好', '一块不够，替你拼起来', '都没有，陪你做出来']);
+  assert.deepEqual(ways.map(way => content(nodes(way).find(node => node.props.className === 'pf8_wayres'))), ['一个插件就够', '需要几个，就拼起来', '缺的部分，一起做']);
   assert.match(content(ways[0]), /一个现成的插件/);
   assert.match(content(ways[1]), /几个现成的插件.*缺的那块，一起做/);
   assert.match(content(ways[2]), /一个新插件，一起做/);

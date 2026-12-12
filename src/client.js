@@ -3,10 +3,12 @@ import {parseStoredPlan} from './contracts.js';
 import { createOpportunityClient } from './opportunity-client.js';
 import { prepareCreatorDraft, supportsCreatorHost } from './creator-handoff.js';
 import { executeInWorkspace, inferWorkspace } from './workspace-execution.js';
+import { expertUserMessage, pendingExpertRevision, pendingExpertMessage } from './expert-session.js';
+import { changedInstallation, hybridReason, prefersExisting } from './execution-preparation.js';
 import { watchExecutionConversation } from './execution-conversation-view.js';
 import { createExecutionFileOpener, createExecutionPreviewSurface, executionPreviewTabInfoFactory, mirrorExecutionPreviewSlots, renderExecutionAssistant } from './execution-markdown.js';
 import { featuredCatalog } from './featured-catalog.js';
-import { getActiveCommunityCatalog, getCommunityEntry, rememberCommunityEntries, setActiveCommunityCatalog, setCommunityOverview } from './community-catalog.js';
+import { getActiveCommunityCatalog, getCommunityEntry, installedPluginMap, rememberCommunityEntries, setActiveCommunityCatalog, setCommunityOverview } from './community-catalog.js';
 import { communityPluginRequest, rememberReturnPoint, restoreReturnPoint } from './community-view.js';
 import { isNewerVersion, normalizeFeaturedPreferences, featuredTopics } from './featured.js';
 import { renderFeaturedView } from './featured-view.js';
@@ -25,6 +27,7 @@ export const inject = ['slots', 'layout', 'uiWorkspace', 'workspaces', 'sessions
 const PANEL = 'dsh-plugin-finder';
 const endpoint = '/api/plugin_finder/';
 const text = value => typeof value === 'string' ? value : '';
+const installedFacts = value => [...installedPluginMap(value).values()];
 const strings = value => Array.isArray(value) ? value.filter(item => typeof item === 'string') : [];
 const readable = value => typeof value === 'string' ? value : value?.label ?? value?.message ?? value?.status ?? '';
 const validIntent = value => value && ['goal', 'input', 'output'].every(key => typeof value[key] === 'string') && ['constraints', 'capabilities', 'queries'].every(key => Array.isArray(value[key]) && value[key].every(item => typeof item === 'string'));
@@ -169,6 +172,7 @@ export function createFinderController(ctx, options = {}) {
   let updatesReturnPoint = null;
   let communityRefreshTimer = null;
   let updatesPollTimer = null;
+  let updatesPollGeneration = 0;
   const catalogControllers = new Set();
   const catalogInstalls = new Map();
   let state = Object.freeze({
@@ -177,7 +181,7 @@ export function createFinderController(ctx, options = {}) {
     updatesOpen: false, updatesTab: 'updatable', updatesHighlightId: null, updatesSummary: null, updatesData: null, updatesBusy: '', updatesError: '',
     opportunity: null, opportunityBusy: '', opportunityError: '', opportunityEditing: false, opportunityFiles: [], opportunityDraft: null, productIntroVisible: false,
     execution: null, executionReference: null, executions: [], executionWorkspaceLabel: '',
-    expert: null, expertReference: null, expertPhase: '', expertError: '', expertVerification: null,
+    expert: null, expertAdoption: null, expertMessage: null, expertReference: null, expertPhase: '', expertError: '', expertVerification: null,
     expertAvailable: typeof ctx?.sessions?.create === 'function' && typeof ctx?.sessions?.retain === 'function' && typeof ctx?.sessions?.binding === 'function',
     creation: null, creationForm: null, creationDirty: false, localOnly: false, creatorAttempts: [], creatorHandoff: null, pendingCreatorRecord: null,
     conversation: [], followupText: '', followupWarning: '', followupPending: false, followupRetry: null, pendingOutcome: null,
@@ -197,11 +201,13 @@ export function createFinderController(ctx, options = {}) {
   const workspaceSnapshot = () => {
     try { return ctx.workspaces?.list?.getSnapshot(); } catch { return undefined; }
   };
+  let chosenWorkspace = null;
   const syncWorkspaces = () => {
     const value = workspaceSnapshot();
     const items = Array.isArray(value?.items) ? value.items.filter(item => typeof item?.workspaceId === 'string' && typeof item?.title === 'string') : [];
     const inferred = inferWorkspace(ctx, state.workspaceId);
-    const workspaceId = inferred?.workspaceId || (inferred?.reason === 'pending' && items.some(item => item.workspaceId === state.workspaceId) ? state.workspaceId : '');
+    const explicit = chosenWorkspace?.taskId && chosenWorkspace.taskId === state.taskId ? chosenWorkspace.workspaceId : null;
+    const workspaceId = explicit !== null ? (items.some(item => item.workspaceId === explicit) ? explicit : '') : inferred?.workspaceId || (inferred?.reason === 'pending' && items.some(item => item.workspaceId === state.workspaceId) ? state.workspaceId : '');
     const labelWorkspaceId = state.execution && executionSource?.taskId === state.taskId && executionSource?.revisionId === state.revisionId ? executionSource.workspaceId : workspaceId;
     const executionWorkspaceLabel = items.find(item => item.workspaceId === labelWorkspaceId)?.title || '';
     publish({ workspaces: items, workspacePhase: value?.phase === 'ready' ? 'ready' : 'pending', workspaceId, executionWorkspaceLabel, preservedTarget: state.preservedTarget?.workspaceId === workspaceId ? state.preservedTarget : null });
@@ -287,8 +293,8 @@ export function createFinderController(ctx, options = {}) {
       if (value?.tokenSavings && typeof value.tokenSavings === 'object') {
         publish({ tokenSavings: normalizeTokenSavings(value.tokenSavings) });
       }
-      if (Array.isArray(value?.installedPlugins)) {
-        publish({ installedPlugins: strings(value.installedPlugins) });
+      if (value?.installedPlugins !== undefined) {
+        publish({ installedPlugins: installedFacts(value.installedPlugins) });
       }
       if (value?.updatesSummary && typeof value.updatesSummary === 'object') {
         publish({ updatesSummary: value.updatesSummary });
@@ -309,8 +315,9 @@ export function createFinderController(ctx, options = {}) {
     }
   };
   const stopUpdatesPoll = () => {
+    updatesPollGeneration += 1;
     if (updatesPollTimer) {
-      globalThis.clearInterval?.(updatesPollTimer);
+      globalThis.clearTimeout?.(updatesPollTimer);
       updatesPollTimer = null;
     }
   };
@@ -319,6 +326,9 @@ export function createFinderController(ctx, options = {}) {
     const list = Array.isArray(data.items) ? data.items : [];
     return {
       available: Boolean(data.available),
+      checking: Boolean(data.checking),
+      checkError: text(data.checkError),
+      uncheckedCount: data.uncheckedCount || 0,
       totalCount: list.length,
       updatableCount: Number.isSafeInteger(data.updatableCount) ? data.updatableCount : 0,
       pendingRestartCount: Number.isSafeInteger(data.pendingRestartCount) ? data.pendingRestartCount : 0,
@@ -357,19 +367,33 @@ export function createFinderController(ctx, options = {}) {
     }
     return value;
   };
-  const scheduleUpdatesPoll = () => {
-    if (closed || updatesPollTimer || typeof globalThis.setInterval !== 'function') return;
-    updatesPollTimer = globalThis.setInterval(async () => {
-      if (closed) { stopUpdatesPoll(); return; }
+  const updateState = data => ({
+    updatesData: data, updatesSummary: summaryFromUpdatesStatus(data),
+    ...(data?.installedPlugins !== undefined ? { installedPlugins: installedFacts(data.installedPlugins) } : {}),
+  });
+  const scheduleUpdatesPoll = data => {
+    stopUpdatesPoll();
+    if (closed || !data || typeof globalThis.setTimeout !== 'function') return;
+    const active = data.checking || (data.activeRun && !data.activeRun.done);
+    const waiting = data.waitingForIdle || data.queuedIds?.length || (state.updatesOpen && data.sessionBusy);
+    if (!active && !waiting && !data.available && !data.checkError) return;
+    const generation = updatesPollGeneration;
+    const delay = active ? 600 : waiting ? 2500 : 30 * 60 * 1000;
+    updatesPollTimer = globalThis.setTimeout(async () => {
+      if (closed || generation !== updatesPollGeneration) return;
       try {
-        const data = await updatesRequest('updates-status');
-        if (closed) { stopUpdatesPoll(); return; }
-        publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data), updatesError: '' });
-        if (!data?.activeRun || data.activeRun.done) stopUpdatesPoll();
+        const next = await updatesRequest('updates-status');
+        if (closed || generation !== updatesPollGeneration) return;
+        publish(updateState(next));
+        scheduleUpdatesPoll(next);
       } catch {
-        stopUpdatesPoll();
+        if (closed || generation !== updatesPollGeneration) return;
+        const checkError = '核对中断，请重新检查。';
+        publish({ updatesError: checkError, updatesData: { ...state.updatesData, checking: false, checkError },
+          updatesSummary: { ...state.updatesSummary, checking: false, checkError } });
       }
-    }, 500);
+    }, delay);
+    updatesPollTimer?.unref?.();
   };
   const rememberCatalogReturnPoint = origin => {
     const focus = origin || globalThis.document?.activeElement;
@@ -542,6 +566,12 @@ export function createFinderController(ctx, options = {}) {
     if (!validSavedWorkflow(workflow)) throw handoffFailure('本机方案格式无法恢复，当前内容已保留。');
     const changed = state.taskId !== workflow.taskId || state.revisionId !== workflow.revisionId;
     const editor = storedEditor(workflow);
+    if (workflow.expertAdoption && (chosenWorkspace?.taskId !== workflow.taskId || state.expertAdoption?.rpcId !== workflow.expertAdoption.rpcId) &&
+        /(?:换|改|切|转|移|另一个).{0,16}工作区|工作区.{0,12}(?:换|改|切|转|移)|(?:change|switch|another).{0,16}workspace/iu.test(workflow.expertAdoption.note)) {
+      // The transcript does not bind a workspace id. Require the real picker,
+      // including after a restart. Never infer authority from a matching title.
+      chosenWorkspace = { taskId: workflow.taskId, workspaceId: '' };
+    }
     savedWorkflowSignature = workflow.taskId && workflow.revisionId ? workflowSignature(workflow) : null;
     publish({
       stage: workflow.stage, request: workflow.request, communityEntryId: text(workflow.communityEntryId) || null, intent: workflow.intent, plan: workflow.stage === 'plan' ? workflow.plan : null,
@@ -551,7 +581,8 @@ export function createFinderController(ctx, options = {}) {
       revisions: Array.isArray(workflow.revisions) ? workflow.revisions : [], feedback: Array.isArray(workflow.feedback) ? workflow.feedback : [], handoff: workflow.handoff ?? null,
       conversation: Array.isArray(workflow.conversation) ? workflow.conversation.filter(item => item && ['user', 'assistant'].includes(item.role) && typeof item.text === 'string' && typeof item.revisionId === 'string').slice(-600) : [],
       executions: Array.isArray(workflow.executions) ? workflow.executions : [],
-      ...(changed ? { execution: null, executionReference: null } : {}),
+      expertAdoption: workflow.expertAdoption ?? null,
+      ...(changed ? { execution: null, executionReference: null, scopeChange: '' } : {}),
       creation: workflow.creation ?? null, creationForm: editor ?? creationForm(workflow.creation), creationDirty: !!editor, localOnly: workflow.localOnly === true, creatorAttempts: workflow.creatorAttempts ?? [], creatorHandoff: workflow.creatorHandoff ?? null,
       origin: workflow.origin ?? null, modelLabel: text(workflow.model?.label) || state.modelLabel,
       ...(changed ? { feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, pendingCreatorRecord: null, followupRetry: null, pendingOutcome: null, ...readFollowup(workflow.taskId, workflow.revisionId), ...(workflow.stage === 'understand' ? readFollowupRecovery(workflow.taskId, workflow.revisionId) : {}) } : {}), pendingCreatorRecord: recoveryFor(workflow), ...extra,
@@ -629,16 +660,33 @@ export function createFinderController(ctx, options = {}) {
       if (signal?.aborted) stop();
     });
   };
+  // A supply recheck can leave a blueprint on a revision that actually ran via
+  // standard. Recover the bound session first, never infer a new action from the tab.
+  const savedExecution = workflow => (workflow.executions || []).findLast(item =>
+    item.provenance === 'local' && item.taskId === workflow.taskId &&
+    item.revisionId === workflow.revisionId && item.sessionId && ['create', 'use'].includes(item.kind));
+  const resumeView = workflow => {
+    const kind = savedExecution(workflow)?.kind;
+    if (kind) return kind === 'create' ? 'create' : 'find';
+    return workflow.creation ? 'create' : 'find';
+  };
   const resumeSavedExecution = () => {
     if (closed || operation || executionStarting || state.execution || !['find', 'create'].includes(state.view)) return false;
-    const kind = state.view === 'create' ? 'create' : 'use';
-    const attempt = [...state.executions].reverse().find(item => item.kind === kind && item.sessionId && item.provenance === 'local');
-    return attempt ? startExecution(kind, attempt) : false;
+    const attempt = savedExecution(state);
+    if (!attempt) return false;
+    const view = resumeView(state);
+    if (view !== state.view) publish({ view });
+    return startExecution(attempt.kind, attempt);
   };
   const startExecution = async (kind, resumeAttempt = null, continueCreated = false) => {
     if (closed || operation || executionStarting || !state.taskId || !state.revisionId) return false;
     if (kind === 'use' && (!state.plan || ['gap', 'hybrid'].includes(state.plan.kind))) return false;
+    if ((!resumeAttempt || continueCreated) && expertPending()) return false;
+    const expectedWorkspace = state.workspaceId;
     syncWorkspaces();
+    if (!resumeAttempt && expectedWorkspace !== state.workspaceId) {
+      publish({ error: '工作区已变化，请核对执行位置后再继续。' }); return false;
+    }
     const workspaceId = resumeAttempt?.workspaceId || state.workspaceId;
     if (!workspaceId || !workspaceSnapshot()?.items?.some(item => item.workspaceId === workspaceId)) { publish({ error: resumeAttempt ? '原任务工作区暂时无法读取，执行记录仍保留。' : '请选择这次任务使用的工作区。' }); return false; }
     if (!supportsCreatorHost(state.bootstrap?.hostVersion) || (typeof ctx.uiSession?.pendingInteractions?.getSnapshot !== 'function' && typeof ctx.uiSession?.sessionStatus?.getSnapshot !== 'function')) {
@@ -739,24 +787,64 @@ export function createFinderController(ctx, options = {}) {
     for (const stop of entry.stops.splice(0)) { try { stop(); } catch { /* release every observer */ } }
     try { entry.reference?.release?.(); } catch { /* already released */ }
   };
+  const expertKey = expert => 'dsh.plugin-finder.expert-message.' + expert.taskId + '.' + expert.sessionId;
+  const expertPending = () => {
+    if (state.expertPhase === 'opening') return true;
+    const pending = state.expert?.taskId === state.taskId && (pendingExpertRevision(state.expert, state.expertAdoption) ||
+      pendingExpertMessage(state.expertMessage, state.expertAdoption));
+    if (pending) publish({ error: '对话里有新的补充，请先核对最新方案。' });
+    return Boolean(pending);
+  };
+  const rememberExpertMessage = (expert, message) => {
+    if (!message || !expert || closed || state.taskId !== expert.taskId || state.expert?.sessionId !== expert.sessionId) return;
+    if (state.expertMessage?.rpcId === message.rpcId) return;
+    // Only retain text entered by the user. Tool calls, file contents, host
+    // context and assistant prose are not instructions for the next session.
+    const previous = state.expertMessage;
+    const combine = pendingExpertMessage(previous, state.expertAdoption);
+    const next = { rpcId: message.rpcId, note: combine ? previous.note + '\n' + message.note : message.note };
+    publish({ expertMessage: next });
+    try { draftStorage?.setItem(expertKey(expert), JSON.stringify(next)); } catch { /* still available until the task is closed */ }
+  };
+  let expertRefresh = 0;
   const refreshExpert = async taskId => {
     if (!taskId) return null;
+    const token = ++expertRefresh;
     const value = await executionPost('expert-state', { taskId });
-    if (closed || state.taskId !== taskId) return null;
+    if (closed || state.taskId !== taskId || token !== expertRefresh) return null;
     const expert = value?.expert && value.expert.taskId === taskId ? value.expert : null;
-    publish({ expert });
+    let message = state.expert?.sessionId === expert?.sessionId ? state.expertMessage : null;
+    if (expert && !message) try {
+      const cached = JSON.parse(draftStorage?.getItem(expertKey(expert)) || 'null');
+      if (typeof cached?.note === 'string' && typeof cached.rpcId === 'string') message = cached;
+    } catch { /* a broken draft never supplies permissions */ }
+    publish({ expert, expertMessage: message });
     return expert;
   };
   // Refresh the card when the expert calls the update tool or a turn ends; never poll.
   const watchExpertPlan = (binding, taskId) => {
     let seen = -1, timer = null;
+    const seenMessages = new Set();
     const count = () => {
       const entries = binding.eventSource?.getSnapshot?.()?.entries;
       if (!Array.isArray(entries)) return 0;
       let total = 0;
+      const messages = [];
       for (const entry of entries) {
         const event = entry?.event;
+        const message = entry?.type === 'event' && expertUserMessage(event);
+        if (message && !seenMessages.has(message.rpcId)) {
+          seenMessages.add(message.rpcId);
+          messages.push(message);
+        }
         if (entry?.type === 'event' && (event?.type === 'turn/end' || event?.type === 'tool/call' && event.data?.name === 'finder_plan_update')) total += 1;
+      }
+      // A conversation can hydrate in batches. Replay only the human turns
+      // after the last observed request, not already accepted older messages.
+      const anchor = state.expertMessage?.rpcId || state.expertAdoption?.rpcId;
+      const index = anchor ? messages.findLastIndex(message => message.rpcId === anchor) : -1;
+      if (state.taskId === taskId && (!anchor || index >= 0 || seen !== -1)) {
+        for (const message of messages.slice(index + 1)) rememberExpertMessage(state.expert, message);
       }
       return total;
     };
@@ -790,7 +878,7 @@ export function createFinderController(ctx, options = {}) {
     if (closed || !expertSupported() || state.taskId === expertTask) return;
     expertTask = state.taskId;
     releaseExpert();
-    publish({ expert: null, expertReference: null, expertPhase: '', expertError: '', expertVerification: null });
+    publish({ expert: null, expertMessage: null, expertReference: null, expertPhase: '', expertError: '', expertVerification: null });
     const taskId = expertTask;
     if (!taskId) return;
     void refreshExpert(taskId).catch(() => null).then(expert => expert && !closed && state.taskId === taskId
@@ -843,9 +931,17 @@ export function createFinderController(ctx, options = {}) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ categoryId, query, sort, filter, page, pageSize }),
       });
-      if (closed || signal?.aborted || !response?.ok) return null;
+      if (closed || signal?.aborted) return null;
+      if (!response?.ok) throw new Error('插件目录读取失败');
       const value = await response.json();
-      if (closed || signal?.aborted || !value || !Array.isArray(value.entries)) return null;
+      if (closed || signal?.aborted) return null;
+      if (!Array.isArray(value?.entries) || !Number.isSafeInteger(value.total) || value.total < 0
+        || !Number.isSafeInteger(value.pageSize) || value.pageSize < 1 || value.pageSize > 60
+        || value.pages !== Math.ceil(value.total / value.pageSize)
+        || !Number.isSafeInteger(value.page) || value.page < 1 || value.page > Math.max(value.pages, 1)
+        || value.entries.length !== Math.min(value.pageSize, value.total - (value.page - 1) * value.pageSize)
+        || value.entries.some(item => !item || !text(item.id))) throw new Error('插件目录返回不完整');
+      if (value.installedPlugins !== undefined) publish({ installedPlugins: installedFacts(value.installedPlugins) });
       rememberCommunityEntries(value.entries);
       if (value.overview && typeof value.overview === 'object') {
         setCommunityOverview(value.overview);
@@ -869,10 +965,11 @@ export function createFinderController(ctx, options = {}) {
         publish({
           bootstrap, bootstrapLoaded: true, modelLabel: text(value.model.label), storageWarning: warning,
           ...(overviewValue && typeof overviewValue === 'object' && Array.isArray(overviewValue.categories) ? { communityOverview: overviewValue } : {}),
-          ...(Array.isArray(installedValue) ? { installedPlugins: strings(installedValue) } : {}),
+          ...(installedValue !== undefined ? { installedPlugins: installedFacts(installedValue) } : {}),
           ...(updatesValue && typeof updatesValue === 'object' ? { updatesSummary: updatesValue } : {}),
           ...historyPatch(value), ...(warning ? { notice: warning } : {}),
         });
+        if (updatesValue) scheduleUpdatesPoll(updatesValue);
         if (firstRead && revision === 0 && draftRevision === revision && !state.request.trim() && state.stage === 'describe' && workflow) {
           if (validSavedWorkflow(workflow)) {
             applyWorkflow(workflow, { view: state.view, restoredFrom: '本机历史', notice: warning || '已恢复本机任务与方案，可继续安装或接续会话。' });
@@ -886,12 +983,12 @@ export function createFinderController(ctx, options = {}) {
       saveFollowup(text(value).slice(0, 1500));
       publish({ error: '', notice: '' });
     },
-    async submitFollowup() {
+    async submitFollowup(expertRevision) {
       if (closed || operation || state.followupPending) return false;
       const note = state.followupText.trim();
       if (!state.taskId || !state.revisionId || !note || note.length > 1500) { publish({ error: '请写下希望调整的地方，最多 1500 字。' }); return false; }
       const source = identity();
-      const edits = state.view === 'create' && state.creation ? JSON.parse(JSON.stringify(state.creationForm)) : null;
+      const edits = !expertRevision && state.view === 'create' && state.creation ? JSON.parse(JSON.stringify(state.creationForm)) : null;
       const previous = state.pendingOutcome || (state.plan ? { request: state.request, plan: state.plan, intent: state.intent, candidates: state.candidates, discovery: state.discovery, warnings: state.warnings, creation: state.creation, revisionNumber: state.revisionNumber } : null);
       const retry = state.followupRetry;
       const generation = ++searchGeneration;
@@ -910,7 +1007,7 @@ export function createFinderController(ctx, options = {}) {
           if (!success || !current()) return false;
         } else {
           const resumeRecommendation = retry?.taskId === source.taskId && retry.revisionId === source.revisionId && retry.note === note;
-          if (!resumeRecommendation && (!await this.refine(note) || !current())) return false;
+          if (!resumeRecommendation && (!await this.refine(note, expertRevision) || !current())) return false;
           const refined = identity(); draftKeys.push(refined);
           saveFollowup(note);
           const recovery = { ...refined, note, draftSource: resumeRecommendation ? retry.draftSource : source };
@@ -927,6 +1024,27 @@ export function createFinderController(ctx, options = {}) {
       } finally { if (current()) publish({ followupPending: false }); }
     },
     ensureExpert() { ensureExpert(); },
+    editExpertMessage(note) {
+      if (closed || operation || state.followupPending || !state.expertMessage || typeof note !== 'string') return;
+      publish({ expertMessage: { ...state.expertMessage, note, editing: true } });
+    },
+    async adoptExpert() {
+      if (closed || operation || state.followupPending || expertStarting || !state.expert) return false;
+      const expert = state.expert, source = identity(), message = state.expertMessage;
+      if (expert.taskId !== source.taskId) return false;
+      const note = (message?.note ?? expert.plan?.summary ?? '').trim();
+      if (!note || note.length > 1500) {
+        publish({ error: '请将本次要保留的补充精简到 1 至 1500 字。' }); return false;
+      }
+      const mark = { sessionId: expert.sessionId, planVersion: expert.planVersion, rpcId: message?.rpcId || '' };
+      saveFollowup(note);
+      const ok = await this.submitFollowup(mark);
+      if (ok && state.taskId === source.taskId && state.expertMessage?.rpcId === mark.rpcId) {
+        try { draftStorage?.removeItem(expertKey(expert)); } catch { /* the revision id prevents repeat adoption */ }
+      }
+      if (!ok && state.taskId === source.taskId) void refreshExpert(source.taskId).catch(() => null);
+      return ok;
+    },
     async startExpert() {
       if (closed || operation || state.followupPending || expertStarting) return false;
       const note = state.followupText.trim();
@@ -969,6 +1087,8 @@ export function createFinderController(ctx, options = {}) {
         const requestId = globalThis.crypto?.randomUUID?.() ?? `finder-expert-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
         const result = await binding.session.prompt([{ type: 'text', text: note }], 'queue', undefined, requestId);
         if (result?.ok !== true || result.value?.accepted !== true) throw handoffFailure('消息尚未确认送达专家会话，你的补充已保留。');
+        if (closed || state.taskId !== source.taskId || state.revisionId !== source.revisionId) return false;
+        rememberExpertMessage(expert, { note, rpcId: requestId });
         saveFollowup('');
         publish({ expertPhase: 'ready', notice: '' });
         void executionPost('expert-verify', { taskId: source.taskId }).then(value => { if (!closed && state.taskId === source.taskId) publish({ expertVerification: value?.verification ?? null }); }).catch(() => null);
@@ -1026,8 +1146,8 @@ export function createFinderController(ctx, options = {}) {
             else resolvedTab = 'uptodate';
           }
         }
-        publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data), updatesTab: resolvedTab, updatesBusy: '', updatesError: '' });
-        if (data?.activeRun && !data.activeRun.done) scheduleUpdatesPoll();
+        publish({ ...updateState(data), updatesTab: resolvedTab, updatesBusy: '', updatesError: '' });
+        scheduleUpdatesPoll(data);
         return true;
       } catch (error) {
         if (!closed) publish({ updatesBusy: '', updatesError: error?.safeForUser ? error.message : '暂时无法读取已装插件更新状态。' });
@@ -1048,14 +1168,17 @@ export function createFinderController(ctx, options = {}) {
     },
     async refreshUpdates() {
       if (closed) return false;
+      stopUpdatesPoll();
       publish({ updatesBusy: 'check', updatesError: '' });
       try {
         const data = await updatesRequest('updates-check', {});
         if (closed) return false;
-        publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data), updatesBusy: '' });
+        publish({ ...updateState(data), updatesBusy: '' });
+        scheduleUpdatesPoll(data);
         return true;
       } catch (error) {
-        if (!closed) publish({ updatesBusy: '', updatesError: error?.safeForUser ? error.message : '检查更新失败，请稍后重试。' });
+        if (!closed) publish({ updatesBusy: '', updatesData: { ...state.updatesData, checking: false, checkError: '核对中断' },
+          updatesSummary: { ...state.updatesSummary, checking: false, checkError: '核对中断' }, updatesError: error?.safeForUser ? error.message : '检查更新失败，请稍后重试。' });
         return false;
       }
     },
@@ -1065,9 +1188,9 @@ export function createFinderController(ctx, options = {}) {
       try {
         const res = await updatesRequest('updates-apply', { ...payload, background: true });
         if (closed) return false;
-        const data = res?.status || await updatesRequest('updates-status');
-        publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data), updatesBusy: '' });
-        if (data?.activeRun && !data.activeRun.done) scheduleUpdatesPoll();
+        const data = res?.status ? { ...res.status, installedPlugins: res.installedPlugins } : await updatesRequest('updates-status');
+        publish({ ...updateState(data), updatesBusy: '' });
+        scheduleUpdatesPoll(data);
         return true;
       } catch (error) {
         if (!closed) publish({ updatesBusy: '', updatesError: error?.safeForUser ? error.message : '更新未能开始，请稍后重试。' });
@@ -1078,7 +1201,7 @@ export function createFinderController(ctx, options = {}) {
       if (closed) return false;
       try {
         const data = await updatesRequest('updates-cancel', {});
-        if (!closed) publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data) });
+        if (!closed) { publish(updateState(data)); scheduleUpdatesPoll(data); }
         return true;
       } catch { return false; }
     },
@@ -1088,10 +1211,12 @@ export function createFinderController(ctx, options = {}) {
       try {
         const data = await updatesRequest('updates-rollback', { historyId });
         if (closed) return false;
-        publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data), updatesBusy: '' });
+        publish({ ...updateState(data), updatesBusy: '' });
+        scheduleUpdatesPoll(data);
         return true;
       } catch (error) {
-        if (!closed) publish({ updatesBusy: '', updatesError: error?.safeForUser ? error.message : '回退未完成，请稍后重试。' });
+        const latest = await updatesRequest('updates-status').catch(() => null);
+        if (!closed) publish({ ...(latest ? updateState(latest) : {}), updatesBusy: '', updatesError: error?.safeForUser ? error.message : '回退未完成，请核对更新记录。' });
         return false;
       }
     },
@@ -1114,7 +1239,8 @@ export function createFinderController(ctx, options = {}) {
       try {
         const data = await updatesRequest('updates-settings', patch || {});
         if (closed) return false;
-        publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data), updatesBusy: '' });
+        publish({ ...updateState(data), updatesBusy: '' });
+        scheduleUpdatesPoll(data);
         return true;
       } catch (error) {
         if (!closed) publish({ updatesBusy: '', updatesError: error?.safeForUser ? error.message : '保存自动更新设置失败。' });
@@ -1125,7 +1251,7 @@ export function createFinderController(ctx, options = {}) {
       if (closed || !packageName) return false;
       try {
         const data = await updatesRequest('updates-ignore', { packageName, version });
-        if (!closed) publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data) });
+        if (!closed) { publish(updateState(data)); scheduleUpdatesPoll(data); }
         return true;
       } catch { return false; }
     },
@@ -1138,26 +1264,31 @@ export function createFinderController(ctx, options = {}) {
       } catch { return false; }
     },
     async upgradeCatalogPlugin({ packageName, targetVersion }) {
-      if (closed || !packageName) return false;
+      if (closed || !packageName || state.catalogBusy) return false;
+      const generation = catalogGeneration;
       publish({ catalogBusy: 'install', catalogError: '' });
       try {
         const res = await updatesRequest('updates-apply', {
           items: [{ packageName, ...(targetVersion ? { targetVersion } : {}) }],
-          confirmSwitch: true,
-          confirmSelf: true,
           background: false,
         });
         if (closed) return false;
         const data = res?.status;
-        if (data) publish({ updatesData: data, updatesSummary: summaryFromUpdatesStatus(data) });
-        if (res?.queued) {
-          publish({ catalogBusy: '', catalogError: '当前有活跃会话运行中，已加入空闲队列，任务结束后将自动升级。' });
+        if (data) { publish(updateState({ ...data, installedPlugins: res.installedPlugins })); scheduleUpdatesPoll(data); }
+        if (generation !== catalogGeneration) return false;
+        const run = data?.activeRun;
+        if (res?.queued || (res?.started && run?.deferred)) {
+          publish({ catalogBusy: '', catalogError: '已加入空闲队列。会话结束后会继续升级，可到“已装与更新”查看进度。' });
           return true;
         }
-        await this.refreshCatalogPlugin();
-        return true;
+        if (!res?.started || !run?.done || !run.completedCount || run.failedCount || run.error) {
+          publish({ catalogBusy: '', catalogError: '升级未确认，请到“已装与更新”核对版本和恢复记录。' });
+          return false;
+        }
+        publish({ catalogBusy: '' });
+        return this.refreshCatalogPlugin();
       } catch (error) {
-        if (!closed) publish({ catalogBusy: '', catalogError: error?.safeForUser ? error.message : '升级未能完成，原有插件已保留。' });
+        if (!closed && generation === catalogGeneration) publish({ catalogBusy: '', catalogError: error?.safeForUser ? error.message : '升级未能确认，请到“已装与更新”核对版本。' });
         return false;
       }
     },
@@ -1235,23 +1366,24 @@ export function createFinderController(ctx, options = {}) {
         publish({ stage: 'plan', plan, candidates: value.candidates, catalogUpdatedAt: text(value.catalogUpdatedAt), discovery: value.discovery && typeof value.discovery === 'object' ? value.discovery : null, warnings: strings(value.warnings), modelLabel: text(value.model?.label) || state.modelLabel, feedbackSaved: false, handoffRequested: false, preservedTarget: null, storageWarning: warning, notice: warning });
       });
     },
-    startCreation(reason = '我希望围绕这份需求一起定制插件。') {
+    startCreation(reason = '我希望围绕这份需求一起定制插件。', trigger = 'user-customization') {
+      if (expertPending()) return Promise.resolve(false);
       if (!state.taskId || !state.revisionId || !state.plan) { publish({ error: '请先确认需求并完成一次插件匹配。' }); return Promise.resolve(false); }
-      return run('creation-start', 'creation-start', { ...identity(), trigger: 'user-customization', reason }, value => {
+      return run('creation-start', 'creation-start', { ...identity(), trigger, reason }, value => {
         ensureResponseIdentity(value); if (!value.workflow?.creation) throw handoffFailure('共创草案尚未生成，原方案仍已保存。');
         applyEnvelope(value, { view: 'create', notice: '' });
       });
     },
     async completeHybridPlan() {
       if (closed || operation || executionStarting || state.plan?.kind !== 'hybrid' || !state.taskId || !state.revisionId) return false;
-      const taskId = state.taskId;
-      if (!await this.startCreation('保留这份需求中已选的现成能力，只补齐明确缺失部分，并在当前工作区完成原任务。')) return false;
+      const taskId = state.taskId, approved = state;
+      if (!await this.startCreation(hybridReason, 'hybrid-completion')) return false;
       if (closed || operation || state.taskId !== taskId || !state.creation) return false;
       const answered = new Set((state.creation.answers || []).filter(answer => text(answer.answer).trim()).map(answer => answer.id));
       if ((state.creation.questions || []).some(question => !answered.has(question.id))) {
         publish({ view: 'create', notice: '还差一项会影响结果的信息，在这里补充即可。' }); return false;
       }
-      return this.createInWorkspace({preferExisting:true});
+      return this.createInWorkspace({ preferExisting: true, approved });
     },
     showCreation() { if (!closed && !operation && state.creation) { publish({ view: 'create' }); void resumeSavedExecution(); } },
     showCreationGuide() { if (!closed && !operation && !state.searching && state.plan) publish({ view: 'creation-guide', notice: '' }); },
@@ -1283,16 +1415,26 @@ export function createFinderController(ctx, options = {}) {
       this.editCreation({ answers: [...state.creationForm.answers.filter(item => item.id !== id), { id, answer: text(answer), assumed: false }] });
       return this.updateCreation(false, false);
     },
-    async createInWorkspace({preferExisting=false} = {}) {
+    async createInWorkspace({ preferExisting = prefersExisting(state.creation), approved = state } = {}) {
       if (closed || operation || executionStarting || !state.creation) return false;
       // One user action performs the internal save and supply check. A truly
       // missing answer stays on this page and does not submit an incomplete plan.
       if (state.creationDirty || state.creation.status !== 'ready' || state.creation.supply?.status !== 'current') {
         if (!await this.updateCreation(true, false)) return false;
       }
-      if (preferExisting && ['native', 'single', 'combo'].includes(state.plan?.kind)) return startExecution('use');
       if (state.creation?.status !== 'ready' || state.creation.supply?.status !== 'current') {
         publish({ error: '还有影响创建的事项需要补充，请在这里回答。' }); return false;
+      }
+      if (closed || operation || state.taskId !== approved.taskId) return false;
+      const useExisting = preferExisting && ['native', 'single', 'combo'].includes(state.plan?.kind);
+      const change = changedInstallation(approved, state);
+      if (change) {
+        publish({ view: 'create', notice: change + ' 尚未安装或执行。', scopeChange: change });
+        return false;
+      }
+      if (useExisting) {
+        publish({ view: 'find' });
+        return startExecution('use');
       }
       return startExecution('create');
     },
@@ -1365,7 +1507,8 @@ export function createFinderController(ctx, options = {}) {
     selectWorkspace(workspaceId) {
       if (!closed && !operation) {
         const nextId = state.workspaces.some(item => item.workspaceId === workspaceId) ? workspaceId : '';
-        publish({ workspaceId: nextId, error: '', notice: '', handoffRequested: false, preservedTarget: nextId === state.workspaceId ? state.preservedTarget : null });
+        chosenWorkspace = { taskId: state.taskId, workspaceId: nextId };
+        publish({ workspaceId: nextId, executionWorkspaceLabel: state.workspaces.find(item => item.workspaceId === nextId)?.title || '', error: '', notice: '', handoffRequested: false, preservedTarget: nextId === state.workspaceId ? state.preservedTarget : null });
       }
     },
     async handoff() {
@@ -1590,7 +1733,12 @@ export function createFinderController(ctx, options = {}) {
       draftRevision += 1; resetRevision = draftRevision; pendingFeaturedTransition = { draft };
       publish({ resetPending: true }); return clearStoredWorkflow();
     },
-    showFind() { if (!closed && !operation) { publish({ view: 'find' }); void resumeSavedExecution(); } },
+    showFind() {
+      if (closed || operation) return;
+      const view = state.view === 'home' || savedExecution(state) ? resumeView(state) : 'find';
+      publish({ view });
+      void resumeSavedExecution();
+    },
     // 打开独立的商店页，带回搜索词或分类；首页原来的滚动位置留给返回时还原（SPEC 5.6）。
     showCommunity(intent = null) {
       if (closed) return false;
@@ -1613,13 +1761,13 @@ export function createFinderController(ctx, options = {}) {
       return run('open', 'open', { taskId, ...(revisionId ? { revisionId } : {}) }, value => {
         if (value?.workflow?.taskId !== taskId || revisionId && value.workflow.revisionId !== revisionId) throw handoffFailure('返回的历史方案与所选版本不一致，当前内容已保留。');
         draftRevision += 1;
-        applyEnvelope(value, { view: value.workflow.creation ? 'create' : 'find', restoredFrom: value.workflow.origin ? '从备份恢复的历史' : '本机历史', notice: '已打开历史方案；来源和搜索时间沿用当时记录，没有重新搜索或调用模型。', feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null });
+        applyEnvelope(value, { view: resumeView(value.workflow), restoredFrom: value.workflow.origin ? '从备份恢复的历史' : '本机历史', notice: '已打开历史方案；来源和搜索时间沿用当时记录，没有重新搜索或调用模型。', feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null });
       });
     },
-    refine(feedback) {
+    refine(feedback, expertRevision) {
       const note = text(feedback).trim();
       if (!state.taskId || !state.revisionId || !note || note.length > 1500) { publish({ error: '请填写 1—1500 字的调整意见，原方案与反馈会保留。' }); return Promise.resolve(false); }
-      return run('refine', 'refine', { ...identity(), feedback: note }, value => {
+      return run('refine', 'refine', { ...identity(), feedback: note, ...(expertRevision ? { expertRevision } : {}) }, value => {
         ensureResponseIdentity(value);
         if (value?.workflow?.stage !== 'understand') throw handoffFailure('调整后的需求未能确认，原方案已保留。');
         applyEnvelope(value, { view: 'find', restoredFrom: '', notice: '已根据调整意见生成新版本，请先核对理解，再确认搜索。旧方案与反馈保留在历史版本中。', feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null });

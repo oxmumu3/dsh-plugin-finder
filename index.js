@@ -10,7 +10,7 @@ import {withOwnedDomains} from './src/lifecycle.js';
 import {createTelemetry} from './src/telemetry.js';
 import {withTelemetryApi} from './src/telemetry-api.js';
 import {COLLECTOR_URL,CLIENT_VERSION} from './src/telemetry-config.js';
-import {createRuntimeContextReader} from './src/runtime-context.js';
+import {createRuntimeContextReader,createInstalledPluginsReader} from './src/runtime-context.js';
 import {createPluginInstaller,createPluginInventoryReader} from './src/plugin-installation.js';
 import {createCatalogDetailResolver,catalogArchiveRoot,catalogEntryRevision} from './src/catalog-detail.js';
 import {createCatalogInventoryReader} from './src/catalog-inventory.js';
@@ -93,13 +93,8 @@ export async function apply(ctx){
   await updateManager.init().catch(()=>{});
   const onPlanValidationIssue=issue=>{const safe=safePlanValidationIssue(issue);if(safe)try{ctx.logger?.info?.('finder.plan_validation_issue '+JSON.stringify(safe));}catch{}};
   const runtimeContext=createRuntimeContextReader(ctx,{signal:lifetime.signal});
-  const readInstalledPlugins=async signal=>{
-    try{
-      const rt=await runtimeContext({signal});
-      return Array.isArray(rt?.plugins)?rt.plugins.filter(p=>p&&p.installed===true&&p.enabled===true&&typeof p.name==='string').map(p=>p.name):[];
-    }catch{return [];}
-  };
-  core=createFinderService({discovery,model,feedbackStore,workflowStore,historyStore,searchHistoryStore,telemetry,onPlanValidationIssue,hostVersion:getDshRuntimeVersion(),runtimeContext,readInstalledPlugins,preparePlugins:createPluginInstaller(ctx,{signal:lifetime.signal})});
+  const readInstalledPlugins=createInstalledPluginsReader(ctx,{signal:lifetime.signal});
+  core=createFinderService({readExpert:taskId=>experts.state({taskId}).expert,discovery,model,feedbackStore,workflowStore,historyStore,searchHistoryStore,telemetry,onPlanValidationIssue,hostVersion:getDshRuntimeVersion(),runtimeContext,readInstalledPlugins,preparePlugins:createPluginInstaller(ctx,{signal:lifetime.signal})});
   const opportunityStore={read:async()=>JSON.parse((await opportunityHandle.global.get()).serialized),write:value=>opportunityHandle.global.set({serialized:JSON.stringify(value)})};
   const installations=catalogHandle.table('installations');
   const catalogService=createCatalogInstallService({
@@ -160,12 +155,13 @@ export async function apply(ctx){
   const baseService={...creatorApi,...expertApi,...withOpportunityApi(withTelemetryApi(core,telemetry),{model,store:opportunityStore,historyStore,readWorkspaceContext:createOpportunityContextReader(ctx,{signal:lifetime.signal})}),
     catalogDetail:body=>catalogService.detail(body),catalogInstall:body=>catalogService.install(body),catalogStatus:body=>catalogService.status(body)};
   const savingsWrapped=Object.fromEntries(['history','open','reset','importBackup','feedback','handoff','creatorClaim','creatorRecord','executionClaim','executionPrepare','executionSubmitClaim','executionCancelClaim','executionRecord','catalogInstall','catalogStatus'].filter(key=>typeof baseService[key]==='function').map(key=>[key,withTokenSavings(baseService[key].bind(baseService))]));
+  const withInventory=async(result,signal)=>({...await result,installedPlugins:await readInstalledPlugins(signal)});
   const service={...baseService,...savingsWrapped,
-    updatesStatus:body=>updateManager.status(body),
-    updatesCheck:body=>updateManager.scan({force:true,signal:body?.signal}),
-    updatesApply:body=>updateManager.applyUpdates(body),
+    updatesStatus:body=>withInventory(updateManager.status(body),body?.signal),
+    updatesCheck:body=>withInventory(updateManager.scan({force:true,signal:body?.signal}),body?.signal),
+    updatesApply:body=>withInventory(updateManager.applyUpdates(body),body?.signal),
     updatesCancel:()=>updateManager.cancelActive(),
-    updatesRollback:body=>updateManager.rollback(body),
+    updatesRollback:body=>withInventory(updateManager.rollback(body),body?.signal),
     updatesBrief:body=>updateManager.summarizeBrief(body),
     updatesSettings:body=>updateManager.updateSettings(body),
     updatesIgnore:body=>updateManager.setIgnored(body),
@@ -191,6 +187,7 @@ export async function apply(ctx){
       if(!body||typeof body!=='object'||Array.isArray(body))throw new FinderError('INVALID_INPUT');
       await communityRefresher.init().catch(()=>{});
       const installedPlugins=body.filter==='installed'?await readInstalledPlugins(body.signal):null;
+      if(body.filter==='installed'&&!installedPlugins)throw new FinderError('PLUGIN_INSTALL_UNAVAILABLE');
       return{
         ...browseCommunity({
           categoryId:typeof body.categoryId==='string'?body.categoryId:'',
@@ -202,10 +199,11 @@ export async function apply(ctx){
           pageSize:body.pageSize,
         }),
         overview:getCommunityOverview(),
+        ...(installedPlugins?{installedPlugins}:{}),
       };
     },
     communitySnapshot:()=>communityRefresher.snapshot()};
-  const agentModel=createAgentModelAdapter(model,{readRuntime:createRuntimeContextReader(ctx,{signal:lifetime.signal})});
+  const agentModel=createAgentModelAdapter(model);
   const agentService=createAgentFinderService({
     readInstalled:createPluginInventoryReader(ctx,{archiveRoot}),
     store:{read:id=>requests.get(id),write:row=>requests.put(row.id,agentRequestRow.parse(row))},
@@ -213,6 +211,7 @@ export async function apply(ctx){
       historyStore:requestHistory,
       searchHistoryStore,
       model:agentModel,
+      readInstalledPlugins,
       onPlanValidationIssue,
       discovery:{search:request=>discovery.search(request),searchSelected:request=>discovery.searchSelected(request)},
       hostVersion:getDshRuntimeVersion(),runtimeContext:createRuntimeContextReader(ctx,{signal:lifetime.signal}),

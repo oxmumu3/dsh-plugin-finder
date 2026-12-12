@@ -13,17 +13,17 @@ export const HOME_EXAMPLES = Object.freeze([
 
 // 说完之后会给的三种办法：只说形状，不点名任何插件，也不挂在某一句例句下面（SPEC 5.1）。
 export const HOME_WAYS = Object.freeze([
-  { res: '有现成的，替你装好', blocks: [{ kinds: ['have'], label: '一个现成的插件' }] },
+  { res: '一个插件就够', blocks: [{ kinds: ['have'], label: '一个现成的插件' }] },
   {
-    res: '一块不够，替你拼起来',
+    res: '需要几个，就拼起来',
     blocks: [{ kinds: ['have', 'have'], label: '几个现成的插件' }, { kinds: ['build'], label: '缺的那块，一起做' }],
   },
-  { res: '都没有，陪你做出来', blocks: [{ kinds: ['build'], label: '一个新插件，一起做' }] },
+  { res: '缺的部分，一起做', blocks: [{ kinds: ['build'], label: '一个新插件，一起做' }] },
 ]);
 
 // 图例只列这一页实际出现的样子；顺序固定，看起来才像同一套记号。
 export const HOME_LEGEND = Object.freeze([
-  { kind: 'have', text: '现成的，能直接用' },
+  { kind: 'have', text: '现成的，使用前核对' },
   { kind: 'build', text: '还没有，要一起做' },
   { kind: 'done', text: '已经做成了' },
   { kind: 'seen', text: '装着的，或看过没选的' },
@@ -54,9 +54,9 @@ export function legoLabel({ h, Lego, kind, label, mono = true }) {
 
 export function renderLegend({ h, Lego }) {
   const rows = [
-    { kind: 'done', text: '本机已装好' },
-    { kind: 'have', text: '社区现成可直装' },
-    { kind: 'build', text: '还没现成的，陪你一起做' },
+    { kind: 'done', text: '本机已激活' },
+    { kind: 'have', text: '社区现成，使用前核对' },
+    { kind: 'build', text: '需要补齐' },
   ];
   return h('div', { className: 'pf8_color_legend', 'aria-label': '积木三色含义' },
     ...rows.map(item => h('span', { key: item.kind, className: 'pf8_legend_item' },
@@ -82,7 +82,7 @@ export function renderExamples({ h, Lego, onPick, onStore, disabled }) {
         onClick: () => onPick?.(say),
         'aria-label': `把「${say}」填进输入框`,
       }, say))),
-    h('p', { className: 'pf8_waylead' }, '说完之后，我会这样办'),
+    h('p', { className: 'pf8_waylead' }, '确实需要插件时'),
     h('div', { className: 'pf8_ways' }, ...ways));
 }
 
@@ -97,11 +97,15 @@ export function renderMine({ h, installed, updatesSummary = null, onOpenUpdates 
     const isAttn = item => item.hasUpdate && (item.sourceKind === 'file' || item.startupCritical || item.selfUpdate || item.incompatibleReason);
     const attnCount = updatableItems.filter(isAttn).length;
     const haveCount = Math.max(0, updatableCount - attnCount);
-    const okCount = Math.max(1, summaryItems.length - updatableCount);
+    const pending = updatesSummary.checking || !updatesSummary.lastCheckedAt;
+    const incomplete = updatesSummary.checkError || updatesSummary.uncheckedCount > 0;
+    const label = updatesSummary.checkError ? '核对失败' : updatesSummary.checking ? '正在核对…'
+      : updatableCount ? updatableCount + ' 个有新版' : pending ? '尚未核对' : incomplete ? '部分未核对' : '暂无可用更新';
+    const okCount = Math.max(0, summaryItems.length - updatableCount - (updatesSummary.uncheckedCount || 0));
     return h('aside', { className: 'pf8_mine pf8_upd_card', 'aria-label': '你的 DSH 现在装着的插件' },
       h('div', { className: 'pf8_upd_card_hd' },
         h('b', null, '本机已装 ', h('span', { className: 'tnum' }, String(summaryItems.length)), ' 个'),
-        h('span', { className: updatableCount > 0 ? '' : 'is_calm' }, updatableCount > 0 ? `${updatableCount} 个有新版` : '全部已是最新')),
+        h('span', { className: updatableCount > 0 ? '' : 'is_calm' }, label)),
       h('div', { className: 'pf8_meter', 'aria-hidden': 'true' },
         h('span', { className: 'm-ok', style: { flex: okCount } }),
         haveCount > 0 ? h('span', { className: 'm-have', style: { flex: haveCount } }) : null,
@@ -123,22 +127,20 @@ export function renderMine({ h, installed, updatesSummary = null, onOpenUpdates 
               item.sourceKind === 'file' ? h('small', { style: { color: 'var(--ink3)' } }, ' (.tgz)') : null),
             h('span', { className: 'ver tnum' }, `${item.installed || ''} → ${item.targetVersion || ''}`));
           }))
-        : h('p', { className: 'pf8_upd_calm_note' }, '后台每 30 分钟静默巡检，有兼容新版会在这里点名提醒。'),
+        : h('p', { className: 'pf8_upd_calm_note' }, incomplete ? '打开更新页重新检查。私有和来源不明的本地包不联网查名。' : '后台每 30 分钟核对一次，有兼容新版会在这里提醒。'),
       h('button', {
         type: 'button',
         className: `pf8_mine_cta${updatableCount > 0 ? '' : ' is_calm'}`,
         onClick: () => onOpenUpdates(),
       }, updatableCount > 0 ? '查看更新与一键升级 ›' : '管理已装插件与记录 ›'));
   }
-  const list = items(installed).filter(name => text(name).trim());
+  const list = items(installed).map(item => text(item?.name || item)).filter(name => name.trim());
   if (!list.length) return null;
   return h('aside', { className: 'pf8_mine pf8_upd_card', 'aria-label': '你的 DSH 现在装着的插件' },
     h('div', { className: 'pf8_upd_card_hd' },
       h('b', null, '本机已装 ', h('span', { className: 'tnum' }, String(list.length)), ' 个')),
-    h('div', { className: 'pf8_meter', 'aria-hidden': 'true' },
-      h('span', { className: 'm-ok', style: { flex: list.length } })),
     h('p', { className: 'pf8_upd_calm_note' },
       list.slice(0, 3).join(' · '),
       list.length > 3 ? ` 等 ${list.length} 款` : '',
-      '，做新方案时优先直接复用。'));
+      '，使用前会核对版本和激活状态。'));
 }

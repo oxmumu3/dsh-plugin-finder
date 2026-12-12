@@ -36,7 +36,7 @@ export function parseRefinedCreation(raw,candidates){
 }
 export function parseTrigger(input,candidates,code='INVALID_INPUT'){
  const kind=input.trigger;
- if(!['user-customization','evidence-gap'].includes(kind))fail(code);
+ if(!['user-customization','evidence-gap','hybrid-completion'].includes(kind))fail(code);
  const reason=text(input.reason??(kind==='user-customization'?'用户主动选择定制；未断言市场没有供给。':''),1600,code);
  const evidence=array(input.evidence??[],8,code).map(item=>{
   exact(item,['pluginId','field','quote'],code);const pluginId=identifier(item.pluginId,code),quote=text(item.quote,2000,code);if(!['limitations','documentation.text'].includes(item.field))fail(code);

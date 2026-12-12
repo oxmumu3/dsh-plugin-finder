@@ -4,6 +4,28 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
+import { gzipSync } from 'node:zlib';
+import { pathToFileURL } from 'node:url';
+import { createFinderController } from '../src/client.js';
+
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function localArchive(t, name = '@oxmumu3/dsh-family-assistant', version = '0.2.9') {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'finder-upd-tar-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const archive = path.join(root, 'family.tgz');
+  const member = (file, body) => {
+    const header = Buffer.alloc(512);
+    header.write('package/' + file);
+    header.write(Buffer.byteLength(body).toString(8).padStart(11, '0'), 124);
+    header.fill(32, 148, 156);
+    header[156] = 48;
+    header.write(header.reduce((a, b) => a + b, 0).toString(8).padStart(6, '0') + '\0 ', 148);
+    return Buffer.concat([header, Buffer.from(body), Buffer.alloc((512 - Buffer.byteLength(body) % 512) % 512)]);
+  };
+  const manifest = JSON.stringify({ name, version, dsh: { bundle: { patch: './cordis.patch.yml' } } });
+  await writeFile(archive, gzipSync(Buffer.concat([member('package.json', manifest), member('cordis.patch.yml', '[]\n'), Buffer.alloc(1024)])));
+  return pathToFileURL(archive).href;
+}
 
 import { createPluginUpdateManager } from '../src/plugin-updates.js';
 import { createUpdatesView, isAttentionItem, hasActionableUpdate } from '../src/updates-view.js';
@@ -218,9 +240,10 @@ test('performs serial batch update via updateBundle, fallback remove+install, tr
 });
 
 test('file: .tgz switch requires confirmSwitch and rolls back to original .tgz on install failure', async t => {
+  const source = await localArchive(t);
   const { ctx, state, calls } = createFakeCtx({
     profileDir: null,
-    bundles: [{ name: '@oxmumu3/dsh-family-assistant', installed: true, enabled: true, version: '0.2.9', source: 'file:/tmp/family-0.2.9.tgz' }],
+    bundles: [{ name: '@oxmumu3/dsh-family-assistant', installed: true, enabled: true, version: '0.2.9', source }],
     managerOverrides: {
       installBundle: async spec => {
         calls.push({ op: 'installBundle', spec });
@@ -243,9 +266,10 @@ test('file: .tgz switch requires confirmSwitch and rolls back to original .tgz o
 
   const res = await mgr.applyUpdates({ items: [{ packageName: '@oxmumu3/dsh-family-assistant' }], confirmSwitch: true });
   assert.equal(res.status.activeRun.failedCount, 1);
-  assert.ok(calls.some(c => c.op === 'installBundle' && c.spec === 'file:/tmp/family-0.2.9.tgz'));
+  assert.ok(calls.some(c => c.op === 'installBundle' && c.spec === source));
   assert.equal(state.bundles[0].installed, true);
-  assert.equal(state.bundles[0].source, 'file:/tmp/family-0.2.9.tgz');
+  assert.equal(state.bundles[0].source, source);
+  assert.equal(res.status.activeRun.results[0].originalVerified, true);
 });
 
 test('self-update must run alone and requires confirmSelf', async t => {
@@ -550,9 +574,10 @@ test('places up-to-date selfUpdate package in 已是最新 rather than 需留意
 });
 
 test('queued file: .tgz switch preserves confirmSwitch across idle drain', async t => {
+  const source = await localArchive(t);
   const { ctx, bus, state } = createFakeCtx({
     profileDir: null,
-    bundles: [{ name: '@oxmumu3/dsh-family-assistant', installed: true, enabled: true, version: '0.2.9', source: 'file:/tmp/family-0.2.9.tgz' }],
+    bundles: [{ name: '@oxmumu3/dsh-family-assistant', installed: true, enabled: true, version: '0.2.9', source }],
   });
   const fetchImpl = async () => Response.json({
     'dist-tags': { latest: '0.2.12' },
@@ -574,4 +599,218 @@ test('queued file: .tgz switch preserves confirmSwitch across idle drain', async
   assert.equal(state.bundles[0].version, '0.2.12');
   assert.equal(after.items.find(i => i.id === '@oxmumu3/dsh-family-assistant').sourceKind, 'npm');
   assert.equal(after.queuedIds.length, 0);
+});
+
+const demoBundle = (name = 'dsh-demo', enabled = true) => ({ name, source: name + '@1.0.0', enabled, installed: true, version: '1.0.0', update: 'registry' });
+function offline(t, options = {}) {
+  const { bundles = [demoBundle()], managerOverrides, ...overrides } = options;
+  const fake = createFakeCtx({ profileDir: null, bundles, managerOverrides: {
+    listVersions: async () => ({ status: 'listed', versions: [{ version: '1.0.1', bundle: true }] }), ...managerOverrides,
+  } });
+  const mgr = createPluginUpdateManager({ ctx: fake.ctx, store: createMemoryStore(), idleQuietMs: 5,
+    hostVersion: '0.2.3-alpha.2', allowNetworkInTests: true, fetchImpl: async () => ({ ok: false }), ...overrides });
+  t.after(() => mgr.close());
+  return { ...fake, mgr };
+}
+const auto = { mode: 'auto', scope: 'trusted', trustedPackages: ['dsh-demo', 'dsh-second'] };
+
+test('never queries a private manifest or an unspecified local source, even on manual refresh', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'finder-source-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const name = '@oxmumu3/dsh-family-assistant';
+  const folder = path.join(dir, 'node_modules', name);
+  await mkdir(folder, {recursive:true});
+  await writeFile(path.join(folder, 'package.json'), JSON.stringify({name, version:'1.0.0', private:true}));
+  const calls = [];
+  const { ctx } = createFakeCtx({ profileDir:dir, bundles:[
+    { ...demoBundle(name), source: 'file:/tmp/local.tgz' },
+    { ...demoBundle('local-sample'), source: 'file:/tmp/sample.tgz' },
+    { ...demoBundle('other-sample'), update: undefined, source: '' },
+    { ...demoBundle('git-sample'), update:'git', source:'github:demo/sample' },
+  ], managerOverrides:{listVersions: async name => { calls.push(name); }} });
+  const {mgr}=offline(t,{ctx,fetchImpl:async url=>{calls.push(url);return {ok:false}}});
+  await mgr.summary({triggerBackground:true});
+  const result=await mgr.scan({force:true});
+  assert.equal(result.items.length,4);
+  assert.ok(result.items.every(p=>p.sourceKind==='file-private'));
+  assert.deepEqual(calls,[]);
+  await assert.rejects(mgr.applyUpdates({items:[{packageName:name,targetVersion:'1.0.1'}]}),{code:'PLUGIN_INSTALL_CONFLICT'});
+});
+
+test('missing archive aborts before removal, double failure preserves both errors and supports verified recovery', async t => {
+  const name = '@oxmumu3/dsh-family-assistant';
+  const source = await localArchive(t, name, '1.0.0');
+  let recovering = false;
+  const {mgr, state, calls} = offline(t, {
+    bundles: [{ ...demoBundle(name, false), source: source + '.missing.tgz', update: undefined }],
+    fetchImpl: async () => Response.json({versions:{'1.0.1':{name,version:'1.0.1',dsh:{bundle:{patch:'./cordis.patch.yml'}}}}}),
+    managerOverrides: { installBundle: async (spec, opts) => {
+      if (!recovering) return { application:'failed', error:{diagnostic:spec === source ? 'restore failed' : 'registry failed'} };
+      assert.equal(spec,source);
+      Object.assign(state.bundles[0], {installed:true,enabled:opts.enabled,source});
+      return {application:'applied'};
+    } },
+  });
+  const run = async () => { await mgr.scan({force:true}); return mgr.applyUpdates({items:[name],confirmSwitch:true}); };
+  assert.equal((await run()).status.activeRun.failedCount,1);
+  assert.equal(calls.length,0);
+  state.bundles[0].source=source;
+  const {status} = await run();
+  assert.equal(state.bundles[0].installed,false);
+  assert.equal(status.history[0].recoveryPending,true);
+  const view=createUpdatesView(React)({state:{updatesData:status},controller:{}});
+  assert.match(text(view),/registry failed/);
+  assert.match(text(view),/restore failed/);
+  assert.doesNotMatch(text(view),/已回滚|已恢复/);
+  recovering=true;
+  await mgr.rollback({historyId:status.history[0].id});
+  assert.equal(state.bundles[0].installed,true);
+  assert.equal(state.bundles[0].enabled,false);
+});
+
+test('explicit rollback retains disabled state and stops automatic reinstallation of that version', async t => {
+  const {mgr,state,calls,ctx}=offline(t,{bundles:[demoBundle('dsh-demo', false)]});
+  const manager=ctx.get('pluginManager'),install=manager.installBundle;
+  manager.installBundle=async (spec,opts)=>{assert.equal(opts.enabled,false);return install(spec)};
+  await mgr.scan();
+  await mgr.updateSettings(auto);
+  await pause(30);
+  await mgr.waitForIdleWork();
+  const row=(await mgr.status()).history[0];
+  await mgr.rollback({historyId:row.id});
+  await pause(30);
+  assert.equal(state.bundles[0].enabled,false);
+  assert.equal(state.bundles[0].version,'1.0.0');
+  assert.equal(calls.filter(c=>c.op==='updateBundle').length,1);
+  assert.equal((await mgr.status()).items[0].ignoredVersion,'1.0.1');
+});
+
+test('pause between packages when a session starts and resume only after quiet', async t=>{
+  const {mgr,ctx,bus,calls}=offline(t,{bundles:[demoBundle(),demoBundle('dsh-second')]});
+  const host=ctx.get('pluginManager'),update=host.updateBundle;
+  host.updateBundle=async (name,v)=>{
+    if(name==='dsh-demo')bus.emit('agent/status',{sessionId:'active',status:'running'});
+    return update(name,v);
+  };
+  await mgr.scan();
+  await mgr.updateSettings(auto);
+  await pause(25);await mgr.waitForIdleWork();
+  assert.equal(calls.length,1);
+  assert.equal((await mgr.status()).sessionBusy,true);
+  bus.emit('agent/status',{sessionId:'active',status:'idle'});
+  await pause(25);await mgr.waitForIdleWork();
+  assert.equal(calls.length,2);
+});
+
+test('host throws and host refuses both reach a terminal state without auto-retry loops', async t=>{
+  for(const throws of [true,false]){
+    let count=0;
+    const {mgr}=offline(t,{managerOverrides:{updateBundle:async()=>{count++;if(throws)throw Error('interrupted');return {result:{application:'failed'}};}}});
+    await mgr.scan();
+    await mgr.updateSettings(auto);
+    await pause(35);await mgr.waitForIdleWork();
+    assert.equal(count,1);
+    assert.equal((await mgr.status()).activeRun.done,true);
+    const manual=await mgr.applyUpdates({items:['dsh-demo']});
+    assert.equal(manual.status.activeRun.failedCount,1);
+    assert.equal(count,2);
+  }
+});
+
+test('home marks initial scan pending, refreshes after TTL and clears the manual checking flag', async t=>{
+  let now=100000000,version='1.0.1',checks=0;
+  const {mgr}=offline(t,{now:()=>now,managerOverrides:{listVersions:async()=>{checks++;return {status:'listed',versions:[{version,bundle:true}]};}}});
+  const initial=await mgr.summary({triggerBackground:true});
+  assert.equal(initial.checking,true);
+  await mgr.scan();
+  assert.equal((await mgr.status()).updatableCount,1);
+  now+=3600*1000;version='1.0.2';
+  await mgr.summary({triggerBackground:true});
+  await mgr.scan();
+  assert.equal((await mgr.status()).items[0].targetVersion,version);
+  assert.equal(checks,2);
+  const checked=await mgr.scan({force:true});
+  assert.equal(checked.checking,false);
+  const tree=createUpdatesView(React)({state:{updatesData:checked},controller:{}});
+  assert.equal(nodes(tree).find(n=>n.type==='button'&&text(n)==='重新检查').props.disabled,false);
+});
+
+test('detail page does not manufacture source or self approvals, and file-based self-update obtains both', async t=>{
+  const payloads=[];
+  const c=createFinderController({}, {fetch:async (url,opts)=>{payloads.push(JSON.parse(opts.body));return Response.json({started:false})}});
+  t.after(()=>c.close());
+  await c.upgradeCatalogPlugin({packageName:'dsh-demo',targetVersion:'1.0.1'});
+  assert.equal(payloads.length,1);
+  assert.ok(!payloads[0].confirmSelf && !payloads[0].confirmSwitch);
+  let confirm,request;
+  const item={...demoBundle(),id:'@oxmumu3/dsh-plugin-finder',source:'file:/example.tgz',sourceKind:'file',selfUpdate:true,installed:'1.0.0',latestVersion:'1.0.1'};
+  const view=createUpdatesView(React)({state:{updatesTab:'attention',updatesData:{items:[item]}},controller:{applyUpdates:r=>{request=r}},onRequestConfirm:spec=>{confirm=spec}});
+  nodes(view).find(n=>n.type==='button'&&text(n)==='单独更新自身').props.onClick();
+  assert.ok(!request);
+  assert.match(confirm.title,/单独更新.*npm/);
+  confirm.onConfirm();
+  assert.equal(request.confirmSelf,true);
+  assert.equal(request.confirmSwitch,true);
+});
+
+test('successful foreground update refreshes the open detail and clears its busy state', async t => {
+  const calls = [];
+  const c = createFinderController({}, { fetch: async url => {
+    const path = url.split('/').at(-1);
+    calls.push(path);
+    if (path === 'updates-apply') return Response.json({
+      started: true, status: { activeRun: { done: true, completedCount: 1, failedCount: 0 } },
+    });
+    return Response.json({
+      collection: 'featured', entryId: 'agent-twin', detailId: 'example',
+      requirements: [], limitations: [], installable: true,
+      installation: { status: 'ready', installed: true, enabled: true, active: true,
+        packageName: 'dsh-demo', version: path === 'catalog-status' ? '1.0.1' : '1.0.0' },
+    });
+  } });
+  t.after(() => c.close());
+  assert.equal(await c.showCatalogPlugin('featured', 'agent-twin'), true);
+  assert.equal(await c.upgradeCatalogPlugin({ packageName: 'dsh-demo', targetVersion: '1.0.1' }), true);
+  assert.deepEqual(calls, ['catalog-detail', 'updates-apply', 'catalog-status']);
+  assert.equal(c.getSnapshot().catalogBusy, '');
+  assert.equal(c.getSnapshot().catalogDetail.installation.version, '1.0.1');
+});
+
+test('queued detail update is not confused with an earlier failed run or a different detail', async t => {
+  let release;
+  const c = createFinderController({}, { fetch: async (url, opts) => {
+    if (url.endsWith('/updates-apply')) return new Promise(resolve => {
+      release = () => resolve(Response.json({ queued: true,
+        status: { activeRun: { done: true, failedCount: 1 }, queuedIds: ['dsh-demo'] } }));
+    });
+    return Response.json({
+      ...JSON.parse(opts.body), detailId: 'example', requirements: [], limitations: [], installable: true,
+      installation: { status: 'ready', installed: true, enabled: true, active: true },
+    });
+  } });
+  t.after(() => c.close());
+  assert.equal(await c.showCatalogPlugin('featured', 'agent-twin'), true);
+  const action = () => c.upgradeCatalogPlugin({ packageName: 'dsh-demo', targetVersion: '1.0.1' });
+  const first = action();
+  release();
+  assert.equal(await first, true);
+  assert.match(c.getSnapshot().catalogError, /空闲队列/);
+  const second = action();
+  assert.equal(await action(), false);
+  assert.equal(await c.showCatalogPlugin('featured', 'family-assistant'), true);
+  release();
+  assert.equal(await second, false);
+  assert.equal(c.getSnapshot().catalogError, '');
+  assert.equal(c.getSnapshot().catalogDetail.entryId, 'family-assistant');
+});
+
+test('updates clear previously reported installation facts when the host can no longer verify them', async t => {
+  const c = createFinderController({}, {fetch: async url => Response.json(url.endsWith('/updates-apply')
+    ? {started: true, status: {items: []}, installedPlugins: null}
+    : {items: [], installedPlugins: ['dsh-demo']})});
+  t.after(() => c.close());
+  await c.showUpdates();
+  assert.equal(c.getSnapshot().installedPlugins.length, 1);
+  await c.applyUpdates({items: ['dsh-demo']});
+  assert.deepEqual(c.getSnapshot().installedPlugins, []);
 });

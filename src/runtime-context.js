@@ -1,4 +1,5 @@
 import {isAbsolute,win32} from 'node:path';
+import {isBundleActive} from './plugin-installation.js';
 
 const PACKAGE='(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*';
 const VERSION='[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?';
@@ -82,5 +83,39 @@ export function createRuntimeContextReader(ctx,{signal:lifetime,timeoutMs=1500,m
       profile,plugins,pluginScope:wanted?'selected':'installed',matching:wanted?'exact-package':'unknown',pluginsComplete:complete,
       api:{service:'pluginManager',readMethods:['listBundles','listPlugins']},notes:[...notes],
     };
+  };
+}
+
+// Local-only UI inventory. Never expose profile paths, source strings or entry ids.
+// An absent activity report is unknown; selecting a bundle does not activate it.
+export function createInstalledPluginsReader(ctx,{signal:lifetime,timeoutMs=1500}={}){
+  return async signal=>{
+    const manager=optional(ctx,'pluginManager'),signals=[signal,lifetime];
+    if(typeof manager?.listBundles!=='function')return null;
+    const [bundles,plugins]=await Promise.all([
+      readBounded(()=>manager.listBundles(),signals,timeoutMs),
+      readBounded(()=>manager.listPlugins?.(),signals,timeoutMs),
+    ]);
+    if(!Array.isArray(bundles?.value))return null;
+    const records=new Map(),seen=new Set();
+    for(const row of bundles.value){
+      const name=row?.name;
+      if(!cleanString(name,214)||!packageName.test(name))continue;
+      if(seen.has(name)){
+        if(row.installed===true||records.has(name))records.set(name,{name});
+        continue;
+      }
+      seen.add(name);
+      if(row.installed!==true)continue;
+      const enabled=typeof row.enabled==='boolean'?row.enabled:null;
+      const current=cleanString(row.version,120)&&version.test(row.version)?row.version:'';
+      const npm=cleanString(row.source,512)?packageSpec.exec(row.source):null;
+      const complete=row.availability==='profile'&&!row.error;
+      const active=complete&&enabled===true&&Array.isArray(plugins?.value)&&Array.isArray(row.rows)&&row.rows.length
+        ?isBundleActive(row,plugins.value):null;
+      records.set(name,{name,version:current,enabled,active,
+        exactSource:Boolean(complete&&current&&npm?.[1]===name&&npm[2]===current)});
+    }
+    return [...records.values()];
   };
 }

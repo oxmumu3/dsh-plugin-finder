@@ -5,7 +5,7 @@ export const BRICK_PATH = 'M3 7H3.4V5.3a1.1 1.1 0 0 1 1.1-1.1h3a1.1 1.1 0 0 1 1.
 
 /** 每种状态的中文说明。颜色之外必须有文字，屏幕阅读器读这里。 */
 export const LEGO_LABELS = Object.freeze({
-  have: '现成的，能直接用',
+  have: '现成的，使用前核对',
   build: '还没有，要一起做',
   done: '已经做成了',
   seen: '装着的，或看过没选的',

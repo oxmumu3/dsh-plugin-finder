@@ -7,6 +7,7 @@ const PROTECTION = /泄露|删除|展示|打印|泄漏|记录|写.{0,6}日志|�
 const KEY_BAN_ZH = /(?:不要|禁止|不得|不能|不允许|拒绝|无需|无须|不需要|不想|不愿意|不再|不用|不)[^，；。]{0,30}(?:api[\s_-]*keys?|api\s*密钥|密钥|\btokens?\b|令牌|(?:第三方|外部|额外|新的?|其他)[^，；。]{0,6}(?:账户|账号))/i;
 const KEY_BAN_EN = /(?:\bno\b|\bwithout\b|\b(?:do|must|should)\s+not\b|\bdon['’]t\b)[^.;,]{0,45}(?:api[\s_-]*keys?|credentials?|tokens?|(?:third[- ]party|additional|extra|another)\s+accounts?)/i;
 const API_BAN = /(?:不要|禁止|不得|不能|不允许|拒绝|无需|无须|不需要|不想|不愿意|不再|不用|不)[^，；。]{0,12}(?:提供|配置|申请|购买|接入|使用|开通|绑定|连接|调用)[^，；。]{0,12}(?:(?:第三方|外部|额外|独立)[^，；。]{0,6})?\bapi\b/i;
+const DIRECT_REFUSAL = /(?:不要|别再|别|禁止|不得|不能|不允许|拒绝|不想|不再|不)\s*(?:再|自动|替我|帮我|继续|给我|额外|重新|新)*\s*(?:安装|装(?:新|这个|它|了|$)|启用)|(?:只|仅)(?:用|使用|靠)\s*(?:dsh\s*)?原生|(?:\b(?:do|must|should)\s+not\b|\bdon['’]t\b|\bno\b|\bnever\b|\bwithout\b)\s+(?:install(?:ation|ing)?|enabl(?:e|ing))\b/iu;
 const INSTALL_BAN = /(?:不要|禁止|不得|不能|不允许|拒绝|无需|无须|不需要|不想|不愿意|不再|不)[^，；。]{0,10}(?:安装|装|新增|启用|添加)[^，；。]{0,10}插件|(?:只|仅|限定)[^，；。]{0,12}(?:dsh|宿主)?[^，；。]{0,6}原生能力|(?:\b(?:do|must|should)\s+not\b|\bdon['’]t\b|\bno\b|\bnever\b|\bwithout\b)[^.;,]{0,25}(?:install|add|enable)[^.;,]{0,15}plugins?/i;
 
 export function extractEligibility(constraints = []) {
@@ -23,7 +24,7 @@ export function extractEligibility(constraints = []) {
       const account = ACCOUNT.test(clause);
       const api = API_BAN.test(clause) && !KEY.test(clause);
       const keyBan = !PROTECTION.test(clause) && (KEY_BAN_ZH.test(clause) || KEY_BAN_EN.test(clause) || api);
-      const installBan = INSTALL_BAN.test(clause);
+      const installBan = INSTALL_BAN.test(clause) || DIRECT_REFUSAL.test(clause);
       if (keyBan) { result.requiresNoApiKey = true; keyConstraints.add(original); }
       if (installBan) { result.nativeOnly = true; nativeConstraints.add(original); }
       // Key metadata does not prove that no third-party account or network API

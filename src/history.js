@@ -44,6 +44,12 @@ export function validateWorkflow(value){
   const known=new Set(candidates.map(candidate=>candidate.id));if(known.size!==candidates.length)fail('INVALID_BACKUP');
   const workflow={stage:value.stage,request,intent,candidates};
   if(value.communityEntryId!==undefined)workflow.communityEntryId=text(value.communityEntryId,1000,'INVALID_BACKUP');
+  if(value.expertAdoption!==undefined){
+    const mark=value.expertAdoption;
+    if(!record(mark)||!Number.isSafeInteger(mark.planVersion)||mark.planVersion<0)fail('INVALID_BACKUP');
+    workflow.expertAdoption={sessionId:id(mark.sessionId),planVersion:mark.planVersion,note:text(mark.note,1500,'INVALID_BACKUP'),rpcId:text(mark.rpcId??'',200,'INVALID_BACKUP',true)};
+    workflow.localOnly=true;
+  }
   if(value.creation!==undefined){workflow.creation=parseCreation(value.creation);if(workflow.creation.supply.status==='current'&&workflow.creation.supply.intentHash!==hash(intent))fail('INVALID_BACKUP');}
   if(value.localOnly!==undefined){if(value.localOnly!==true)fail('INVALID_BACKUP');workflow.localOnly=true;}
   if(value.opportunityOrigin!==undefined){workflow.opportunityOrigin=parseOpportunityOrigin(value.opportunityOrigin);workflow.localOnly=true;}
@@ -194,7 +200,7 @@ export function projectWorkflow(task,revisionId){
     revisions:task.revisions.map(item=>({revisionId:item.id,revisionNumber:item.number,stage:item.workflow.stage,title:item.workflow.plan?.title??item.workflow.intent.goal,createdAt:item.createdAt,parentRevisionId:item.parentRevisionId,feedbackCount:task.feedback.filter(entry=>entry.revisionId===item.id).length})),
     feedback:copy(task.feedback.filter(entry=>entry.revisionId===revision.id)),handoff:copy(task.handoffs.filter(entry=>entry.revisionId===revision.id).at(-1)??null),creatorAttempts:copy((task.creatorAttempts??[]).filter(entry=>entry.revisionId===revision.id)),creatorHandoff:copy((task.creatorAttempts??[]).filter(entry=>entry.revisionId===revision.id&&entry.sessionId).at(-1)??null),...(task.origin?{origin:copy(task.origin)}:{})};
 }
-function summary(task){const latest=task.revisions.at(-1);return{taskId:task.id,title:latest.workflow.plan?.title??latest.workflow.intent.goal,request:task.originalRequest,createdAt:task.createdAt,updatedAt:task.updatedAt,revisionCount:task.revisions.length,latestRevisionId:latest.id,latestRevisionNumber:latest.number,stage:latest.workflow.stage,planKind:latest.workflow.plan?.kind??null,lastFeedback:copy(task.feedback.filter(entry=>entry.type==='result').at(-1)??null),...(task.origin?{origin:copy(task.origin)}:{})};}
+function summary(task){const latest=task.revisions.at(-1);return{taskId:task.id,title:latest.workflow.plan?.title??latest.workflow.intent.goal,request:task.originalRequest,createdAt:task.createdAt,updatedAt:task.updatedAt,revisionCount:task.revisions.length,latestRevisionId:latest.id,latestRevisionNumber:latest.number,stage:latest.workflow.stage,planKind:latest.workflow.plan?.kind??null,lastFeedback:copy(task.feedback.findLast(entry=>entry.type==='result'&&entry.revisionId===latest.id)??null),...(task.origin?{origin:copy(task.origin)}:{})};}
 
 /** Storage adapter owns raw rows; immutable snapshots are serialized per task. */
 export function createHistoryRepository({store,clock=()=>new Date(),telemetry}={}){
@@ -245,6 +251,7 @@ export function createHistoryRepository({store,clock=()=>new Date(),telemetry}={
       if(inherited){if(workflow.opportunityOrigin&&!sameOpportunityOrigin(inherited,workflow.opportunityOrigin))fail('INVALID_INPUT');workflow={...workflow,opportunityOrigin:copy(inherited),localOnly:true};}
       else if(workflow.opportunityOrigin!==undefined)fail('INVALID_INPUT');
     }else if(workflow.opportunityOrigin!==undefined&&!isIssuedOpportunityOrigin(workflow.opportunityOrigin))fail('INVALID_INPUT');
+    if(base?.revision.workflow.expertAdoption&&!workflow.expertAdoption)workflow={...workflow,expertAdoption:base.revision.workflow.expertAdoption};
     const cleaned=validateWorkflow(workflow),now=clock().toISOString();
     if(base&&privateRevision(base.task,base.revision))cleaned.localOnly=true;
     const task=base?copy(base.task):{format:1,id:cleaned.opportunityOrigin?opportunityTaskId(cleaned.opportunityOrigin):randomUUID(),originalRequest:cleaned.request,originalConstraints:[...cleaned.intent.constraints],createdAt:now,updatedAt:now,revisions:[],feedback:[],handoffs:[]};

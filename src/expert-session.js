@@ -19,6 +19,28 @@ const clean = (value, max) => typeof value === 'string' ? value.replace(CONTROL,
 const fail = code => { throw new FinderError(code); };
 const identity = value => typeof value === 'string' && ID.test(value) ? value : fail('INVALID_INPUT');
 
+// An expert card is a proposal, not an executable plan. Adoption belongs to
+// one revision and its descendants, not to the whole task or a sibling branch.
+export function pendingExpertRevision(expert, adoption) {
+  return Boolean(expert?.plan && (adoption?.sessionId !== expert.sessionId || adoption?.planVersion !== expert.planVersion));
+}
+
+// A plain request for an explanation keeps the saved solution available. Any
+// change to the scope, including a refusal, still requires a fresh review.
+export function pendingExpertMessage(message, adoption) {
+  if (!message || message.rpcId === adoption?.rpcId) return false;
+  const question = /^(?:请|能否|可以|能不能)?(?:解释|介绍|说说|讲讲|为什么|为何|这是什么|有什么区别|有什么用|怎么用|what\b|why\b|explain\b)/iu.test(message.note);
+  return !question || /[\n，,；;。]|不|别|禁|只|改|换|调整|取消|停止|撤|\b(?:no|not|only|change|instead|stop|cancel)\b/iu.test(message.note);
+}
+
+export function expertUserMessage(event) {
+  const data = event?.data;
+  if (event?.type !== 'user/message' || data?.source?.kind !== 'user' || !Array.isArray(data.content)) return null;
+  const note = data.content.filter(part => part?.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\n').trim();
+  if (!note) return null;
+  return { note, rpcId: String(data.source.rpcId ?? event.seq ?? '') };
+}
+
 /** 从已保存的任务版本里取专家需要的最小上下文；不带遥测、不带执行记录。 */
 export function expertContextFromTask(task, revisionId) {
   if (!record(task) || !Array.isArray(task.revisions) || !task.revisions.length) fail('WORKFLOW_NOT_FOUND');
@@ -60,7 +82,8 @@ export function renderExpertPrompt(context) {
     '做法：',
     '1. 先弄懂用户这次补充的意思。需要时可以读当前工作区的文件、看用户已装了哪些插件，再下判断。',
     '2. 查插件用 finder_search（只读）；需要完整的可行性评估时再用 finder_lookup。候选资料来自作者自述，不是已验证事实。',
-    `3. 第一次给出结论时就调用一次 ${EXPERT_TOOL}，把你的方案写进面板卡片；之后结论有变化再更新。内容包括标题、一句话结论、选用的插件及理由、步骤、限制。只写有依据的内容，不要把未核实的说成已验证。`,
+    `3. 首次明确提出新方案时调用一次 ${EXPERT_TOOL}，把你的方案写进面板卡片；之后结论有变化再更新。内容包括标题、一句话结论、选用的插件及理由、步骤、限制。只写有依据的内容，不要把未核实的说成已验证。`,
+    '用户改口时把新要求、否定和撤回的权限原样放在 summary 中，注明范围，不能把问题或假设当成授权。普通解释不改方案。用户采纳后面板会重新核对，不要替用户批准安装或改配置。',
     '4. 默认只讨论和查找。用户没有明确要求时，不安装、不创建、不修改文件，也不调用 finder_activate / finder_create。',
     '5. 用中文简洁回复，先给结论。',
   );

@@ -71,7 +71,7 @@ export const v8Css = `
 .pf_v8 .pf8_way .pf8_waylego { --h: 21px; margin: 0 7px 0 -2px; }
 @container finder (max-width: 700px) {
   .pf_v8 .pf8_says .pf8_pill { height: auto; min-height: 32px; padding: 5px 14px; white-space: normal; text-align: left; }
-  .pf_v8 .pf8_ways { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .pf_v8 .pf8_waylead, .pf_v8 .pf8_ways { display: none; }
   .pf_v8 .pf8_way { padding: 12px 0; border-top: 1px solid var(--line); }
   .pf_v8 .pf8_way .pf8_wayres { font-size: 16px; }
   .pf_v8 .pf8_way .pf8_waygot { margin-top: 6px; flex-direction: row; flex-wrap: wrap; gap: 4px 16px; }

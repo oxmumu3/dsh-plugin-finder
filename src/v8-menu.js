@@ -177,10 +177,10 @@ export function createTokenLedgerDialog(React) {
       },
     },
     h('div', { className: 'pf_modal_head' },
-      h('h2', { id: 'pf_ledger_title' }, `本机累计帮你省下了约 ${formatWanTokens(tokenSavings.totalTokens)} Token`),
+      h('h2', { id: 'pf_ledger_title' }, `累计省去的开发量估算约 ${formatWanTokens(tokenSavings.totalTokens)} Token`),
       h('button', { type: 'button', className: 'pf_modal_x', 'aria-label': '关闭省 Token 详情', onClick: finishClose }, '×')),
     h('p', { className: 'pf_modal_body' },
-      `基于这台机器通过发现好插件实际安装、执行或带经验开造的记录汇总（复用现成插件 ${tokenSavings.reuseCount || 0} 款 · 带经验自建 ${tokenSavings.createCount || 0} 次）。同一插件不重复累计，仅搜索或浏览过的候选不计入。`),
+      `本机已核实安装或复用 ${tokenSavings.reuseCount || 0} 款、带经验自建 ${tokenSavings.createCount || 0} 次。你反馈已完成的任务共 ${tokenSavings.acceptedTaskCount || 0} 项。插件就绪和任务完成分开记录。`),
     rows.length
       ? h('ul', { className: 'pf8_ledger_rows', 'aria-label': '已累计省 Token 事项清单' },
         ...rows.map((item, index) => h('li', { key: `${item.kind}-${item.name}-${index}`, className: 'pf8_ledger_row' },
@@ -190,9 +190,9 @@ export function createTokenLedgerDialog(React) {
           h('span', { className: `pf8_ledger_amt${item.kind === 'create' ? ' is_create' : ''}` }, `约省 ${formatWanTokens(item.tokens)}`))))
       : null,
     h('dl', { className: 'pf_modal_facts' },
-      h('div', null, h('dt', null, '复用插件'), h('dd', null, '普通插件按 90 万/款、多模块工作台按 180 万/款计（同插件只计一次）')),
-      h('div', null, h('dt', null, '带经验自建'), h('dd', null, '每次实际开造按 45 万计（注入先查后建与 5 步避坑向导，少走 3–5 轮返工）')),
-      h('div', null, h('dt', null, '口径说明'), h('dd', null, '依据真实 DSH 插件构建会话用量保守折算，仅衡量少走弯路的收益，非 API 账单扣费'))),
+      h('div', null, h('dt', null, '复用插件'), h('dd', null, '普通插件 90 万、工作台 180 万。组合每多一块加 60 万，最多 300 万。同插件只计一次。')),
+      h('div', null, h('dt', null, '带经验自建'), h('dd', null, '核实自建进展后计 45 万。混合方案复用部分从 65 万或 115 万起，每多一块加 30 万，最多 185 万。')),
+      h('div', null, h('dt', null, '口径说明'), h('dd', null, '按避免重复开发的工作量估算。这里没有测量实际用量或账单差额。'))),
     h('div', { className: 'pf_modal_acts' },
       h('button', { type: 'button', className: 'pf8_btn pf8_ink', autoFocus: true, onClick: finishClose }, '知道了')));
   };

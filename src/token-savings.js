@@ -160,7 +160,7 @@ export function estimatePlanSavings({ plan, candidates = [], creation = null, mo
       mathTitle: '带经验自建具体帮你挡掉了哪几坑？',
       mathItems: [
         '不带蓝图直接从零写插件，常因边界发散、宿主变量撞车或误重开宿主多绕 3–5 轮大上下文修改（按每轮保守多耗约 10万–15万 Token 折算）；',
-        '确认开始创建并实际开工后，自动计入首页累计记录（按 45 万/次保守计入）。',
+        '记录验证或收到完成反馈后，按每次 45 万的估算计入累计。',
       ],
       confirmFact: `约 ${wanText} Token（少走 3–5 轮返工）`,
     };
@@ -177,7 +177,7 @@ export function estimatePlanSavings({ plan, candidates = [], creation = null, mo
       kind: 'reuse',
       tokens,
       wanText,
-      headline: `预计帮你省约 ${wanText} Token`,
+      headline: `预计省约 ${wanText} Token 开发量`,
       badge: workbench ? '复用已验证工作台' : '直接复用现成插件',
       desc: workbench
         ? '免去从零搭建前后端通信、持久化与多视图联调（按保守档免省 40+ 轮重开发与调试对话估算）。'
@@ -187,7 +187,7 @@ export function estimatePlanSavings({ plan, candidates = [], creation = null, mo
         workbench
           ? '多模块工作台自建从空架子到联调通常需要多轮长上下文迭代；保守按 180 万 Token 基准折算，同插件不重复累计。'
           : '单个轻量/常规插件从需求梳理到写码调试完成，保守按 90 万 Token 基准折算，同插件不重复累计。',
-        '确认使用、完成安装或带结果反馈后，自动记入首页累计记录（仅做省流参考）。',
+        '安装就绪或核实启用并提交任务后，按插件去重估算免去的开发量。',
       ],
       confirmFact: `约 ${wanText} Token（免从零重复造轮子）`,
     };
@@ -204,7 +204,7 @@ export function estimatePlanSavings({ plan, candidates = [], creation = null, mo
       kind: 'reuse',
       tokens,
       wanText,
-      headline: `预计帮你省约 ${wanText} Token`,
+      headline: `预计省约 ${wanText} Token 开发量`,
       badge: `${count} 块现成拼装`,
       desc: `组合复用 ${count} 个现成插件直接协同交付，只需轻胶水衔接，免去逐个重新开发与排错。`,
       mathTitle: '怎么算的？（组合复用保守估算）',
@@ -229,7 +229,7 @@ export function estimatePlanSavings({ plan, candidates = [], creation = null, mo
       kind: 'hybrid',
       tokens,
       wanText,
-      headline: `预计帮你省约 ${wanText} Token`,
+      headline: `预计省约 ${wanText} Token 开发量`,
       badge: `${count} 块复用 + 带经验补缺`,
       desc: '现有插件扛住主流程，不用整套重造；只按真实缺口带着避坑经验补最后一块薄能力。',
       mathTitle: `这 ${wanText} Token 怎么拆出来的？`,
@@ -254,7 +254,7 @@ export function estimatePlanSavings({ plan, candidates = [], creation = null, mo
       mathTitle: '为什么自己做也能省 Token？',
       mathItems: [
         '先由插件专家对齐首版最小边界与避坑清单，避免边写边推翻重来与宿主样式/注册返工；',
-        '保守按少走 3–5 轮大上下文修改折算 45 万 Token，确认开始创建后才记入首页累计记录。',
+        '保守按少走 3–5 轮大上下文修改折算 45 万 Token，完成验证或收到完成反馈后才计入累计。',
       ],
       confirmFact: `约 ${wanText} Token（少走 3–5 轮返工）`,
     };
@@ -269,11 +269,9 @@ export function estimateDetailInstallSavings(detailOrEntry) {
     : '约 90 万 Token（免从零重造插件）';
 }
 
-const VALID_USE_EXEC = new Set(['created', 'submitting', 'submitted']);
-const VALID_HANDOFF = new Set(['applied', 'preserved']);
-const VALID_FEEDBACK = new Set(['complete', 'partial']);
-const VALID_CREATOR_ATTEMPT = new Set(['creating', 'created', 'applied', 'preserved']);
-const VALID_CREATOR_STAGES = new Set(['design', 'skeleton', 'feature', 'verify']);
+// Submission and an active installation receipt are distinct from user acceptance.
+const verifiedPlugin = row => row?.status === 'ready' && row.installed === true
+  && row.enabled === true && row.active === true && (!row.application || row.application === 'applied');
 
 function displayPluginName(candidate, fallbackId) {
   const raw = text(candidate?.name) || text(candidate?.title) || text(candidate?.packageName) || text(fallbackId);
@@ -291,6 +289,8 @@ export function summarizeTokenSavingsLedger({
   const reusedMap = new Map();
   const createdMap = new Map();
   const claimedSessionIds = new Set();
+  const verifiedSessions = new Set(list(creatorSessions).filter(s => list(s?.steps).at(-1)?.stage === 'verify').map(s => text(s.sessionId)).filter(Boolean));
+  const acceptedTasks = new Set();
 
   const creditReuse = (keyInput, entry) => {
     const key = canonicalPluginKey(keyInput);
@@ -298,100 +298,65 @@ export function summarizeTokenSavingsLedger({
     reusedMap.set(key, entry);
   };
 
+  // Give a combination the same capped estimate shown before execution. Allocate the
+  // base to the workbench first so an already counted plugin cannot inflate a bundle.
+  const creditPlan = (plan, candidates, receipts, detail, at) => {
+    const selected = list(receipts).filter(verifiedPlugin).map(row => {
+      const cand = candidates.find(c => c?.id === row.candidateId);
+      return { ...cand, ...row, name: text(cand?.name) || row.packageName };
+    });
+    if (!selected.length) return;
+    const hybrid = plan?.kind === 'hybrid';
+    const combo = plan?.kind === 'combo' || selected.length > 1;
+    const ordered = selected.sort((a, b) => Number(isWorkbenchPlugin(b)) - Number(isWorkbenchPlugin(a)));
+    const basis = hybrid ? TOKEN_BENCHMARKS.HYBRID_REUSE_CAP : TOKEN_BENCHMARKS.COMBO_CAP;
+    let left = basis;
+    for (const [index, item] of ordered.entries()) {
+      const workbench = isWorkbenchPlugin(item);
+      const weight = hybrid
+        ? index ? TOKEN_BENCHMARKS.HYBRID_REUSE_EXTRA : workbench ? TOKEN_BENCHMARKS.HYBRID_REUSE_WORKBENCH : TOKEN_BENCHMARKS.HYBRID_REUSE_STANDARD
+        : combo && index ? TOKEN_BENCHMARKS.COMBO_EXTRA : singleReuseTokens(item);
+      const tokens = Math.min(left, weight);
+      left -= tokens;
+      if (tokens) creditReuse(item, {
+        kind: 'reuse', badge: workbench ? '复用工作台' : '复用插件',
+        name: displayPluginName(item, item.candidateId), detail, tokens, at,
+      });
+    }
+  };
+
   for (const task of list(historyTasks)) {
-    if (!obj(task)) continue;
-    const revisions = list(task.revisions).filter(obj);
-    const revById = new Map(revisions.filter(r => typeof r.id === 'string').map(r => [r.id, r]));
-    const latestRev = revisions.at(-1) ?? null;
-    const latestPlan = latestRev?.workflow?.plan;
-
-    const executions = list(task.executions).filter(obj);
-    const handoffs = list(task.handoffs).filter(obj);
-    const feedback = list(task.feedback).filter(obj);
-    const creatorAttempts = list(task.creatorAttempts).filter(obj);
-
-    for (const exec of executions) {
-      if (typeof exec.sessionId === 'string' && exec.sessionId) claimedSessionIds.add(exec.sessionId);
-    }
-    for (const att of creatorAttempts) {
-      if (typeof att.sessionId === 'string' && att.sessionId) claimedSessionIds.add(att.sessionId);
-    }
-
-    const adoptedRevIds = new Set();
-    let bestUseAt = '';
-    for (const exec of executions) {
-      if (exec.kind === 'use' && VALID_USE_EXEC.has(exec.status)) {
-        if (exec.revisionId) adoptedRevIds.add(exec.revisionId);
-        const at = text(exec.updatedAt || exec.createdAt);
-        if (at > bestUseAt) bestUseAt = at;
+    if (!obj(task) || !text(task.id)) continue;
+    const revisions = new Map(list(task.revisions).filter(obj).map(r => [r.id, r.workflow]));
+    const attempts = [...list(task.executions), ...list(task.creatorAttempts)].filter(obj);
+    for (const attempt of attempts) {
+      if (attempt.sessionId) claimedSessionIds.add(attempt.sessionId);
+      if (attempt.provenance === 'imported' || attempt.status !== 'submitted') continue;
+      const workflow = revisions.get(attempt.revisionId);
+      if (!workflow?.plan) continue;
+      const outcome = list(task.feedback).filter(f => f?.type === 'result' && f.revisionId === attempt.revisionId).at(-1)?.outcome;
+      if (outcome === 'blocked') continue;
+      const accepted = outcome === 'complete';
+      if (accepted) acceptedTasks.add(task.id);
+      const at = text(attempt.updatedAt || attempt.createdAt);
+      const detail = accepted ? '已启用，用户反馈任务已完成' : '已核实启用并提交任务，尚未确认完整结果';
+      if (attempt.preparation?.status === 'ready') {
+        creditPlan(workflow.plan, list(workflow.candidates), attempt.preparation.plugins, detail, at);
       }
-    }
-    for (const handoff of handoffs) {
-      if (VALID_HANDOFF.has(handoff.status)) {
-        if (handoff.revisionId) adoptedRevIds.add(handoff.revisionId);
-        const at = text(handoff.createdAt);
-        if (at > bestUseAt) bestUseAt = at;
-      }
-    }
-    for (const fb of feedback) {
-      if (fb.type === 'result' && VALID_FEEDBACK.has(fb.outcome)) {
-        if (fb.revisionId) adoptedRevIds.add(fb.revisionId);
-        const at = text(fb.createdAt);
-        if (at > bestUseAt) bestUseAt = at;
-      }
-    }
-    if (latestPlan?.kind === 'hybrid' && executions.some(e => e.kind === 'create' && VALID_USE_EXEC.has(e.status))) {
-      if (latestRev?.id) adoptedRevIds.add(latestRev.id);
-      const createAt = text(executions.find(e => e.kind === 'create' && VALID_USE_EXEC.has(e.status))?.updatedAt);
-      if (createAt > bestUseAt) bestUseAt = createAt;
-    }
-
-    if (adoptedRevIds.size > 0) {
-      for (const revId of adoptedRevIds) {
-        const rev = revById.get(revId) ?? latestRev;
-        const revPlan = rev?.workflow?.plan;
-        const revCandidates = list(rev?.workflow?.candidates);
-        const candidateById = new Map(revCandidates.filter(c => obj(c) && typeof c.id === 'string').map(c => [c.id, c]));
-        for (const pluginId of list(revPlan?.pluginIds)) {
-          const cand = candidateById.get(pluginId) ?? { id: pluginId, name: pluginId };
-          const workbench = isWorkbenchPlugin(cand);
-          const tokens = workbench ? TOKEN_BENCHMARKS.REUSE_WORKBENCH : TOKEN_BENCHMARKS.REUSE_STANDARD;
-          creditReuse(cand, {
-            kind: 'reuse',
-            badge: workbench ? '复用工作台' : '复用插件',
-            name: displayPluginName(cand, pluginId),
-            detail: text(revPlan?.title) ? `方案「${text(revPlan.title)}」已选用并推进` : '已选用现成插件并接入工作区',
-            tokens,
-            at: bestUseAt || text(task.updatedAt || task.createdAt),
-          });
-        }
-      }
-    }
-
-    const createExec = executions.find(e => e.kind === 'create' && VALID_USE_EXEC.has(e.status));
-    const creatorAtt = creatorAttempts.find(c => VALID_CREATOR_ATTEMPT.has(c.status));
-    if (createExec || creatorAtt) {
-      const taskKey = typeof task.id === 'string' && task.id ? `task:${task.id}` : '';
-      if (taskKey && !createdMap.has(taskKey)) {
-        const blueprintName = text(latestRev?.workflow?.creation?.blueprint?.name)
-          || text(latestPlan?.title)
-          || text(task.originalRequest).slice(0, 28)
-          || '插件共创项目';
-        createdMap.set(taskKey, {
-          kind: 'create',
-          badge: '带经验自建',
-          name: blueprintName,
-          detail: '已带 5 步避坑经验与蓝图在工作区实际开造',
-          tokens: TOKEN_BENCHMARKS.GUIDED_CREATE,
-          at: text(createExec?.updatedAt || createExec?.createdAt || creatorAtt?.updatedAt || creatorAtt?.createdAt || task.updatedAt || task.createdAt),
-        });
-      }
+      if (attempt.kind !== 'create' || (!accepted && !verifiedSessions.has(attempt.sessionId))) continue;
+      const key = 'task:' + task.id;
+      if (!createdMap.has(key)) createdMap.set(key, {
+        kind: 'create', badge: '带经验自建',
+        name: text(workflow.creation?.blueprint?.name) || text(workflow.plan.title) || '插件共创项目',
+        detail: accepted ? '用户反馈任务已完成' : '创造向导已记录验证，尚未确认完整结果',
+        tokens: TOKEN_BENCHMARKS.GUIDED_CREATE, at,
+      });
     }
   }
 
   for (const row of list(catalogInstalls)) {
     if (!obj(row)) continue;
-    const ready = row.attempt?.status === 'ready' || (Array.isArray(row.archivedAttempts) && row.archivedAttempts.length > 0);
+    const ready = [row.attempt, ...list(row.archivedAttempts)].some(a => a?.status === 'ready' && list(a.plugins).some(verifiedPlugin));
     if (!ready) continue;
     const merged = { ...(obj(row.entry) ?? {}), ...(obj(row.candidate) ?? {}), entryId: row.entryId };
     const workbench = isWorkbenchPlugin(merged);
@@ -419,31 +384,13 @@ export function summarizeTokenSavingsLedger({
     const lastRev = list(parsedTask?.revisions).at(-1);
     const reqCandidates = list(lastRev?.workflow?.candidates);
 
-    const prepGroups = [];
-    if (req.status === 'ready' && req.preparation?.kind === 'existing' && req.preparation?.status === 'ready') {
-      prepGroups.push(req.preparation);
-    }
-    if (req.existingPreparation?.kind === 'existing' && req.existingPreparation?.status === 'ready') {
-      prepGroups.push(req.existingPreparation);
-    }
-    for (const prep of prepGroups) {
-      for (const p of list(prep.plugins)) {
-        if (!obj(p) || (p.status && p.status !== 'ready')) continue;
-        const matched = reqCandidates.find(c => c?.id === p.candidateId) ?? p;
-        const workbench = isWorkbenchPlugin({ ...matched, ...p });
-        const tokens = workbench ? TOKEN_BENCHMARKS.REUSE_WORKBENCH : TOKEN_BENCHMARKS.REUSE_STANDARD;
-        creditReuse({ ...matched, ...p }, {
-          kind: 'reuse',
-          badge: workbench ? '复用工作台' : '复用插件',
-          name: displayPluginName({ ...matched, ...p }, p.packageName || p.candidateId),
-          detail: '通过 Agent 助手复用现成插件并安装就绪',
-          tokens,
-          at: text(prep.verifiedAt || req.updatedAt || req.createdAt),
-        });
-      }
+    if (req.status !== 'ready' || req.preparation?.status !== 'ready') continue;
+    for (const prep of [req.preparation, req.existingPreparation]) {
+      if (prep?.kind !== 'existing' || prep.status !== 'ready') continue;
+      creditPlan(lastRev?.workflow?.plan, reqCandidates, prep.plugins, 'Agent 已核实插件启用，任务结果另行确认', text(prep.verifiedAt || req.updatedAt));
     }
 
-    const genDone = req.creator?.status === 'completed' || (req.preparation?.kind === 'generated' && req.preparation?.status === 'ready');
+    const genDone = req.preparation.kind === 'generated' && list(req.preparation.plugins).some(verifiedPlugin);
     if (genDone) {
       const key = typeof req.creator?.sessionId === 'string' && req.creator.sessionId
         ? `session:${req.creator.sessionId}`
@@ -469,7 +416,7 @@ export function summarizeTokenSavingsLedger({
     if (!obj(sess) || typeof sess.sessionId !== 'string' || !sess.sessionId) continue;
     if (claimedSessionIds.has(sess.sessionId)) continue;
     const steps = list(sess.steps).filter(obj);
-    if (!steps.some(step => VALID_CREATOR_STAGES.has(step.stage))) continue;
+    if (!verifiedSessions.has(sess.sessionId)) continue;
     const key = `session:${sess.sessionId}`;
     if (createdMap.has(key)) continue;
     const lastStep = steps.at(-1);
@@ -489,6 +436,7 @@ export function summarizeTokenSavingsLedger({
 
   return {
     totalTokens,
+    acceptedTaskCount: acceptedTasks.size,
     reuseCount: reusedMap.size,
     createCount: createdMap.size,
     totalItems: reusedMap.size + createdMap.size,
@@ -518,6 +466,7 @@ export function normalizeTokenSavings(raw) {
     .filter(item => item.tokens > 0);
   return {
     totalTokens: safeInt(rec.totalTokens),
+    acceptedTaskCount: safeInt(rec.acceptedTaskCount),
     reuseCount: safeInt(rec.reuseCount),
     createCount: safeInt(rec.createCount),
     totalItems: safeInt(rec.totalItems),

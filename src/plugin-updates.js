@@ -1,6 +1,10 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readCatalogArchive } from './catalog-archive.js';
+import { getActiveCommunityCatalog } from './community-catalog.js';
+import { featuredCatalog } from './featured-catalog.js';
 import { assessCompatibility } from '../catalog/index.mjs';
 import { FinderError } from './contracts.js';
 import { compareVersions, isNewerVersion } from './featured.js';
@@ -25,6 +29,40 @@ const VERSION_RE = /^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-
 const text = value => (typeof value === 'string' ? value : '');
 const isObj = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const clone = value => structuredClone(value);
+
+const applied = result => ['applied', 'restart-required'].includes(result?.application);
+const diagnostic = (result, fallback) => text(result?.error?.diagnostic || result?.message).slice(0, 300) || fallback;
+const publicFeatured = new Set(featuredCatalog.filter(e => e.status === 'available' && e.install?.spec?.startsWith('https://registry.npmjs.org/')).map(e => e.components[0]));
+function registrySource(name, spec) {
+  const raw = text(spec).replace(/^npm:/, '');
+  return raw.startsWith(name + '@') && /^[~^]?[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(raw.slice(name.length + 1));
+}
+
+function classifySource(bundle, manifest, self) {
+  const { name, source = '' } = bundle;
+  if (bundle.official || name.startsWith('@deepseek-ai/')) return 'official';
+  if (source.startsWith('workspace:') || source.startsWith('link:')) return 'link';
+  if (bundle.private === true || manifest?.private === true || manifest?.publishConfig?.access === 'restricted'
+    || manifest?.name && manifest.name !== name || !PACKAGE_RE.test(name)) return 'file-private';
+  if (source.startsWith('file:')) {
+    // An arbitrary local archive is not permission to search public registries by name.
+    const published = self || publicFeatured.has(name) || (getActiveCommunityCatalog()?.entries ?? []).some(e => e.npmName === name);
+    return published && /\.tgz$/i.test(source) ? 'file' : 'file-private';
+  }
+  return bundle.update === 'registry' || registrySource(name, source) ? 'npm' : 'file-private';
+}
+
+async function archiveDigest(spec, name, version) {
+  try {
+    const filename = fileURLToPath(spec);
+    const stat = await fs.lstat(filename);
+    if (!stat.isFile() || stat.size > 16 * 1024 * 1024) return null;
+    const bytes = await fs.readFile(filename);
+    const manifest = JSON.parse(readCatalogArchive(bytes).get('package.json').toString('utf8'));
+    if (manifest.name !== name || manifest.version !== version || manifest.private === true || !manifest.dsh?.bundle) return null;
+    return createHash('sha256').update(bytes).digest('hex');
+  } catch { return null; }
+}
 
 function defaultPersisted() {
   return {
@@ -162,6 +200,10 @@ export function createPluginUpdateManager({
   let activeRun = null;
   let activeRunPromise = null;
   let idleTimer = null;
+  let refreshTimer = null;
+  const failedAutoTargets = new Map();
+  let lastScanError = '';
+  let rollingBack = false;
   const queuedUpdates = new Map();
   let idleWorkPromise = null;
   const pendingRestartPackages = new Set();
@@ -262,25 +304,24 @@ export function createPluginUpdateManager({
   }
 
   function scheduleIdleWork() {
-    if (closed || runningSessions.size > 0 || activeRun && !activeRun.done) return;
+    if (closed || rollingBack || runningSessions.size > 0 || activeRun && !activeRun.done) return;
     const hasQueue = queuedUpdates.size > 0;
     const autoCandidates = persisted.settings.mode === 'auto' ? computeAutoEligibleIds() : [];
     if (!hasQueue && !autoCandidates.length) return;
     clearIdleTimer();
     idleTimer = setTimeout(() => {
       idleTimer = null;
-      if (closed || runningSessions.size > 0 || activeRun && !activeRun.done) return;
+      if (closed || rollingBack || runningSessions.size > 0 || activeRun && !activeRun.done) return;
       if (queuedUpdates.size > 0) {
         const allQueued = [...queuedUpdates.values()];
         const regularBatch = allQueued.filter(x => !x.confirmSelf);
-        const batch = regularBatch.length ? regularBatch : allQueued.slice(0, 1);
+        const batch = regularBatch.length ? regularBatch.slice(0, MAX_BATCH_ITEMS) : allQueued.slice(0, 1);
         for (const entry of batch) queuedUpdates.delete(entry.packageName);
         idleWorkPromise = applyUpdates({
           items: batch.map(entry => ({ packageName: entry.packageName, targetVersion: entry.targetVersion })),
           mode: '空闲队列自动执行',
           confirmSwitch: batch.some(entry => entry.confirmSwitch),
           confirmSelf: batch.some(entry => entry.confirmSelf),
-          forceNow: true,
         }).then(res => {
           if (queuedUpdates.size > 0) scheduleIdleWork();
           return res;
@@ -291,9 +332,8 @@ export function createPluginUpdateManager({
         const eligible = computeAutoEligibleIds();
         if (eligible.length) {
           idleWorkPromise = applyUpdates({
-            items: eligible.map(packageName => ({ packageName })),
+            items: eligible.slice(0, MAX_BATCH_ITEMS).map(packageName => ({ packageName })),
             mode: '空闲自动更新',
-            forceNow: true,
           }).catch(() => undefined);
         }
       }
@@ -309,7 +349,7 @@ export function createPluginUpdateManager({
       if (item.incompatibleReason) return false;
       const target = item.bestCompatibleVersion || item.latestVersion;
       if (!target || !isNewerVersion(target, item.installed)) return false;
-      if (persisted.ignored[item.id] === target) return false;
+      if (persisted.ignored[item.id] === target || failedAutoTargets.get(item.id) === target) return false;
       if (persisted.settings.scope === 'trusted' && !trusted.has(item.id)) return false;
       if (persisted.settings.minorPatchOnly) {
         const fromMaj = majorOf(item.installed);
@@ -353,7 +393,7 @@ export function createPluginUpdateManager({
         method: 'GET',
         redirect: 'follow',
         signal: combined,
-        headers: { Accept: 'application/json', 'User-Agent': 'dsh-plugin-finder/0.16.1' },
+        headers: { Accept: 'application/json', 'User-Agent': 'dsh-plugin-finder/0.16.2' },
       });
       if (!res?.ok) return null;
       return await res.json();
@@ -394,15 +434,12 @@ export function createPluginUpdateManager({
     const distTags = isObj(doc?.['dist-tags']) ? doc['dist-tags'] : {};
     const time = isObj(doc?.time) ? doc.time : {};
     const newer = Object.keys(versions)
-      .filter(v => VERSION_RE.test(v) && !v.includes('-') && isNewerVersion(v, installedVersion))
+      .filter(v => VERSION_RE.test(v) && !v.includes('-') && isNewerVersion(v, installedVersion)
+        && !versions[v]?.deprecated && versions[v]?.dsh?.bundle)
       .sort((a, b) => compareVersions(b, a));
-    const latestTag = typeof distTags.latest === 'string' && VERSION_RE.test(distTags.latest) && isNewerVersion(distTags.latest, installedVersion)
-      ? distTags.latest
-      : newer[0] ?? null;
-
-    if (!latestTag && !newer.length) return { latestVersion: installedVersion, bestCompatibleVersion: installedVersion, behindCount: 0, incompatibleReason: null, releaseSummary: '' };
-
-    const ordered = latestTag && !newer.includes(latestTag) ? [latestTag, ...newer] : newer;
+    if (!newer.length) return { latestVersion: installedVersion, bestCompatibleVersion: installedVersion, behindCount: 0, incompatibleReason: null, releaseSummary: '' };
+    const latestTag = newer.includes(distTags.latest) ? distTags.latest : newer[0];
+    const ordered = [latestTag, ...newer.filter(v => v !== latestTag && !isNewerVersion(v, latestTag))];
     const latestManifest = versions[latestTag || ordered[0]] || {};
     const latestCompatError = evaluateManifestCompat(latestManifest);
 
@@ -469,20 +506,13 @@ export function createPluginUpdateManager({
       ignoredVersion: persisted.ignored[name] ?? null,
     };
 
-    if (bundle.official === true || name.startsWith('@deepseek-ai/')) {
-      return { ...base, sourceKind: 'official', latestVersion: installed, bestCompatibleVersion: installed, behindCount: 0, incompatibleReason: null, releaseNotes: '' };
-    }
-    if (source.startsWith('link:') || source.startsWith('workspace:')) {
-      return { ...base, sourceKind: 'link', latestVersion: installed, bestCompatibleVersion: installed, behindCount: 0, incompatibleReason: null, releaseNotes: '' };
-    }
-    if (source.startsWith('file:')) {
-      if (!networkAllowed() || !installed || !VERSION_RE.test(installed)) {
-        return { ...base, sourceKind: 'file-private', latestVersion: installed, bestCompatibleVersion: installed, behindCount: 0, incompatibleReason: null, releaseNotes: '' };
-      }
+    const sourceKind = classifySource(bundle, localManifest, selfUpdate);
+    const unchanged = { ...base, sourceKind, latestVersion: installed, bestCompatibleVersion: installed, behindCount: 0, incompatibleReason: null, releaseNotes: '' };
+    if (['official', 'link', 'file-private'].includes(sourceKind)) return unchanged;
+    if (!networkAllowed() || !VERSION_RE.test(installed)) return { ...unchanged, unchecked: true };
+    if (sourceKind === 'file') {
       const fetched = await fetchRegistryDoc(name, signal);
-      if (!fetched) {
-        return { ...base, sourceKind: 'file-private', latestVersion: installed, bestCompatibleVersion: installed, behindCount: 0, incompatibleReason: null, releaseNotes: '' };
-      }
+      if (!fetched) return { ...unchanged, unchecked: true };
       const analyzed = analyzeRegistryDoc(fetched.doc, installed);
       const target = analyzed.bestCompatibleVersion || analyzed.latestVersion;
       const releaseNotes = target && isNewerVersion(target, installed)
@@ -502,10 +532,6 @@ export function createPluginUpdateManager({
     }
 
     // Standard npm / registry bundle
-    if (!installed || !VERSION_RE.test(installed)) {
-      return { ...base, sourceKind: 'npm', latestVersion: installed, bestCompatibleVersion: installed, behindCount: 0, incompatibleReason: null, releaseNotes: '' };
-    }
-
     const manager = getManager();
     let analyzed = null;
     if (networkAllowed() && typeof manager?.listVersions === 'function') {
@@ -538,9 +564,7 @@ export function createPluginUpdateManager({
       if (fetched) analyzed = analyzeRegistryDoc(fetched.doc, installed);
     }
 
-    if (!analyzed) {
-      return { ...base, sourceKind: 'npm', latestVersion: installed, bestCompatibleVersion: installed, behindCount: 0, incompatibleReason: null, releaseNotes: '' };
-    }
+    if (!analyzed) return { ...unchanged, unchecked: true };
 
     const target = analyzed.bestCompatibleVersion || analyzed.latestVersion;
     const releaseNotes = target && isNewerVersion(target, installed)
@@ -558,43 +582,46 @@ export function createPluginUpdateManager({
     };
   }
 
+  function scheduleRefresh() {
+    if (closed || !networkAllowed()) return;
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => {
+      refreshTimer = null;
+      if (!closed) void scan({ force: true }).catch(() => {});
+    }, CACHE_TTL_MS);
+    refreshTimer.unref?.();
+  }
+
   async function scan({ force = false, signal } = {}) {
     await init();
     if (closed) return buildStatus({ available: false, items: [] });
-    if (!force && lastScan && now() - lastCheckedAt < CACHE_TTL_MS) {
-      return buildStatus(lastScan);
+    if (scanPromise) {
+      await scanPromise;
+      if (!force) return buildStatus(lastScan);
+      if (scanPromise) return scan({ signal });
     }
-    if (scanPromise && !force) return scanPromise;
-
+    if (!force && lastScan && lastCheckedAt && now() - lastCheckedAt < CACHE_TTL_MS) return buildStatus(lastScan);
     const run = (async () => {
       const manager = getManager();
-      if (!manager || typeof manager.listBundles !== 'function') {
-        const empty = { available: false, items: [] };
-        lastScan = empty;
-        return buildStatus(empty);
-      }
-      const bundles = await manager.listBundles();
-      if (!Array.isArray(bundles)) {
-        const empty = { available: false, items: [] };
-        lastScan = empty;
-        return buildStatus(empty);
-      }
-      const installedBundles = bundles.filter(b => b && b.installed === true);
-      const profileDir = getProfileDir();
-      const { manifests, reverseInjected } = await readLocalManifests(profileDir, installedBundles.map(b => b.name));
-      const items = await mapConcurrent(installedBundles, 4, bundle => inspectBundleUpdate(bundle, manifests.get(bundle.name), reverseInjected, signal));
-      lastCheckedAt = now();
+      const bundles = await manager?.listBundles?.();
+      if (!Array.isArray(bundles)) throw new FinderError('PLUGIN_INSTALL_UNAVAILABLE', 503);
+      const installed = bundles.filter(b => b?.installed === true && typeof b.name === 'string');
+      const { manifests, reverseInjected } = await readLocalManifests(getProfileDir(), installed.map(b => b.name));
+      const items = await mapConcurrent(installed, 4, b => inspectBundleUpdate(b, manifests.get(b.name), reverseInjected, signal));
+      lastScanError = '';
       lastScan = { available: true, items };
+    })().catch(() => {
+      lastScanError = '暂时无法核对已装插件，请重新检查。';
+      lastScan = { available: false, items: [] };
+    }).finally(() => {
+      lastCheckedAt = now();
+      scanPromise = null;
+      scheduleRefresh();
       scheduleIdleWork();
-      return buildStatus(lastScan);
-    })();
-
+    });
     scanPromise = run;
-    try {
-      return await run;
-    } finally {
-      if (scanPromise === run) scanPromise = null;
-    }
+    await run;
+    return buildStatus(lastScan);
   }
 
   function actionableTarget(item) {
@@ -623,6 +650,9 @@ export function createPluginUpdateManager({
       hostVersion: hostVersion || null,
       lastCheckedAt: lastCheckedAt ? new Date(lastCheckedAt).toISOString() : null,
       checking: Boolean(scanPromise),
+      checkError: lastScanError,
+      uncheckedCount: items.filter(i => i.unchecked).length,
+      waitingForIdle: Boolean(idleTimer),
       sessionBusy: runningSessions.size > 0,
       busySessions: runningSessions.size,
       queuedIds: [...queuedUpdates.keys()],
@@ -639,7 +669,7 @@ export function createPluginUpdateManager({
 
   async function status() {
     await init();
-    if (!lastScan) return scan({ force: false });
+    if (!lastScan || (!scanPromise && (!lastCheckedAt || now() - lastCheckedAt >= CACHE_TTL_MS))) return scan();
     return buildStatus(lastScan);
   }
 
@@ -656,9 +686,10 @@ export function createPluginUpdateManager({
             const profileDir = getProfileDir();
             const { manifests, reverseInjected } = await readLocalManifests(profileDir, installedBundles.map(b => b.name));
             const items = installedBundles.map(b => {
-              const prev = prevById.get(b.name);
+              const cached = prevById.get(b.name);
               const installed = text(b.version) || text(manifests.get(b.name)?.version);
-              const sourceKind = b.official ? 'official' : text(b.source).startsWith('link:') ? 'link' : text(b.source).startsWith('file:') ? (prev?.sourceKind === 'file' ? 'file' : 'file-private') : 'npm';
+              const sourceKind = classifySource(b, manifests.get(b.name), b.name === selfPackageName);
+              const prev = cached?.installed === installed && cached.sourceKind === sourceKind && cached.source === text(b.source) ? cached : null;
               return {
                 id: b.name,
                 title: text(b.meta?.title) || text(manifests.get(b.name)?.dsh?.title) || b.name,
@@ -667,6 +698,7 @@ export function createPluginUpdateManager({
                 enabled: Boolean(b.enabled),
                 source: text(b.source),
                 sourceKind,
+                unchecked: ['npm', 'file'].includes(sourceKind) && (!prev || Boolean(prev.unchecked)),
                 selfUpdate: b.name === selfPackageName,
                 startupCritical: Boolean(manifests.get(b.name)?.dsh?.client?.immediately) || reverseInjected.has(b.name),
                 hasClient: Boolean(manifests.get(b.name)?.dsh?.client),
@@ -683,13 +715,16 @@ export function createPluginUpdateManager({
           }
         } catch {}
       }
-      if (triggerBackground && networkAllowed() && !scanPromise) {
-        void scan({ force: true }).catch(() => undefined);
-      }
     }
+    const due = triggerBackground && networkAllowed() && !scanPromise && (!lastCheckedAt || now() - lastCheckedAt >= CACHE_TTL_MS);
+    if (due) void scan().catch(() => {});
     const full = buildStatus(lastScan ?? { available: false, items: [] });
     return {
       available: full.available,
+      checking: Boolean(due || full.checking),
+      checkError: full.checkError,
+      uncheckedCount: full.uncheckedCount,
+      waitingForIdle: full.waitingForIdle,
       totalCount: full.items.length,
       updatableCount: full.updatableCount,
       pendingRestartCount: full.pendingRestartCount,
@@ -710,90 +745,105 @@ export function createPluginUpdateManager({
     };
   }
 
-  async function installOrReplaceSingle(manager, item, targetVersion, onStep = () => {}) {
-    const requestId = randomUUID();
-    const enabled = item.enabled !== false;
-
-    if (item.selfUpdate) {
-      onStep('backing-up');
-      let res;
-      if (typeof manager.installBundle === 'function') {
-        onStep('installing');
-        try {
-          res = await manager.installBundle(`${item.id}@${targetVersion}`, { enabled: true, saveExact: true, registry: 'https://registry.npmjs.org/', requestId });
-        } catch {
-          res = null;
-        }
-      }
-      if (res?.application === 'applied' || res?.application === 'restart-required') {
-        return { ok: true, restartRequired: true, application: res.application };
-      }
-      if (typeof manager.updateBundle === 'function') {
-        onStep('installing');
-        const upd = await manager.updateBundle(item.id, targetVersion, { requestId });
-        if (upd?.result?.application === 'applied' || upd?.result?.application === 'restart-required') {
-          return { ok: true, restartRequired: true, application: upd.result.application };
-        }
-        return { ok: false, error: upd?.result?.error?.diagnostic || '自身更新未成功，已保留原版本。' };
-      }
-      return { ok: false, error: '当前宿主不支持自身覆盖更新。' };
-    }
-
-    if (item.sourceKind === 'file') {
-      const prevSpec = item.source;
-      if (typeof manager.removeBundle !== 'function' || typeof manager.installBundle !== 'function') {
-        return { ok: false, error: '当前宿主缺少切换源所需的管理器方法。' };
-      }
-      onStep('backing-up');
-      onStep('removing');
-      const rem = await manager.removeBundle(item.id);
-      if (rem?.application === 'failed' || rem?.application === 'cancelled') {
-        return { ok: false, error: rem?.error?.diagnostic || '移除旧本地包失败，未替换。' };
-      }
-      onStep('installing');
-      let inst;
-      try {
-        inst = await manager.installBundle(`${item.id}@${targetVersion}`, { enabled, saveExact: true, registry: 'https://registry.npmjs.org/', requestId });
-      } catch (err) {
-        inst = { application: 'failed', error: { diagnostic: err?.message } };
-      }
-      if (inst?.application === 'applied' || inst?.application === 'restart-required') {
-        return { ok: true, restartRequired: item.hasClient || inst.application === 'restart-required', application: inst.application };
-      }
-      await manager.installBundle(prevSpec, { enabled }).catch(() => undefined);
-      return { ok: false, error: inst?.error?.diagnostic || '切回 npm 失败，已自动恢复原本地 .tgz 包。' };
-    }
-
-    // Standard npm update
-    if (typeof manager.updateBundle === 'function') {
-      onStep('backing-up');
-      onStep('installing');
-      const upd = await manager.updateBundle(item.id, targetVersion, { requestId });
-      if (upd?.result?.application === 'applied' || upd?.result?.application === 'restart-required') {
-        return { ok: true, restartRequired: item.hasClient || upd.result.application === 'restart-required', application: upd.result.application };
-      }
-      return { ok: false, error: upd?.result?.error?.diagnostic || '更新失败，宿主已恢复原版本。' };
-    }
-    if (typeof manager.removeBundle === 'function' && typeof manager.installBundle === 'function') {
-      onStep('backing-up');
-      onStep('removing');
-      const rem = await manager.removeBundle(item.id);
-      if (rem?.application === 'failed') return { ok: false, error: '移除旧版失败，未替换。' };
-      onStep('installing');
-      const inst = await manager.installBundle(`${item.id}@${targetVersion}`, { enabled, saveExact: true, registry: 'https://registry.npmjs.org/', requestId });
-      if (inst?.application === 'applied' || inst?.application === 'restart-required') {
-        return { ok: true, restartRequired: item.hasClient || inst.application === 'restart-required', application: inst.application };
-      }
-      await manager.installBundle(`${item.id}@${item.installed}`, { enabled, saveExact: true }).catch(() => undefined);
-      return { ok: false, error: '安装新版失败，已自动装回旧版本。' };
-    }
-    return { ok: false, error: '当前宿主未提供更新接口。' };
+  async function readBundle(manager, id) {
+    const list = await manager.listBundles();
+    if (!Array.isArray(list)) throw new FinderError('PLUGIN_INSTALL_UNAVAILABLE', 503);
+    const matches = list.filter(b => b?.name === id && b.installed === true);
+    if (matches.length > 1) throw new FinderError('PLUGIN_INSTALL_CONFLICT', 409);
+    return matches[0];
   }
 
-  async function applyUpdates({ items, mode = 'manual', confirmSwitch = false, confirmSelf = false, forceNow = false, background = false } = {}) {
+  function matchesInstall(bundle, record, original) {
+    if (!bundle || bundle.version !== (original ? record.from : record.to) || bundle.enabled !== record.enabled || bundle.error) return false;
+    if (original && record.fromSource === 'file') {
+      try { return fileURLToPath(bundle.source) === fileURLToPath(record.fromSpec); } catch { return false; }
+    }
+    return registrySource(record.pluginId, bundle.source) || bundle.update === 'registry';
+  }
+
+  async function restoreOriginal(manager, record) {
+    const file = record.fromSource === 'file';
+    if (file && (!record.digest || record.digest !== await archiveDigest(record.fromSpec, record.pluginId, record.from))) {
+      throw new Error('原本地安装包缺失或内容已改变，请找回原文件再恢复。');
+    }
+    const spec = file ? record.fromSpec : record.pluginId + '@' + record.from;
+    const result = await manager.installBundle(spec, {
+      enabled: record.enabled, saveExact: true, expected: { name: record.pluginId, version: record.from },
+    });
+    if (!applied(result)) throw new Error(diagnostic(result, '原版本安装失败。'));
+    if (!matchesInstall(await readBundle(manager, record.pluginId), record, true)) {
+      throw new Error('恢复后未能核实原版本、来源和启用状态。');
+    }
+    return result;
+  }
+
+  async function installOrReplaceSingle(manager, item, record, run) {
+    const { pluginId: id, to: target, enabled } = record;
+    const requestId = randomUUID();
+    const mayStart = () => !closed && !run.cancelled && !runningSessions.size;
+    const file = item.sourceKind === 'file';
+    const useHost = !file && !item.selfUpdate && typeof manager.updateBundle === 'function';
+    const removeFirst = !item.selfUpdate && !useHost;
+    let removed = false;
+    let hostRestore;
+    let result;
+    try {
+      run.step = 'backing-up';
+      if (file) {
+        record.digest = await archiveDigest(item.source, id, item.installed);
+        if (!record.digest) return { ok: false, error: '无法核实原本地安装包。请找回原文件再切换来源，未移除当前版本。' };
+      }
+      if (!matchesInstall(await readBundle(manager, id), record, true)) {
+        return { ok: false, error: '当前版本、启用状态或来源有变，请重新检查。' };
+      }
+      if (!mayStart()) return { deferred: true };
+      if (useHost) {
+        run.step = 'installing';
+        const update = await manager.updateBundle(id, target, { requestId });
+        result = update?.result;
+        hostRestore = update?.restore;
+      } else {
+        if (typeof manager.installBundle !== 'function') return { ok: false, error: '当前宿主无法安装指定版本。' };
+        if (removeFirst) {
+          run.step = 'removing';
+          const removal = await manager.removeBundle(id);
+          if (!applied(removal)) return { ok: false, error: diagnostic(removal, '移除未完成，请核对当前版本。') };
+          removed = true;
+          if (!mayStart()) throw new Error('已暂停升级。');
+        }
+        run.step = 'installing';
+        result = await manager.installBundle(id + '@' + target, {
+          enabled, saveExact: true, registry: REGISTRY_URLS[0], requestId, expected: { name: id, version: target },
+        });
+      }
+      if (!applied(result)) throw new Error(diagnostic(result, '更新未完成。'));
+      run.step = 'verifying';
+      if (!matchesInstall(await readBundle(manager, id), record, false)) throw new Error('未能核实新版、来源和启用状态。');
+      return { ok: true, restartRequired: result.application === 'restart-required' || item.hasClient || item.selfUpdate };
+    } catch (error) {
+      const failure = { ok: false, error: diagnostic(error, '更新中断。') };
+      try {
+        const current = await readBundle(manager, id);
+        if (matchesInstall(current, record, true)) return { ...failure, originalVerified: true };
+        if (!current && removed) {
+          const restored = await restoreOriginal(manager, record);
+          return { ...failure, originalVerified: true, restartRequired: restored.application === 'restart-required' || item.hasClient };
+        }
+        if (current && !matchesInstall(current, record, false)) {
+          return { ...failure, restoreError: '本机状态与原记录不一致，请到插件管理器核对。' };
+        }
+        return { ...failure, recoveryPending: true, restoreError: diagnostic(hostRestore, '尚未恢复原版本。') };
+      } catch (restoreError) {
+        return { ...failure, recoveryPending: true, restoreError: diagnostic(restoreError, '恢复结果未能核实。') };
+      }
+    }
+  }
+
+  async function applyUpdates({ items, mode = 'manual', confirmSwitch = false, confirmSelf = false, background = false } = {}) {
     await init();
     if (!Array.isArray(items) || !items.length || items.length > MAX_BATCH_ITEMS) throw new FinderError('INVALID_INPUT', 400);
-    if (!lastScan) await scan({ force: false });
+    if (closed || rollingBack) throw new FinderError('BUSY', 409);
+    if (!lastScan || scanPromise || !lastCheckedAt || now() - lastCheckedAt >= CACHE_TTL_MS) await scan();
     const manager = getManager();
     if (!manager || typeof manager.listBundles !== 'function') throw new FinderError('PLUGIN_INSTALL_UNAVAILABLE', 503);
 
@@ -816,8 +866,9 @@ export function createPluginUpdateManager({
       if (entry.incompatibleReason && targetVersion !== entry.bestCompatibleVersion) {
         throw new FinderError('PLUGIN_INCOMPATIBLE', 409);
       }
-      if (entry.sourceKind === 'file' && !confirmSwitch) throw new FinderError('INVALID_INPUT', 400);
-      if (entry.selfUpdate && !confirmSelf) throw new FinderError('INVALID_INPUT', 400);
+      if (!safeTarget || safeTarget !== targetVersion || !['file', 'npm'].includes(entry.sourceKind)) throw new FinderError('PLUGIN_INSTALL_CONFLICT', 409);
+      if (entry.sourceKind === 'file' && confirmSwitch !== true) throw new FinderError('INVALID_INPUT', 400);
+      if (entry.selfUpdate && confirmSelf !== true) throw new FinderError('INVALID_INPUT', 400);
       resolved.push({ entry, targetVersion });
     }
     if (resolved.some(r => r.entry.selfUpdate) && resolved.length > 1) {
@@ -825,15 +876,15 @@ export function createPluginUpdateManager({
     }
     if (!resolved.length) return { started: false, queued: false, status: buildStatus(lastScan) };
 
-    if (runningSessions.size > 0 && !forceNow) {
-      for (const r of resolved) {
-        queuedUpdates.set(r.entry.id, {
-          packageName: r.entry.id,
-          targetVersion: r.targetVersion,
-          confirmSwitch: Boolean(confirmSwitch && r.entry.sourceKind === 'file'),
-          confirmSelf: Boolean(confirmSelf && r.entry.selfUpdate),
-        });
-      }
+    function enqueue({ entry, targetVersion }) {
+      queuedUpdates.set(entry.id, {
+        packageName: entry.id, targetVersion,
+        confirmSwitch: Boolean(confirmSwitch && entry.sourceKind === 'file'),
+        confirmSelf: Boolean(confirmSelf && entry.selfUpdate),
+      });
+    }
+    if (runningSessions.size > 0) {
+      if (mode !== '空闲自动更新') resolved.forEach(enqueue);
       scheduleIdleWork();
       return { started: false, queued: true, queuedIds: [...queuedUpdates.keys()], status: buildStatus(lastScan) };
     }
@@ -859,52 +910,53 @@ export function createPluginUpdateManager({
 
     const executeRun = withPluginInstallationLock(manager, 'finder-updates', async () => {
       const autoSummaryItems = [];
+      const automatic = runState.mode === '空闲自动更新';
+      const postpone = start => {
+        runState.deferred = true;
+        for (const r of resolved.slice(start)) {
+          if (!automatic) enqueue(r);
+          const item = runState.items.find(i => i.id === r.entry.id);
+          if (item) item.status = 'deferred';
+        }
+      };
       for (let i = 0; i < resolved.length; i += 1) {
         if (closed || runState.cancelled) break;
+        if (runningSessions.size) { postpone(i); break; }
         const { entry, targetVersion } = resolved[i];
+        if (automatic && !computeAutoEligibleIds().includes(entry.id)) { runState.items[i].status = 'skipped'; continue; }
         runState.currentIndex = i;
         runState.items[i].status = 'running';
         runState.step = 'checking';
-        const outcome = await installOrReplaceSingle(manager, entry, targetVersion, step => { runState.step = step; });
-        runState.step = 'verifying';
-        let verified = outcome.ok;
-        if (verified) {
-          try {
-            const freshBundles = await manager.listBundles();
-            const found = Array.isArray(freshBundles) ? freshBundles.find(b => b?.name === entry.id) : null;
-            if (!found || found.installed !== true || (found.version && found.version !== targetVersion)) verified = false;
-          } catch {}
+        const record = {
+          id: randomUUID(), pluginId: entry.id, title: entry.title,
+          from: entry.installed, to: targetVersion, fromSource: entry.sourceKind, fromSpec: entry.source,
+          enabled: entry.enabled, toSource: 'npm', mode: runState.mode, updatedAt: new Date(now()).toISOString(),
+          hasClient: entry.hasClient || entry.selfUpdate, rolledBack: false,
+        };
+        const outcome = await installOrReplaceSingle(manager, entry, record, runState);
+        if (outcome.deferred) {
+          if (!closed && !runState.cancelled) postpone(i);
+          break;
         }
-        if (verified) {
+        if (outcome.restartRequired) pendingRestartPackages.add(entry.id);
+        if (outcome.ok) {
           runState.items[i].status = 'done';
           runState.completedCount += 1;
           justUpdatedIds.add(entry.id);
-          if (outcome.restartRequired || entry.hasClient || entry.selfUpdate) pendingRestartPackages.add(entry.id);
-          const record = {
-            id: randomUUID(),
-            pluginId: entry.id,
-            title: entry.title,
-            from: entry.installed,
-            to: targetVersion,
-            fromSource: entry.sourceKind,
-            fromSpec: entry.source || `${entry.id}@${entry.installed}`,
-            toSource: 'npm',
-            mode: runState.mode,
-            updatedAt: new Date(now()).toISOString(),
-            hasClient: entry.hasClient || entry.selfUpdate,
-            rolledBack: false,
-          };
-          await persistNext(d => {
-            d.history = [record, ...d.history].slice(0, HISTORY_LIMIT);
-            delete d.ignored[entry.id];
-          });
+          failedAutoTargets.delete(entry.id);
           autoSummaryItems.push({ pluginId: entry.id, title: entry.title, from: entry.installed, to: targetVersion });
           runState.results.push({ id: entry.id, ok: true, from: entry.installed, to: targetVersion });
         } else {
           runState.items[i].status = 'failed';
           runState.failedCount += 1;
-          runState.results.push({ id: entry.id, ok: false, error: outcome.error || '校验未通过，已恢复旧版本。' });
+          failedAutoTargets.set(entry.id, targetVersion);
+          if (outcome.recoveryPending) Object.assign(record, { recoveryPending: true, error: outcome.error, restoreError: outcome.restoreError });
+          runState.results.push({ id: entry.id, ...outcome, ...(record.recoveryPending ? { historyId: record.id } : {}) });
         }
+        if (outcome.ok || record.recoveryPending) await persistNext(d => {
+          d.history = [record, ...d.history].slice(0, HISTORY_LIMIT);
+          if (outcome.ok) delete d.ignored[entry.id];
+        });
       }
       if (runState.mode === '空闲自动更新' && autoSummaryItems.length) {
         await persistNext(d => {
@@ -916,11 +968,17 @@ export function createPluginUpdateManager({
           };
         });
       }
+    }).catch(error => {
+      runState.error = diagnostic(error, '更新记录未完成，请核对已装版本。');
+      for (const { entry, targetVersion } of resolved) failedAutoTargets.set(entry.id, targetVersion);
+    }).finally(async () => {
+      for (const item of runState.items) {
+        if (item.status === 'running' || item.status === 'pending') item.status = runState.cancelled ? 'cancelled' : 'stopped';
+      }
       runState.step = 'done';
       runState.done = true;
-      await scan({ force: true }).catch(() => undefined);
-      return { started: true, queued: false, runId, status: buildStatus(lastScan) };
-    });
+      if (!closed) await scan({ force: true }).catch(() => {});
+    }).then(() => ({ started: true, queued: false, runId, status: buildStatus(lastScan) }));
 
     activeRunPromise = executeRun;
     if (background) {
@@ -949,26 +1007,59 @@ export function createPluginUpdateManager({
       throw new FinderError('PLUGIN_INSTALL_UNAVAILABLE', 503);
     }
 
-    return withPluginInstallationLock(manager, 'finder-updates', async () => {
-      const rem = await manager.removeBundle(record.pluginId);
-      if (rem?.application === 'failed') throw new FinderError('PLUGIN_INSTALL_FAILED', 500);
-      const restoreSpec = record.fromSource === 'file' && record.fromSpec?.startsWith('file:')
-        ? record.fromSpec
-        : `${record.pluginId}@${record.from}`;
-      const inst = await manager.installBundle(restoreSpec, { enabled: true, saveExact: true });
-      if (inst?.application !== 'applied' && inst?.application !== 'restart-required') {
-        await manager.installBundle(`${record.pluginId}@${record.to}`, { enabled: true, saveExact: true }).catch(() => undefined);
-        throw new FinderError('PLUGIN_INSTALL_FAILED', 500);
-      }
-      justUpdatedIds.delete(record.pluginId);
-      if (record.hasClient || inst.application === 'restart-required') pendingRestartPackages.add(record.pluginId);
-      await persistNext(d => {
-        const target = d.history.find(row => row.id === historyId);
-        if (target) target.rolledBack = true;
+    if (closed || runningSessions.size || activeRun && !activeRun.done || rollingBack) throw new FinderError('BUSY', 409);
+    rollingBack = true;
+    clearIdleTimer();
+    try {
+      return await withPluginInstallationLock(manager, 'finder-rollback', async () => {
+        const current = await readBundle(manager, record.pluginId);
+        if (current && current.version !== record.to || !current && !record.recoveryPending) throw new FinderError('PLUGIN_INSTALL_CONFLICT', 409);
+        const enabled = typeof current?.enabled === 'boolean' ? current.enabled : record.enabled;
+        if (typeof enabled !== 'boolean') throw new FinderError('PLUGIN_INSTALL_CONFLICT', 409);
+        const source = { ...record, enabled };
+        if (current && !matchesInstall(current, source, false)) throw new FinderError('PLUGIN_INSTALL_CONFLICT', 409);
+        if (record.fromSource === 'file' && (!record.digest || record.digest !== await archiveDigest(record.fromSpec, record.pluginId, record.from))) {
+          throw new FinderError('PLUGIN_INSTALL_INVALID', 409);
+        }
+        if (closed || runningSessions.size) throw new FinderError('BUSY', 409);
+        if (current && record.pluginId !== selfPackageName) {
+          const removal = await manager.removeBundle(record.pluginId);
+          if (!applied(removal)) throw new FinderError('PLUGIN_INSTALL_FAILED', 500);
+        }
+        let restored;
+        try {
+          restored = await restoreOriginal(manager, source);
+        } catch (error) {
+          let recoveryError = '';
+          try {
+            if (current && !await readBundle(manager, record.pluginId)) {
+              const result = await manager.installBundle(record.pluginId + '@' + record.to, { enabled, saveExact: true });
+              if (!applied(result)) throw new Error(diagnostic(result, '恢复当前版本失败。'));
+            }
+            if (!matchesInstall(await readBundle(manager, record.pluginId), source, false)) throw new Error('当前版本未能核实。');
+          } catch (second) { recoveryError = diagnostic(second, '恢复失败。'); }
+          await persistNext(d => {
+            const target = d.history.find(row => row.id === historyId);
+            if (target) Object.assign(target, { enabled, recoveryPending: Boolean(recoveryError), error: diagnostic(error, '回退未完成。'), restoreError: recoveryError });
+          });
+          throw new FinderError('PLUGIN_INSTALL_FAILED', 500);
+        }
+        justUpdatedIds.delete(record.pluginId);
+        queuedUpdates.delete(record.pluginId);
+        failedAutoTargets.set(record.pluginId, record.to);
+        if (record.hasClient || restored.application === 'restart-required') pendingRestartPackages.add(record.pluginId);
+        await persistNext(d => {
+          const target = d.history.find(row => row.id === historyId);
+          if (target) Object.assign(target, { rolledBack: true, recoveryPending: false, error: '', restoreError: '' });
+          d.ignored[record.pluginId] = record.to;
+        });
+        if (activeRun?.done) activeRun = null;
+        return await scan({ force: true });
       });
-      await scan({ force: true }).catch(() => undefined);
-      return buildStatus(lastScan);
-    });
+    } finally {
+      rollingBack = false;
+      scheduleIdleWork();
+    }
   }
 
   async function summarizeBrief({ packageName, signal } = {}) {
@@ -1027,6 +1118,8 @@ export function createPluginUpdateManager({
       if (version === null) delete d.ignored[packageName];
       else d.ignored[packageName] = version;
     });
+    if (version === null) failedAutoTargets.delete(packageName);
+    scheduleIdleWork();
     return buildStatus(lastScan);
   }
 
@@ -1041,6 +1134,7 @@ export function createPluginUpdateManager({
   function close() {
     closed = true;
     clearIdleTimer();
+    clearTimeout(refreshTimer);
     while (disposers.length) {
       try { disposers.pop()(); } catch {}
     }

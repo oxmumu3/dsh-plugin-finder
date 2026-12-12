@@ -32,7 +32,7 @@ export function hasActionableUpdate(item) {
 
 export function isAttentionItem(item) {
   if (!item || ['official', 'link', 'file-private'].includes(item.sourceKind)) return false;
-  return Boolean((item.selfUpdate && hasActionableUpdate(item)) || item.incompatibleReason || isItemIgnored(item));
+  return Boolean(item.unchecked || (item.selfUpdate && hasActionableUpdate(item)) || item.incompatibleReason || isItemIgnored(item));
 }
 
 export function isRegularUpdatableItem(item) {
@@ -114,7 +114,7 @@ export function createUpdatesView(React) {
         }),
         h('div', null,
           h('b', null, '开启空闲自动静默更新'),
-          h('small', null, '只在电脑空闲且没有运行中对话时，按下方规则悄悄把安全新版装好。'))),
+          h('small', null, '等待运行中的对话结束，按下方选择更新兼容版本。'))),
       draft.mode === 'auto' ? h('div', { style: { display: 'grid', gap: '10px', paddingLeft: '6px' } },
         h('div', { style: { fontSize: '12.5px', color: 'var(--ink2)', fontWeight: 500 } }, '1. 自动更新范围'),
         h('label', { className: `pf8_dlg_opt${draft.scope === 'trusted' ? ' is_selected' : ''}` },
@@ -153,7 +153,7 @@ export function createUpdatesView(React) {
         h('strong', null, '始终生效的安全限制'),
         h('span', null, '1. 仅在无活跃会话且后台任务静默 10 秒后才执行；'),
         h('span', null, '2. 自动跳过不兼容版、随启动加载的关键组件与本插件自身；'),
-        h('span', null, '3. 更新前自动校验完整度与宿主版本，失败自动恢复原版；'),
+        h('span', null, '3. 更新前核对版本和来源，失败后核对原版是否已恢复；'),
         h('span', null, '4. 绝不擅自强杀或重启 DeepSeek Harness，仅留轻记录与一键回退。'))),
     h('div', { className: 'pf8_dlg_foot' },
       h('button', { type: 'button', className: 'pf8_btn', disabled: busy, onClick: () => onClose?.() }, '取消'),
@@ -174,7 +174,7 @@ export function createUpdatesView(React) {
     const history = items(data.history);
     const regularUpdatable = allItems.filter(isRegularUpdatableItem);
     const attentionList = allItems.filter(isAttentionItem);
-    const uptodateList = allItems.filter(p => !hasActionableUpdate(p) && !isAttentionItem(p) && !['official', 'link', 'file-private'].includes(p.sourceKind));
+    const uptodateList = allItems.filter(p => !p.unchecked && !hasActionableUpdate(p) && !isAttentionItem(p) && !['official', 'link', 'file-private'].includes(p.sourceKind));
     const localList = allItems.filter(p => ['official', 'link', 'file-private'].includes(p.sourceKind));
 
     const tab = state.updatesTab || 'updatable';
@@ -210,8 +210,8 @@ export function createUpdatesView(React) {
       const target = targetVersionOf(p);
       if (p.sourceKind === 'file') {
         confirmOrRun({
-          title: `切回 npm 并升级「${text(p.title) || p.id}」`,
-          body: `你当前安装的是本地 .tgz 包（${p.installed}），官方更新器会跳过它。确认后将从 npm 官方源安装 ${p.id}@${target}；若失败将自动恢复原本地包。`,
+          title: p.selfUpdate ? '单独更新「发现好插件」并切回 npm' : `切回 npm 并升级「${text(p.title) || p.id}」`,
+          body: `确认后将用 npm 官方源的 ${p.id}@${target} 替换本地包。先核对原包是否可用，失败后检查恢复结果。${p.selfUpdate ? '本插件需单独更新，请手动重启宿主使其生效。' : ''}`,
           facts: [
             { label: '插件', value: p.id },
             { label: '原来源', value: text(p.source) || 'file:.tgz' },
@@ -219,7 +219,7 @@ export function createUpdatesView(React) {
           ],
           confirmLabel: `切回 npm 并升级到 ${target}`,
           cancelLabel: '取消',
-        }, () => controller.applyUpdates?.({ items: [{ packageName: p.id, targetVersion: target }], confirmSwitch: true }));
+        }, () => controller.applyUpdates?.({ items: [{ packageName: p.id, targetVersion: target }], confirmSwitch: true, confirmSelf: Boolean(p.selfUpdate) }));
         return;
       }
       if (p.selfUpdate) {
@@ -248,8 +248,8 @@ export function createUpdatesView(React) {
       if (hasFile) {
         confirmOrRun({
           title: '批量更新含本地 .tgz 插件',
-          body: '已选列表中包含通过本地 .tgz 安装的插件，将先备份原包路径并从 npm 官方源升级；若单个失败会自动恢复原版，其余插件不受影响。',
-          facts: selectedValid.map(p => ({ label: text(p.title) || p.id, value: `${p.installed} → ${targetVersionOf(p)}` })),
+          body: '本地 .tgz 插件将改用 npm 官方源。先核对原包，再替换，逐项报告更新及恢复结果。',
+          facts: selectedValid.map(p => ({ label: text(p.title) || p.id, value: `${p.sourceKind === 'file' ? '本地 .tgz → npm · ' : ''}${p.installed} → ${targetVersionOf(p)}` })),
           confirmLabel: `开始更新 (${selectedValid.length})`,
           cancelLabel: '取消',
         }, runBatch);
@@ -261,7 +261,7 @@ export function createUpdatesView(React) {
     const requestRollback = row => {
       confirmOrRun({
         title: `回退「${text(row.title) || row.pluginId}」到 ${row.from}`,
-        body: `将移除当前的 ${row.to}，并恢复为原来的 ${row.from}（${row.fromSource === 'file' ? '原本地 .tgz 包' : 'npm 版本'}）。`,
+        body: `将尝试恢复 ${row.from}（${row.fromSource === 'file' ? '原本地 .tgz 包' : 'npm 版本'}），保留启用选择，并忽略刚退回的 ${row.to}。`,
         facts: [
           { label: '插件', value: row.pluginId },
           { label: '回退版本', value: `${row.to} → ${row.from}` },
@@ -300,7 +300,8 @@ export function createUpdatesView(React) {
       if (p.incompatibleReason) tags.push(h('span', { key: 'inc', className: 'pf8_tag is_err' }, `最新 ${text(p.latestVersion)} 暂不兼容`));
       if (ignored) tags.push(h('span', { key: 'ign', className: 'pf8_tag' }, `已忽略 ${target || text(p.latestVersion)}`));
       if (p.sourceKind === 'link') tags.push(h('span', { key: 'lnk', className: 'pf8_tag' }, '本地开发链接 · 跳过检测'));
-      if (p.sourceKind === 'file-private') tags.push(h('span', { key: 'priv', className: 'pf8_tag' }, '本地 .tgz（未公开发布）'));
+      if (p.sourceKind === 'file-private') tags.push(h('span', { key: 'priv', className: 'pf8_tag' }, '私有或来源未确认，跳过联网核对'));
+      if (p.unchecked) tags.push(h('span', { key: 'unread', className: 'pf8_tag is_build' }, '未能核对，请重新检查'));
       if (p.sourceKind === 'official') tags.push(h('span', { key: 'off', className: 'pf8_tag' }, '官方随宿主包'));
 
       let verLine;
@@ -401,18 +402,19 @@ export function createUpdatesView(React) {
           h('div', { className: 'pf8_upd_title' },
             h('b', null, text(row.title) || row.pluginId),
             h('code', null, row.pluginId),
-            h('span', { className: `pf8_tag${row.rolledBack ? '' : ' is_ok'}` }, row.rolledBack ? '已回退' : text(row.mode) || '已更新')),
+            h('span', { className: `pf8_tag${row.rolledBack ? '' : ' is_ok'}` }, row.rolledBack ? '已回退' : row.recoveryPending ? '待恢复' : text(row.mode) || '已更新')),
           h('div', { className: 'pf8_ver_line' },
             h('span', { className: 'pf8_ver_mono' }, `${row.from} → ${row.to}`),
             h('span', null, `· ${row.updatedAt ? new Date(row.updatedAt).toLocaleString('zh-CN') : '刚刚'}`),
-            row.fromSource === 'file' ? h('span', null, '· 由本地 .tgz 切回 npm') : null)),
+            row.fromSource === 'file' ? h('span', null, '· 本地 .tgz 切换 npm') : null),
+          row.error ? h('p', { role: 'alert' }, [row.error, row.restoreError].filter(Boolean).join(' ')) : null),
         h('div', { className: 'pf8_upd_actions' },
           row.rolledBack
             ? h('span', { className: 'pf8_tag' }, `已恢复 ${row.from}`)
-            : h('button', { type: 'button', className: 'pf8_btn pf8_sm', disabled: running, onClick: () => requestRollback(row) }, `回退到 ${row.from}`))))
+            : h('button', { type: 'button', className: 'pf8_btn pf8_sm', disabled: running || Boolean(data.sessionBusy), onClick: () => requestRollback(row) }, row.recoveryPending ? `恢复 ${row.from}` : `回退到 ${row.from}`))))
         : h('div', { className: 'pf8_empty' }, '暂无更新记录。完成一次更新后，可在这里随时一键回退旧版本。'))
       : (currentList.length ? currentList.map(renderRow) : h('div', { className: 'pf8_empty' },
-        tab === 'updatable' ? '所有常规插件都已是最新版了。'
+        tab === 'updatable' ? (checking ? '正在核对可用版本…' : data.checkError ? '核对失败，请重试。' : !data.lastCheckedAt ? '尚未核对版本。' : data.uncheckedCount ? '有插件未能核对，请查看“需留意”。' : '暂无可直接更新的常规插件。')
           : tab === 'attention' ? '当前没有需要特别留意的插件。'
             : tab === 'uptodate' ? '暂无已对齐最新版的插件。'
               : '暂无本地开发或官方随宿主包。'));
@@ -448,10 +450,10 @@ export function createUpdatesView(React) {
             onClick: () => void controller.refreshUpdates?.(),
           }, checking ? '正在核对…' : '重新检查')),
 
-        state.updatesError ? h('div', { className: 'pf_banner pf_error', role: 'alert', style: { marginTop: '14px' } }, state.updatesError) : null,
+        state.updatesError || data.checkError ? h('div', { className: 'pf_banner pf_error', role: 'alert', style: { marginTop: '14px' } }, state.updatesError || data.checkError) : null,
 
-        data.sessionBusy ? h('div', { className: 'pf8_banner_row', role: 'status' },
-          h('div', null, h('strong', null, '活跃会话避让中：'), '当前有会话正在运行，为防止中断任务，点击更新将进入空闲队列并在静默 10 秒后自动执行。'),
+        data.sessionBusy || data.queuedIds?.length ? h('div', { className: 'pf8_banner_row', role: 'status' },
+          h('div', null, data.sessionBusy ? '有运行中的会话。更新会排队，回退请等会话结束。' : '等待会话静默 10 秒再继续更新。'),
           items(data.queuedIds).length ? h('div', { className: 'pf8_banner_actions' },
             h('span', { className: 'pf8_tag is_build' }, `已排队 ${data.queuedIds.length} 项`),
             h('button', { type: 'button', className: 'pf8_btn pf8_sm', onClick: () => void controller.cancelUpdates?.() }, '取消排队')) : null) : null,
@@ -487,9 +489,13 @@ export function createUpdatesView(React) {
         activeRun ? h('div', { className: 'pf8_progress_box', role: 'region', 'aria-label': '更新进度' },
           h('div', { className: 'pf8_progress_top' },
             h('div', null, activeRun.done
-              ? h('strong', null, `${activeRun.cancelled ? '已取消剩余更新' : '本批更新已完成'}：共处理 ${activeRun.completedCount} 个插件${activeRun.failedCount ? `（${activeRun.failedCount} 个失败已回滚）` : ''}`)
+              ? h('strong', null, `${activeRun.cancelled ? '已取消剩余更新' : activeRun.deferred ? '剩余更新已暂停' : '本批更新结束'}，成功 ${activeRun.completedCount} 个，失败 ${activeRun.failedCount} 个`)
               : h('strong', null, `正在更新（${(activeRun.currentIndex || 0) + 1}/${totalRun}）：${text(activeRun.items?.[activeRun.currentIndex]?.title)} → ${text(activeRun.items?.[activeRun.currentIndex]?.target)}`)),
             !activeRun.done ? h('button', { type: 'button', className: 'pf8_btn pf8_sm', onClick: () => void controller.cancelUpdates?.() }, '取消剩余') : null),
+          activeRun.error ? h('p', { role: 'alert' }, activeRun.error) : null,
+          ...items(activeRun.results).filter(r => !r.ok).map(r => h('div', { key: r.id, role: 'alert' },
+            h('p', null, r.id, ' · ', r.error, r.originalVerified ? ' 原版本、来源与启用状态已核实。' : ' ', r.restoreError),
+            r.recoveryPending ? h('button', { type: 'button', className: 'pf8_btn pf8_sm', onClick: () => controller.setUpdatesTab?.('history') }, '查看恢复选项') : null)),
           h('div', { className: 'pf8_progress_track' }, h('div', { className: 'pf8_progress_fill', style: { width: `${pct}%` } })),
           !activeRun.done ? h('div', { className: 'pf8_progress_steps' },
             ...STEP_LABELS.map(([key, label], idx) => h('span', {

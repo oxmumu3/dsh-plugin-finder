@@ -9,6 +9,9 @@ import { createHomeView } from './v8-home-view.js';
 import { createUpdatesView } from './updates-view.js';
 import { createPlanSurface, hybridInstallCopy } from './v8-plan-view.js';
 import { createLego } from './v8-lego.js';
+import { pendingExpertRevision, pendingExpertMessage } from './expert-session.js';
+import { extractEligibility } from './eligibility.js';
+import { prefersExisting, pluginDescription } from './execution-preparation.js';
 import { estimatePlanSavings } from './token-savings.js';
 
 const text = value => typeof value === 'string' ? value : '';
@@ -102,8 +105,8 @@ export function createExperienceView(React) {
   const h = React.createElement;
   const CommunityView = createCommunityView(React);
   const UpdatesView = createUpdatesView(React);
-  // HomeView 直接当函数调用：测试会自己遍历元素树，包一层组件就看不见里面的结构了。
-  const renderHomeV8 = createHomeView(React);
+  // Home owns its input hooks. Keep its component identity stable across page transitions.
+  const HomeView = createHomeView(React);
   const Lego = createLego(React);
   const planSurface = createPlanSurface(React);
   const button = (label, onClick, attrs = {}) => h('button', { type: 'button', className: 'pfv_button', onClick, ...attrs }, label);
@@ -177,7 +180,7 @@ export function createExperienceView(React) {
     const catalog = state.communityOverview || (() => { try { return getCommunityOverview(); } catch { return null; } })();
 
     // 首页整屏走 v8（SPEC 5.1–5.5）。旧版三站路径与产品介绍按 SPEC 第 4 节去掉。
-    const home = () => renderHomeV8({
+    const home = () => h(HomeView, {
       state, controller, busy, modelReady, locked,
       homeInput, shortcut, resumeView,
       overview: catalog,
@@ -218,6 +221,7 @@ export function createExperienceView(React) {
     if (state.view === 'home' && !state.searching) return home();
     if (state.view === 'find' && state.stage === 'describe' && !busy && !state.request && !plan) return home();
 
+    const expertHold = Boolean(state.expert?.taskId === state.taskId && (pendingExpertRevision(state.expert, state.expertAdoption) || pendingExpertMessage(state.expertMessage, state.expertAdoption)));
     const executionTitle = execution ? ({
       preparing: '正在准备', running: execution.kind === 'create' ? '正在创建' : '正在使用方案', waiting: '等待继续',
       completed: '本次运行已结束', failed: '这次没有完成', cancelled: '已停止',
@@ -231,7 +235,7 @@ export function createExperienceView(React) {
         h('div', { className: 'pfv_execution_heading' }, h('h3', null, executionTitle), executionActive ? button('停止', () => controller.cancelExecution(), { className: 'pfv_button pfv_quiet', 'aria-label': '停止当前执行' }) : null),
         paragraph(executionSummary),
         text(execution.details) ? paragraph(execution.details, { className: 'pfv_hint pfv_execution_details' }) : list(strings(execution.details)),
-        execution.canContinue ? primary('继续执行', () => controller.continueExecution(), { disabled: busy }) : null),
+        execution.canContinue && !expertHold ? primary('继续执行', () => controller.continueExecution(), { disabled: busy }) : null),
       sections.executionConversation) : null;
 
     const clarification = isCreating && question ? planSurface.clarification({
@@ -251,15 +255,26 @@ export function createExperienceView(React) {
         h('span', { className: 'pfv_hint' }, '这是一条真正的 DSH 会话：能看你的工作区和已装插件；默认只查找，不安装、不改文件。')),
       text(state.expertError) ? h('p', { className: 'pfv_hint pfv_expert_error', role: 'alert' }, state.expertError) : null,
       sections.expertConversation) : null;
-    const expertPlan = !isCreating && state.expert?.plan && typeof state.expert.plan === 'object' ? state.expert.plan : null;
-    const expertPlanCard = expertPlan ? h('section', { className: 'pfv_expert_plan', 'aria-label': '专家会话里的最新方案' },
+    const expert = state.expert?.taskId === state.taskId ? state.expert : null;
+    const proposed = pendingExpertRevision(expert, state.expertAdoption);
+    const reviewExpert = expertHold;
+    const expertPlan = proposed ? expert.plan : {};
+    const nativeOnly = extractEligibility(strings(state.intent?.constraints)).nativeOnly;
+    const expertPlanCard = reviewExpert ? h('section', { className: 'pfv_expert_plan', 'aria-label': '专家会话里的最新方案' },
       h('div', { className: 'pfv_expert_plan_heading' }, h('span', { className: 'pfv_kind' }, '专家会话里的最新方案'),
         Number.isInteger(state.expert.planVersion) ? h('span', { className: 'pfv_hint' }, `第 ${state.expert.planVersion} 次更新`) : null),
-      h('h3', null, text(expertPlan.title)), paragraph(expertPlan.summary),
+      h('h3', null, text(expertPlan.title) || '有新的补充'), paragraph(expertPlan.summary),
+      state.expertMessage?.editing || state.expertMessage?.note?.length > 1500
+        ? h('label', { className: 'pfv_field' }, '本次要保留的补充（最多 1500 字）',
+          h('textarea', { value: state.expertMessage.note, disabled: followupBusy, onChange: event => controller.editExpertMessage(event.target.value) }))
+        : state.expertMessage?.note && state.expertMessage.note !== expertPlan.summary ? paragraph('你的补充：' + state.expertMessage.note) : null,
       records(expertPlan.plugins).length ? h('ul', { className: 'pfv_expert_plugins' }, ...records(expertPlan.plugins).map((item, index) => h('li', { key: index }, h('strong', null, text(item.name)), text(item.reason) ? h('span', null, ` — ${text(item.reason)}`) : null))) : null,
       strings(expertPlan.steps).length ? h('ol', { className: 'pfv_expert_steps' }, ...strings(expertPlan.steps).map((step, index) => h('li', { key: index }, step))) : null,
       strings(expertPlan.limits).length ? disclosure('限制与待核实', list(strings(expertPlan.limits))) : null,
-      h('p', { className: 'pfv_hint' }, '来自专家会话的方案记录，不代表插件已安装或已验证。')) : null;
+      h('p', { className: 'pfv_hint' }, '原方案已暂停。专家建议不代表插件已安装或已验证。更新方案不会安装或执行。'),
+      h('div', { className: 'pf8_acts' }, primary('按补充更新方案', () => controller.adoptExpert(), {
+        disabled: followupBusy || expertOpening || !modelReady || !controller.adoptExpert,
+      }))) : null;
 
     const history = h('div', { className: 'pfv_messages', 'aria-label': '当前需求的对话记录' }, ...messages.map((message, index) => h('article', { key: message.id || index, className: `pfv_message pfv_message_${message.role}` },
       h('div', { className: 'pfv_message_meta' }, h('span', null, message.role === 'user' ? '你' : '插件专家'), Number.isInteger(message.revisionNumber) ? h('span', null, `版本 ${message.revisionNumber}`) : null), paragraph(message.text))));
@@ -274,7 +289,8 @@ export function createExperienceView(React) {
     const canAct = !locked && !previousOutcome && Boolean(state.taskId) && modelReady;
     const workspacePending = state.workspacePhase != null && state.workspacePhase !== 'ready';
     const workspaceStatus = workspacePending ? h('p', { className: 'pfv_hint', role: 'status' }, '正在读取工作区，准备好后即可开始。') : null;
-    const showActions = !executionActive && !execution?.canContinue && execution?.phase !== 'completed';
+    const completed = records(state.feedback).findLast(entry => entry.type === 'result' && entry.revisionId === state.revisionId)?.outcome === 'complete';
+    const showActions = !completed && !reviewExpert && !expertOpening && !executionActive && !execution?.canContinue && execution?.phase !== 'completed';
     const capabilityMap = () => {
       if (!plan) return null;
       const selected = records(outcome.candidates).filter(candidate => items(plan.pluginIds).includes(candidate.id));
@@ -333,15 +349,28 @@ export function createExperienceView(React) {
         : () => { controller.setHomeRequest(request); void controller.searchHome(); },
     });
     const confirmOrRun = (spec, run) => {
-      if (typeof onRequestConfirm === 'function') return onRequestConfirm({ ...spec, onConfirm: run });
+      if (typeof onRequestConfirm === 'function') return onRequestConfirm({ ...spec, requireWorkspace: true, onConfirm: () => {
+        const latest = controller.getSnapshot?.();
+        if (latest && (latest.taskId !== state.taskId || latest.revisionId !== state.revisionId)) return false;
+        return run();
+      } });
       return run();
     };
     const selectedPluginFacts = () => {
       const selected = new Set(items(plan?.pluginIds));
-      const names = records(outcome?.candidates).filter(c => selected.has(c.id)).map(c => text(c.name) || text(c.id)).filter(Boolean);
+      const chosen = records(outcome?.candidates).filter(c => selected.has(c.id));
+      const names = chosen.map(pluginDescription);
+      const access = chosen.flatMap(c => [
+        ...strings(c.permissions), ...strings(c.requirements?.permissions), ...strings(c.install?.permissions),
+        ...strings(c.requirements?.notes),
+        ...(c.requirements?.extraApiKey === true || c.requirements?.extraApiKey === 'required' ? ['需要额外 API Key'] : []),
+        ...(c.install?.lifecycleScripts?.length ? ['安装脚本 ' + c.install.lifecycleScripts.join('、')] : []),
+      ]);
       const facts = [];
       if (names.length) facts.push({ label: '用到插件', value: names.join('、') });
-      if (state.executionWorkspaceLabel) facts.push({ label: '工作区', value: text(state.executionWorkspaceLabel) });
+      if (access.length) facts.push({ label: '使用前提', value: unique(access).join('；') });
+      if (state.creation?.answers?.length) facts.push({ label: '已补充', value: state.creation.answers.map(answer => text(answer.answer)).join('；') });
+      if (state.expertAdoption?.note) facts.push({ label: '这次补充', value: text(state.expertAdoption.note) });
       return facts;
     };
     const planSavings = !uncertainGap && plan ? estimatePlanSavings({ plan, candidates: outcome.candidates, mode: 'plan' }) : null;
@@ -381,10 +410,10 @@ export function createExperienceView(React) {
 
     const solutionCard = () => {
       const primaryChoice = primaryAction();
-      const secondary = !needsCreation || uncertainGap
+      const secondary = !nativeOnly && (!needsCreation || uncertainGap)
         ? { label: '创建自己的插件', onClick: () => controller.startCreation(), disabled: !canAct }
         : null;
-      const actions = showActions ? [primaryChoice, secondary].filter(Boolean) : [];
+      const actions = showActions && (!nativeOnly || plan.kind === 'native') ? [primaryChoice, secondary].filter(Boolean) : [];
       return planSurface.solution({
         request, understanding, plan, candidates: outcome.candidates, discovery, searchedAt, actions,
         installedPlugins: state.installedPlugins,
@@ -451,7 +480,7 @@ export function createExperienceView(React) {
       request, health, discovery,
       actions: [
         retryAction(),
-        plan ? { label: '创建自己的插件', onClick: () => controller.startCreation(), disabled: !canAct } : null,
+        plan && !nativeOnly ? { label: '创建自己的插件', onClick: () => controller.startCreation(), disabled: !canAct } : null,
       ].filter(Boolean),
       tentative: plan ? planSurface.solution({
         request, understanding: '', plan, candidates: outcome.candidates, discovery, searchedAt,
@@ -482,19 +511,22 @@ export function createExperienceView(React) {
 
     const createSavings = creation ? estimatePlanSavings({ plan, candidates: state.candidates, creation, mode: 'create' }) : null;
 
+    const maintainReuse = prefersExisting(creation);
+    const reuseReady = maintainReuse && creation.status === 'ready' && !state.creationDirty && ['single', 'combo', 'native'].includes(plan?.kind);
     const startBlueprintAction = () => ({
-      label: '开始创建', primary: true,
+      label: reuseReady ? '使用这个方案' : maintainReuse ? '补齐并使用' : '开始创建', primary: true,
       onClick: () => !workspacePending && confirmOrRun({
-        title: '开始在工作区创建这个插件？',
-        body: '会先把当前方案存成草稿并交给执行对话，按五步陪做节奏推进。',
+        title: reuseReady ? '使用复查后的方案？' : maintainReuse ? '按最新要求补齐并使用？' : '开始在工作区创建这个插件？',
+        body: reuseReady ? actionNote('使用这个方案') : maintainReuse ? '先核对现成能力。能直接完成就使用现成方案，只创建仍然缺少的部分。' : '会先把当前方案存成草稿并交给执行对话，按五步陪做节奏推进。',
         facts: [
+          state.scopeChange ? { label: '本次变化', value: state.scopeChange } : null,
+          ...selectedPluginFacts(),
           text(blueprint?.name) ? { label: '插件草稿', value: text(blueprint.name) } : null,
           text(blueprint?.purpose) ? { label: '目标', value: short(blueprint.purpose, 80) } : null,
-          state.executionWorkspaceLabel ? { label: '工作区', value: text(state.executionWorkspaceLabel) } : null,
           createSavings?.confirmFact ? { label: '预计节省', value: createSavings.confirmFact } : null,
         ].filter(Boolean),
         showWorkspacePicker: true,
-        confirmLabel: '确认开始创建',
+        confirmLabel: reuseReady ? '确认使用' : maintainReuse ? '确认补齐并使用' : '确认开始创建',
         cancelLabel: '再改改',
       }, () => controller.createInWorkspace()),
       disabled: !canAct || workspacePending || Boolean(question),
@@ -516,7 +548,7 @@ export function createExperienceView(React) {
       const summaryRows = creationSummaryRows();
       const capabilities = capabilityMap();
       return h('article', { className: 'pf8_card', 'aria-label': '插件方案' },
-        h('p', { className: 'pf8_q' }, '创建自己的插件'),
+        h('p', { className: 'pf8_q' }, reuseReady ? '已有现成方案' : maintainReuse ? '先复用，再补齐' : '创建自己的插件'),
         h('h1', { className: 'pf8_verdict' }, text(blueprint.name) || '我的插件'),
         !execution && text(blueprint.purpose) ? h('p', { className: 'pf8_why' }, short(blueprint.purpose, 260)) : null,
         !execution && summaryRows.length ? h('dl', { className: 'pfv_creation_summary' }, ...summaryRows.map(([label, value]) => h('div', { key: label }, h('dt', null, label), h('dd', null, short(value, 200))))) : null,
@@ -530,7 +562,7 @@ export function createExperienceView(React) {
           h('div', { className: 'pf8_acts' },
             v8Action(startBlueprintAction()),
             v8Action({ label: '回看方案', onClick: () => controller.showFind(), disabled: locked })),
-          h('p', { className: 'pf8_next' }, '会先在发现好插件里存一份草稿，再从第一步开始；随时可以回来改。')) : null,
+          h('p', { className: 'pf8_next' }, reuseReady ? '现成方案已覆盖你的要求，无需再创建。' : maintainReuse ? '能直接完成就用现成方案，只补缺少的部分。' : '会先在发现好插件里存一份草稿，再从第一步开始；随时可以回来改。')) : null,
         state.creationDirty ? h('p', { className: 'pf8_fine', role: 'status' }, '修改已保留，开始创建时会一并使用。') : null,
         blueprintEditorDisclosure());
     };
@@ -552,7 +584,7 @@ export function createExperienceView(React) {
       h('summary', { className: 'pf8_lk' }, '查看本次方案详情'),
       h('div', { className: 'pf8_disclosure_body' }, content)) : null;
 
-    const completedCreationAction = execution?.phase === 'completed' && execution.kind === 'use'
+    const completedCreationAction = !nativeOnly && !reviewExpert && execution?.phase === 'completed' && execution.kind === 'use'
       ? { label: '创建自己的插件', onClick: () => controller.startCreation(), disabled: locked || !modelReady }
       : null;
 
@@ -591,7 +623,7 @@ export function createExperienceView(React) {
       }
       if (plan) {
         const execBlocks = planSurface.planBlocks({ plan, candidates: outcome.candidates, request });
-        const secondary = !needsCreation || uncertainGap
+        const secondary = !nativeOnly && (!needsCreation || uncertainGap)
           ? { label: '创建自己的插件', onClick: () => controller.startCreation(), disabled: !canAct }
           : null;
         const execActions = showActions
@@ -617,11 +649,16 @@ export function createExperienceView(React) {
       ? searchingCard()
       : execution
         ? h('div', { className: 'pfv_result_grid' },
-          h('div', { className: 'pfv_result_primary' }, executionView),
+          h('div', { className: 'pfv_result_primary' }, !executionActive && !completed ? expertPlanCard : null, executionView),
           h('aside', { className: 'pfv_solution_overview', 'aria-label': '本次能力方案' }, executionOverview()))
+        : reviewExpert
+          ? h('section', { className: 'pf8_planwrap', 'aria-label': '待核对的调整' }, expertPlanCard,
+            plan ? disclosure('查看上次的方案', solutionCard()) : null)
         : isCreating
           ? blueprintView()
-          : h('section', { className: 'pf8_planwrap', 'aria-label': '当前方案' }, expertPlanCard, planCardArea());
+          : h('section', { className: 'pf8_planwrap', 'aria-label': '当前方案' },
+            state.expertAdoption?.note ? paragraph('已采纳的补充：' + state.expertAdoption.note) : null,
+            planCardArea());
 
     return h('div', { className: 'pf_v8 pf8_findpage' },
       h('div', { className: 'pf8_wrap pf8_narrow' },

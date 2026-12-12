@@ -66,7 +66,7 @@ const createDocument = () => {
 };
 
 const h = (type, props, ...children) => ({ type, props: props ?? {}, children });
-const React = { createElement: h };
+const React = { createElement: h, useState: initial => [initial, () => {}] };
 const HomeView = createHomeView(React);
 
 const overview = {
