@@ -9,7 +9,7 @@ import { runInSandbox, verifySandbox } from './ci-sandbox.mjs';
 const exec = promisify(execFile);
 const source = fileURLToPath(new URL('../', import.meta.url));
 const cordis41Targets = new Set(['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5']);
-const cordis42Targets = new Set(['0.2.3-alpha.2', '0.2.3-alpha.3']);
+const cordis42Targets = new Set(['0.2.3-alpha.2', '0.2.3-alpha.3', '0.3.0-rc.1']);
 export async function planSdk(args) {
   if (args.length < 2 || args.length > 3 || args[0] !== '--sdk' || args.length === 3 && args[2] !== '--plan') throw Error('Usage: node scripts/ci-sdk.mjs --sdk EXACT_VERSION [--plan]');
   const metadata = JSON.parse(await readFile(join(source, 'package.json')));
@@ -30,6 +30,11 @@ export async function planSdk(args) {
     dependencies['@deepseek-ai/cordis-plugin-group'] = pluginVer;
     dependencies['@deepseek-ai/cordis-plugin-loader'] = pluginVer;
     dependencies['@deepseek-ai/cordis-plugin-include'] = pluginVer;
+  }
+  if (sdk === '0.3.0-rc.1') {
+    dependencies['@deepseek-ai/cordis'] = '4.2.0';
+    dependencies['@deepseek-ai/schemastery'] = '3.20.0';
+    for (const name of ['group','loader','include']) dependencies['@deepseek-ai/cordis-plugin-' + name] = '1.2.0';
   }
   // Retain Finder's measured VM-fixture suite baseline; all other Node processes stay at 128 MB.
   const suiteHeapMb = metadata.name === '@oxmumu3/dsh-plugin-finder' ? 512 : 128;

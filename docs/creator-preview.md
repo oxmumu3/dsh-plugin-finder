@@ -35,3 +35,15 @@ Desktop 原生热更新后显示 0.4.0-preview.1、enabled、1 running，原历�
 Creator 第二轮生成 `dsh-reading-shelf-fixture@0.1.0`，35/35 测试、check/build/pack 均通过；操作者审查后原生安装，显示 1 个组件运行中。使用手工绝对路径读取合成目录，已实际保存 `Fixture One / Agent / Reading`，验证主题/状态筛选及清除筛选、63 B 原文的只读 Markdown 文本预览，以及 Refresh 后元信息仍在。两个 Markdown 的哈希与 mtime 未变，421 B 独立 JSON 只存元信息。Browse 点击未观察到可见 picker，目录选择器仍未验证。
 
 以上为打包时记录。最终 Finder 重打包与 Desktop 再次热更新由交付收尾完成，最终包校验值及安装读回见 `Agent/output/dsh-plugin-finder-creator-2026-10-22/` 内的 `acceptance-status.json` 与 `验收报告.md`，不在包内文档写入自身哈希。本轮合成验收不等于长期稳定性、外部用户接受或公开发布。精确记录见[验证范围](verification.md)。
+
+## 界面自检
+
+0.17.0 的创造经验只在开启该功能且预设为 `cordis` 时生效。支持按会话注册工具的宿主可将以下参数交给 Agent，普通用户直接说需求即可。
+
+1. 确认现成插件不足、用户需要自己做界面后，查当前宿主槽位。在已登记的本地工作区内建好含 `dsh` 声明的插件 `package.json`。
+2. 新界面调用 `finder_creator_ui`，如 `{"action":"prepare","pluginDirectory":"reader","slot":"sidebar.right.pane.tab","components":["list-row","button"]}`。也支持 `main`、`actionCards`、`settings.section`，可选 `flavor: dom`，默认 Host React。来源为内置 MIT 源码，调用按当前沙箱策略只创建新文件。按返回的入口、工厂、根类和两份样式接入构建，保留许可。不会自动改写现有入口。重复调用只复用完全一致的文件，部分写入失败请核对后原参数重试。
+3. 旧界面、其他槽位或改完代码调用 `finder_creator_ui`，如 `{"action":"check","pluginDirectory":"reader"}`。当前工作区根目录用 `.`。不访问外部目录或执行工程脚本。排除隐藏项、依赖、测试与构建目录，最多 256 个源码文件、单文件 512 KiB、合计 2 MiB。超限、无界面或无法读取时报告未验证。返回总数和最多八条问题，按行修复后复跑。`referencesKit` 只是源码引用线索。
+4. 本会话调过界面工具后，`finder_creator_step` 的 `skeleton`、`feature`、`verify` 都会重读目录。也可以在这些阶段直接传 `pluginDirectory`。切换项目、重开会话或重新开启后需再指定。仅有宿主 `write` 事件时，对可识别的界面文本给出单文件提示，不等于全项目已验。
+5. 深浅色、窄分屏、键盘操作、失败后恢复要另测。仅已信任的样例可由开发者单独执行 `dsh-ui audit case.json --trust`。没有实测不得报通过。
+
+开发者复核内置源码可从 npm 取得 `@oxmumu3/dsh-ui@2.5.0` 的原始 tgz，运行 `node scripts/sync-creator-ui.mjs <tgz>` 后检查差异。脚本校验包散列，保留上游七条静态规则，将文件遍历替换为受限的本地快照。

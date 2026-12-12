@@ -4,7 +4,7 @@
 [![npm downloads](https://img.shields.io/npm/dm/@oxmumu3/dsh-plugin-finder?color=059669&label=downloads)](https://www.npmjs.com/package/@oxmumu3/dsh-plugin-finder)
 [![GitHub stars](https://img.shields.io/github/stars/oxmumu3/dsh-plugin-finder?style=flat&color=f59e0b)](https://github.com/oxmumu3/dsh-plugin-finder/stargazers)
 [![License: MIT](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
-![DSH 0.2.1 - 0.2.3](https://img.shields.io/badge/DeepSeek_Harness-0.2.1--0.2.3-1e293b)
+![DSH 0.2.1 - 0.3.0 RC1](https://img.shields.io/badge/DeepSeek_Harness-0.2.1--0.3.0_RC1-1e293b)
 
 > [更新日志 / Releases](https://github.com/oxmumu3/dsh-plugin-finder/releases) · [问题反馈 / Issues](https://github.com/oxmumu3/dsh-plugin-finder/issues) · [官方市场源 `index.json`](https://raw.githubusercontent.com/oxmumu3/dsh-plugin-finder/main/index.json)
 
@@ -72,6 +72,12 @@
 
 开启创造经验后，Finder 会在支持的创造模式会话中提示 Agent 先查现成方案、说明设计、跑通最小版本，再告诉你改动后要刷新还是重启。同一个问题连续三轮没解决时，它会建议停下来总结。是否遵循建议取决于当前会话的执行情况。
 
+**做带界面的插件**，在已开启创造经验的创造模式里直接描述需求，例如“在右栏做个阅读清单，能筛出未读，在窄窗口也能点开”。无需另装设计系统或手动粘贴规范。
+
+- 在支持按会话挂工具的宿主上，Agent 可调用 `finder_creator_ui`。新界面按实际槽位准备 [dsh-ui 2.5.0](https://github.com/oxmumu3/dsh-ui/tree/v2.5.0) 组件和两份样式。已有界面可直接检查，保留本地修改。纯工具插件无需这一步。
+- 绑定插件目录后，记录搭架子、加功能和验证进度时会自动检查当前源码，问题行和修复建议返回本会话。静态通过只说明本次扫描没有命中规则。接入、操作和重启效果仍须分别核实。
+- Agent 可能遗漏调用。仅有文字建议、没读到源码或缺少权限时，不能认定已完成自检。详见[创造模式接入与边界](docs/creator-preview.md#界面自检)和[经验库](https://github.com/oxmumu3/dsh-plugin-lessons)。
+
 - 说「记入插件经验：……」，经验会存进 Finder，之后新开的创造模式会话都能读到。
 - 输入框上方附着轻量毛玻璃「创造向导」条（查现成 → 定设计 → 空架子 → 加功能 → 验证）：老项目或直奔主题的步骤自动标为「免走」，按当前进度提供可点击提问胶囊（安全追加到输入框，不会覆盖草稿或自动发送），普通聊天首轮后自动退场。
 - 点浮条右侧 `×` 只收起当前会话的前端浮条，后台省 Token 规矩继续生效；完全不需要时，可在展开面板点「全局关闭」或在 Finder 底部「创造模式经验」里一并停用。
@@ -88,7 +94,7 @@
 
 ## 版本与兼容
 
-`@oxmumu3/dsh-plugin-finder@latest`（当前已验证版本以 npm 与 [GitHub Releases](https://github.com/oxmumu3/dsh-plugin-finder/releases) 为准）支持官方 Harness `0.2.1-rc.5`、`0.2.2-rc.1`、`0.2.2-rc.2`、`0.2.2-rc.3`、`0.2.2-rc.4`、`0.2.2-rc.5`、`0.2.3-alpha.2` 和 `0.2.3-alpha.3`，插件的 Node 范围为 `^22.19.0 || >=24.0.0`。请使用各官方宿主发行版所配套的 SDK 和 Node。当前兼容范围以[安装说明](docs/install.md)为准。
+`@oxmumu3/dsh-plugin-finder@latest`（当前已验证版本以 npm 与 [GitHub Releases](https://github.com/oxmumu3/dsh-plugin-finder/releases) 为准）支持官方 Harness `0.2.1-rc.5`、`0.2.2-rc.1`、`0.2.2-rc.2`、`0.2.2-rc.3`、`0.2.2-rc.4`、`0.2.2-rc.5`、`0.2.3-alpha.2`、`0.2.3-alpha.3` 和 `0.3.0-rc.1`，插件的 Node 范围为 `^22.19.0 || >=24.0.0`。请使用各官方宿主发行版所配套的 SDK 和 Node。当前兼容范围以[安装说明](docs/install.md)为准。
 
 本仓库根目录同时提供官方 `format: 1` 插件市场索引 `index.json`，可在 DSH `0.2.3+`「插件 → 发现」中直接订阅 `https://raw.githubusercontent.com/oxmumu3/dsh-plugin-finder/main/index.json`（或仓库地址 `https://github.com/oxmumu3/dsh-plugin-finder`）。
 

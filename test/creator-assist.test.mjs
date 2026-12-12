@@ -104,7 +104,7 @@ test('steps are validated, kept per session, capped at 20 and survive a restart'
   assert.throws(() => assist.session({ sessionId: '' }));
 });
 
-test('registration scopes three tools with when() and guards execution', async () => {
+test('registration scopes four tools with when() and guards execution', async () => {
   const { assist } = make();
   const tools = new Map(), sections = [];
   const ctx = { tools: { resolve: async () => ({ dispose() {} }), register: (definition, options) => { tools.set(definition.name, { definition, options }); return () => tools.delete(definition.name); } }, systemPrompt: { section: section => { sections.push(section); return () => {}; } } };
@@ -151,7 +151,7 @@ test('real SystemPrompt and ToolRuntime: creator session gets one section and th
   const { ToolRuntime, SystemPrompt, renderPrompt, defineTool } = sdk;
   const ctx = new Context();
   t.after(() => ctx.fiber?.dispose?.());
-  const systemPrompt = new SystemPrompt(ctx, {});
+  const systemPrompt = new SystemPrompt(ctx, {personaPrefix:{get:()=>""},personaSuffix:{get:()=>""}});
   const tools = new ToolRuntime(ctx);
   const hasRoot = typeof tools.setRoot === 'function' && typeof tools.include === 'function';
   if (!hasRoot && (typeof tools.setExecutor !== 'function' || typeof tools.resolve !== 'function')) {
@@ -182,7 +182,7 @@ test('real SystemPrompt and ToolRuntime: creator session gets one section and th
       return { sections: assembly.sections.filter(item => item.name === CREATOR_SECTION && item.text).length, markers: text.split(CREATOR_MARKER).length - 1, tools: Object.values(CREATOR_TOOLS).filter(name => visible.includes(name)).length };
     } finally { set.dispose(); }
   };
-  assert.deepEqual(await look(creatorAgent), { sections: 1, markers: 1, tools: 3 });
+  assert.deepEqual(await look(creatorAgent), { sections: 1, markers: 1, tools: 4 });
   assert.deepEqual(await look(standardAgent), { sections: 0, markers: 0, tools: 0 });
   await assist.setEnabled(false);
   assert.deepEqual(await look(creatorAgent), { sections: 0, markers: 0, tools: 0 });

@@ -36,7 +36,7 @@ const finderToolNames = ['finder_lookup', 'finder_activate', 'finder_create', 'f
 // a read-only auxiliary registration that must still be present and disposed.
 // Session-scoped tools are registered globally with a when() condition: the expert
 // card writer and the creator-mode experience tools resolve only inside their sessions.
-const scopedFinderToolNames = ['finder_plan_update', 'finder_creator_guide', 'finder_creator_note', 'finder_creator_step'];
+const scopedFinderToolNames = ['finder_plan_update', 'finder_creator_guide', 'finder_creator_note', 'finder_creator_step','finder_creator_ui'];
 let allFinderToolNames = [...finderToolNames, 'finder_search'];
 const promptSections = new Map();
 let forbiddenInvocations = 0;

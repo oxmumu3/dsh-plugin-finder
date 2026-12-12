@@ -27,12 +27,12 @@ test('Host entry retains existing domains and UI routes while owning one indepen
   await module.exports.apply(ctx);
   assert.deepEqual(opened.map(spec=>spec.name),['plugin_finder','plugin_finder_history','plugin_finder_telemetry','plugin_finder_opportunities','plugin_finder_agent_requests','plugin_finder_catalog_installs','plugin_finder_search','plugin_finder_expert','plugin_finder_creator','plugin_finder_updates']);
   for(const spec of opened)assert.equal(spec.version,1);
-  assert.equal(tools.size,9);assert.equal(registered[0].name,'finder:agent-routing');
+  assert.equal(tools.size,10);assert.equal(registered[0].name,'finder:agent-routing');
   // The expert prompt and tool exist globally but only resolve for a bound expert session.
   assert.equal(registered[1].name,'finder:expert-session');assert.equal(registered[1].text({scope:{id:'any-session'}}),'');
   assert.equal(typeof toolOptions.get('finder_plan_update')?.when,'function');assert.equal(await toolOptions.get('finder_plan_update').when({agent:{id:'any-session'}}),false);
   assert.equal(registered[2].name,'finder:creator-assist');assert.equal(registered[2].text({agent:{id:'any-session'}}),'');
-  for(const name of ['finder_creator_guide','finder_creator_note','finder_creator_step'])assert.equal(await toolOptions.get(name).when({agent:{id:'any-session'}}),false);
+  for(const name of ['finder_creator_guide','finder_creator_note','finder_creator_step','finder_creator_ui'])assert.equal(await toolOptions.get(name).when({agent:{id:'any-session'}}),false);
   for(const endpoint of ['expert-attach','expert-state','expert-verify','creator-settings','creator-configure','creator-note-delete','creator-session'])assert.ok(routes.some(route=>route.path===`/api/plugin_finder/${endpoint}`));
   assert.ok(routes.some(route=>route.path==='/api/plugin_finder/bootstrap'));
   assert.ok(routes.some(route=>route.path==='/api/plugin_finder/search-history'));

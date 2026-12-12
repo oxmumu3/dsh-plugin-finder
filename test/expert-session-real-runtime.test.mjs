@@ -17,7 +17,7 @@ test('real SystemPrompt and ToolRuntime scope the expert prompt and tool to the 
   const { ToolRuntime, SystemPrompt, renderPrompt, defineTool } = sdk;
   const ctx = new Context();
   t.after(() => ctx.fiber?.dispose?.());
-  const systemPrompt = new SystemPrompt(ctx, {});
+  const systemPrompt = new SystemPrompt(ctx, {personaPrefix:{get:()=>""},personaSuffix:{get:()=>""}});
   const tools = new ToolRuntime(ctx);
   const hasRoot = typeof tools.setRoot === 'function' && typeof tools.include === 'function';
   if (!hasRoot && (typeof tools.setExecutor !== 'function' || typeof tools.resolve !== 'function')) {
