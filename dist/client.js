@@ -433,7 +433,7 @@ function createOpportunityClient({ getState, publish, fetchRequest = globalThis.
 }
 
 // src/creator-handoff.js
-var supportsCreatorHost = (version) => typeof version === "string" && (["0.2.1-rc.5", "0.2.2-rc.1", "0.2.2-rc.2", "0.2.2-rc.3", "0.2.2-rc.4", "0.2.2-rc.5", "0.3.0-rc.1"].includes(version) || /^0\.2\.3(?:-(?:alpha|rc)\.\d+)?$/u.test(version));
+var supportsCreatorHost = (version) => typeof version === "string" && (["0.2.1-rc.5", "0.2.2-rc.1", "0.2.2-rc.2", "0.2.2-rc.3", "0.2.2-rc.4", "0.2.2-rc.5", "0.3.0-rc.1", "0.3.0-rc.2"].includes(version) || /^0\.2\.3(?:-(?:alpha|rc)\.\d+)?$/u.test(version));
 var localAttempts = /* @__PURE__ */ new WeakMap();
 var identity = (value) => typeof value === "string" && value.trim() ? value : void 0;
 var stopped = Symbol("cancelled");

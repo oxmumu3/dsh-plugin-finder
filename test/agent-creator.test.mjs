@@ -145,7 +145,7 @@ test('a bounded repair prompt preserves original constraints and uses new identi
   assert.match(prompt,/只读.{0,35}repairContext/u);assert.match(prompt,/复制.{0,35}独立目录/u);
   for(const fact of [/新.{0,25}独立目录/u,/包名/u,/patch id/u,/panel id/u,/RPC channel/u,/工具名/u,/独立.{0,15}数据子目录/u,/不得.{0,45}复用.{0,45}旧/u])assert.match(prompt,fact);
   assert.match(prompt,/connection\.fetch\.register/u);
-  assert.match(prompt,/cordis_inspect_list/u);assert.match(prompt,/cordis_inspect_query/u);assert.match(prompt,/Client.{0,45}超时.{0,100}ASAR/u);
+  assert.match(prompt,/cordis_inspect/u);assert.match(prompt,/Client.{0,45}超时.{0,100}ASAR/u);
   assert.match(prompt,/RuntimeInterception/u);assert.match(prompt,/lib/u);
   assert.match(prompt,/否定/u);assert.match(prompt,/负数/u);assert.match(prompt,/小数/u);assert.match(prompt,/多命令/u);
   await runAgentCreation(f.ctx,f.service,{requestId:'request-a',feedback:prior.repairFeedback},caller,f.exec);

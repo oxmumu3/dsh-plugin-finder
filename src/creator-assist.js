@@ -50,7 +50,7 @@ export function renderCreatorPrompt(noteCount = 0, {tools = true} = {}) {
 /** 按需读取的完整经验：来自作者连做多个插件与人工核对的经验库条目（dsh-plugin-lessons），不随每次请求发送。 */
 export const CREATOR_GUIDE = [
   '## 动手前',
-  '- 先调 cordis_inspect_list / cordis_inspect_query 查清当前宿主的展位（slot）、服务签名和主题变量，不凭记忆猜接口名。',
+  '- 先调 cordis_inspect 查清当前宿主的展位（slot）、服务签名和主题变量，不凭记忆猜接口名。',
   '- 找一个结构最接近的内置插件或本机已有插件照着改：目录结构、注册方式、样式变量都抄现成的。',
   '- 先给用户三五句话的设计（挂哪、几个文件、数据存哪），确认后再写。',
   '',
