@@ -4,16 +4,23 @@ const matrixVersions=JSON.parse(readFileSync(new URL('../compatibility.json',imp
 const sdkPeers=["@deepseek-ai/dsh-app-boot", "@deepseek-ai/dsh-storage-domain", "@deepseek-ai/dsh-tools", "@deepseek-ai/dsh-sandbox"];
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-// These contracts intentionally enumerate validated prereleases. Never bypass
-// Host admission or silently widen compatibility after an upstream release.
+const versionPattern=/^0\.\d+\.\d+(?:-(?:rc|alpha)\.\d+)?$/;
+export function formatCompatibilityRange(verified=matrixVersions){
+ const pre030=verified.filter(v=>!v.startsWith('0.3.'));
+ return (verified.some(v=>v.startsWith('0.3.'))?[...pre030,'>=0.3.0-rc.1 <0.4.0-0']:pre030).join(' || ');
+}
+// These contracts intentionally enumerate validated prereleases (and the 0.3.x
+// compatibility range). Never bypass Host admission or silently widen
+// compatibility after an upstream release.
 export function validateCompatibility(metadata,version,verified=matrixVersions){
- if(!Array.isArray(verified)||!verified.length||verified.length>20||new Set(verified).size!==verified.length||verified.some(v=>typeof v!=='string'||!/^0\.\d+\.\d+-(?:rc|alpha)\.\d+$/.test(v)))throw Error('Invalid SDK matrix');
+ if(!Array.isArray(verified)||!verified.length||verified.length>20||new Set(verified).size!==verified.length||verified.some(v=>typeof v!=='string'||!versionPattern.test(v)))throw Error('Invalid SDK matrix');
  const listed=range=>typeof range==='string'?range.split(/\s*\|\|\s*/).sort():[];
- const exact=range=>JSON.stringify(listed(range))===JSON.stringify([...verified].sort());
+ const expectedRange=listed(formatCompatibilityRange(verified));
+ const exact=range=>JSON.stringify(listed(range))===JSON.stringify(expectedRange);
  if(!exact(metadata.engines?.dsh)||sdkPeers.some(name=>!exact(metadata.peerDependencies?.[name]))||Object.entries(metadata.devDependencies??{}).some(([name,range])=>name.startsWith('@deepseek-ai/dsh-')&&!exact(range)))throw Error('Host and all SDK peers must exactly match the tested matrix');
  if(!verified.includes(version))throw Error('Official version is absent from the tested matrix: '+version);
- if(!/^0\.\d+\.\d+-(?:rc|alpha)\.\d+$/.test(version))throw Error('Invalid exact SDK version');
- const admits=range=>typeof range==='string'&&range.split(/\s*\|\|\s*/).includes(version);
+ if(!versionPattern.test(version))throw Error('Invalid exact SDK version');
+ const admits=range=>{const parts=listed(range);return parts.includes(version)||(/^0\.3\.\d+(?:-rc\.\d+)?$/.test(version)&&parts.includes('>=0.3.0-rc.1 <0.4.0-0'));};
  if(!admits(metadata.engines?.dsh))throw Error('Latest official SDK is outside validated host compatibility: '+version);
  for(const [name,range] of Object.entries(metadata.peerDependencies??{}))if(name.startsWith('@deepseek-ai/dsh-')&&!admits(range))throw Error('Required peer is outside validated compatibility: '+name+' '+version);
  return version;
