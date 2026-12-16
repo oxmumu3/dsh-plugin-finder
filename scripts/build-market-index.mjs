@@ -66,8 +66,8 @@ export async function buildMarketIndex() {
       zh: '发现好插件 · 自研精选索引',
     },
     description: {
-      en: 'Curated, local-first DeepSeek Harness plugins from @oxmumu3 with npm Provenance releases and compatibility through 0.2.2 / 0.2.3 / 0.3.0-rc.2.',
-      zh: '牛村木木山自研精选 DeepSeek Harness 插件索引：全部开源于 GitHub、通过 npm OIDC 签名发布，主力插件已适配 0.2.2、0.2.3 与 0.3.0-rc.2。',
+      en: 'Curated, local-first DeepSeek Harness plugins from @oxmumu3 with npm Provenance releases and compatibility through 0.2.2 / 0.2.3 / 0.3.x.',
+      zh: '牛村木木山自研精选 DeepSeek Harness 插件索引：全部开源于 GitHub、通过 npm OIDC 签名发布，主力插件已适配 0.2.2、0.2.3 与 0.3.0-rc.3 / 0.3.x。',
     },
     metadata: {
       categories: {
@@ -111,7 +111,7 @@ export async function buildMarketIndex() {
         versions: [
           versionEntry({
             version: finderPkg.version,
-            publishedAt: '2026-12-14T18:52:46.685Z',
+            publishedAt: '2026-12-16T20:42:40.343Z',
             dsh: finderPkg.engines.dsh,
           }),
         ],
@@ -138,9 +138,9 @@ export async function buildMarketIndex() {
         },
         versions: [
           versionEntry({
-            version: '0.45.17',
-            publishedAt: '2026-12-14T18:09:39.838Z',
-            dsh: '0.2.0-rc.2 || 0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.2.3-alpha.2 || 0.2.3-alpha.3 || 0.3.0-rc.1 || 0.3.0-rc.2',
+            version: '0.45.18',
+            publishedAt: '2026-12-16T20:38:46.136Z',
+            dsh: '0.2.0-rc.2 || 0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.2.3-alpha.2 || 0.2.3-alpha.3 || >=0.3.0-rc.1 <0.4.0-0',
           }),
         ],
       },
@@ -194,9 +194,9 @@ export async function buildMarketIndex() {
         },
         versions: [
           versionEntry({
-            version: '0.2.13',
-            publishedAt: '2026-12-14T18:45:11.309Z',
-            dsh: '0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.2.3-alpha.2 || 0.2.3-alpha.3 || 0.3.0-rc.1 || 0.3.0-rc.2',
+            version: '0.2.14',
+            publishedAt: '2026-12-16T20:37:04.194Z',
+            dsh: '0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.2.3-alpha.2 || 0.2.3-alpha.3 || >=0.3.0-rc.1 <0.4.0-0',
           }),
         ],
       },
