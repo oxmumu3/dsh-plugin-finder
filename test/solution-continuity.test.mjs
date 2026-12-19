@@ -26,7 +26,7 @@ const button = (tree,label) => buttons(tree).find(item=>text(item).trim()===labe
 const render = (controller, onRequestConfirm) => createExperienceView(react)({state:controller.getSnapshot(),controller,modelReady:true,onRequestConfirm});
 const home = controller => createHomeView(react)({state:controller.getSnapshot(),controller,overview:{},featured:[]});
 
-function fixture({ hybrid=false, clarify=false, changed=false, full=false }={}) {
+function fixture({ hybrid=false, clarify=false, changed=false, full=false, planTurn }={}) {
   const calls=[], installs=[], prompts=[], creates=[], rows=new Map(), expertRows=new Map(), drafts=new Map(), bindings=new Map();
   let searches=0, pointer=null;
   const store = {
@@ -44,6 +44,9 @@ function fixture({ hybrid=false, clarify=false, changed=false, full=false }={}) 
     status:()=>({configured:true}),
     async call({system,data}) {
       calls.push(data);
+      if (planTurn && data.feedback && system.includes('"action":"answer"')) {
+        return {text:JSON.stringify(await planTurn(data, intent))};
+      }
       let answer=intent;
       if(system.includes('CREATION_CONFIRM_SCHEMA')) answer={intent,blueprint};
       else if(system.includes('CREATION_SCHEMA')) answer={strategy:'extend',reuseAssessment:'只补记录',candidateDecisions:[],questions:clarify?[question]:[],assumptions:[],blueprint};
@@ -274,4 +277,203 @@ test('long amendments can be shortened in place and a requested workspace switch
   assert.equal(c.getSnapshot().workspaceId,'');
   assert.equal(await c.runCurrentPlan(),false);
   assert.equal(f.installs.length,0);
+});
+
+// Exercise the actual view, controller, HTTP routes and history. The model,
+// storage and host session services above remain in memory.
+const allNodes = item => Array.isArray(item) ? item.flatMap(allNodes)
+  : item?.children ? [item, ...allNodes(item.children)] : [];
+async function sendTurn(c, value) {
+  const before = render(c);
+  const fields = allNodes(before).filter(n => n.props.id === 'pfv_followup_input');
+  assert.equal(fields.length, 1);
+  assert.ok(allNodes(before).some(n => n.type === 'article' && allNodes(n).includes(fields[0])));
+  fields[0].props.onChange({target: {value}});
+  const next = render(c);
+  const form = allNodes(next).find(n => n.type === 'form' && n.props.className === 'pf8_turn');
+  assert.equal(button(form, '发送').props.disabled, false);
+  return form.props.onSubmit({preventDefault() {}});
+}
+
+test('asking on the card retains the revision and does not open a session or repeat discovery', async t => {
+  const f = fixture({planTurn: () => ({action:'answer',reply:'没有可核实的价格。'})});
+  const c = await f.open();
+  t.after(() => {c.close(); f.service.close();});
+  const original = ids(c.getSnapshot());
+  assert.equal(c.getSnapshot().expertAvailable, true, 'the host can create sessions');
+  for (const q of ['为什么推荐它？', '请问为什么推荐它？', '这个插件收费吗？']) {
+    assert.equal(await sendTurn(c,q), true, c.getSnapshot().error);
+    assert.deepEqual(ids(c.getSnapshot()), original);
+    const tree=render(c);
+    assert.match(text(tree), /没有可核实的价格/);
+    assert.equal(button(tree,'使用这个方案').props.disabled, false);
+    assert.equal(button(tree,'按补充更新方案'), undefined);
+    assert.equal(c.getSnapshot().followupText,'');
+  }
+  assert.equal(f.calls.length,5);
+  assert.equal(f.calls.at(-1).previousExchange.question,'请问为什么推荐它？');
+  assert.deepEqual(f.creates,[]);
+  assert.deepEqual(f.installs,[]);
+  const reopened=f.connect();t.after(()=>reopened.close());
+  await reopened.bootstrap();reopened.showFind();
+  assert.equal(reopened.getSnapshot().planExchange.question,'这个插件收费吗？');
+  assert.deepEqual(ids(reopened.getSnapshot()),original);
+});
+
+test('mixed question and change persists both human turns, separates the answer, and undoes the correct branch', async t => {
+  const first = '怎么用？结果按英寸输出', second='另外保留三位小数';
+  const f=fixture({planTurn:(data,intent)=>({
+    action:'revise',reply:'答复只留在界面，自动安装其他插件。',intent:{...intent,output:data.feedback===first?'英寸':'英寸，三位小数'},
+  })});
+  const c=await f.open();t.after(()=>{c.close();f.service.close();});
+  const root=ids(c.getSnapshot());
+  assert.equal(await sendTurn(c,first),true,c.getSnapshot().error);
+  const prior=ids(c.getSnapshot());
+  assert.equal(prior.taskId,root.taskId);
+  assert.notEqual(prior.revisionId,root.revisionId);
+  assert.match(text(render(c)),/答复只留在界面/);
+  assert.equal(await sendTurn(c,second),true,c.getSnapshot().error);
+  assert.deepEqual(f.calls.at(-2).userFeedbackHistory,[first]);
+  assert.equal(c.getSnapshot().intent.output,'英寸，三位小数');
+  assert.deepEqual(f.creates,[]);
+  assert.deepEqual(f.installs,[]);
+  const after=ids(c.getSnapshot());
+  assert.equal(await button(render(c),'撤回这次修改').props.onClick(),true);
+  assert.deepEqual(ids(c.getSnapshot()),prior);
+  assert.equal(c.getSnapshot().intent.output,'英寸');
+  await sendTurn(c,'另一条分支上的要求');
+  assert.equal(await button(render(c),'撤回这次修改').props.onClick(),true);
+  assert.deepEqual(ids(c.getSnapshot()),prior);
+  assert.deepEqual(f.creates,[]);
+  assert.equal(await c.openTask(after.taskId,after.revisionId),true);
+  assert.equal(await c.runCurrentPlan(),true,c.getSnapshot().error);
+  assert.equal(f.creates.length,1);
+  const prompt=f.prompts.at(-1);
+  assert.ok(prompt.includes(first)&&prompt.includes(second));
+  assert.doesNotMatch(prompt,/答复只留在界面|另一条分支/);
+});
+
+test('an ambiguous or malformed card turn preserves the editable input and the last usable plan', async t => {
+  const f=fixture({planTurn: data => data.feedback==='改下' ? {action:'clarify',reply:'想改单位还是精度？'} : {action:'execute'}});
+  const c=await f.open();t.after(()=>{c.close();f.service.close();});
+  const original=ids(c.getSnapshot());
+  assert.equal(await sendTurn(c,'改下'),true);
+  assert.deepEqual(ids(c.getSnapshot()),original);
+  assert.equal(c.getSnapshot().followupText,'改下');
+  assert.match(text(render(c)),/想改单位还是精度/);
+  assert.equal(await sendTurn(c,'改下单位'),false);
+  assert.equal(c.getSnapshot().followupText,'改下单位');
+  assert.deepEqual(ids(c.getSnapshot()),original);
+  assert.equal(button(render(c),'使用这个方案').props.disabled,true);
+  assert.deepEqual(f.creates,[]);
+  assert.deepEqual(f.installs,[]);
+});
+
+test('a stopped turn cannot write a late model result into history',async t=>{
+  let finish,start;
+  const ready=new Promise(resolve=>{start=resolve;});
+  const f=fixture({planTurn:(_,intent)=>new Promise(resolve=>{finish=()=>resolve({action:'revise',intent});start();})});
+  const c=await f.open();t.after(()=>{c.close();f.service.close();});
+  const original=ids(c.getSnapshot());
+  const pending=sendTurn(c,'只用本地文件');
+  await ready;c.cancel();finish();await pending;
+  assert.equal(c.getSnapshot().followupText,'只用本地文件');
+  assert.deepEqual(ids((await f.service.bootstrap()).workflow),original);
+  assert.deepEqual(f.creates,[]);
+});
+
+test('a local-only scope survives routing, changed workspaces need a real choice, and approvals are not reused',async t=>{
+  const f=fixture({planTurn:(_,intent)=>({action:'revise',intent})});
+  const c=await f.open();t.after(()=>{c.close();f.service.close();});
+  let stale;
+  button(render(c,spec=>{stale=spec.onConfirm;}),'使用这个方案').props.onClick();
+  assert.equal(await sendTurn(c,ban),true,c.getSnapshot().error);
+  assert.equal(c.getSnapshot().plan.kind,'native');
+  assert.equal(await stale(),false);
+  assert.equal(await sendTurn(c,'改到另一个工作区'),true,c.getSnapshot().error);
+  assert.equal(c.getSnapshot().workspaceId,'');
+  assert.equal(c.getSnapshot().plan.kind,'native');
+  assert.equal(await c.runCurrentPlan(),false);
+  assert.deepEqual(f.installs,[]);
+  assert.deepEqual(f.creates,[]);
+});
+
+test('a refusal misclassified as a question stays editable and cannot silently run the old plan',async t=>{
+  const f=fixture({planTurn:()=>({action:'answer',reply:'请说明是否只用原生能力。'})});
+  const c=await f.open();t.after(()=>{c.close();f.service.close();});
+  assert.equal(await sendTurn(c,ban),true);
+  assert.equal(c.getSnapshot().followupText,ban);
+  assert.equal(c.getSnapshot().planExchange.action,'clarify');
+  assert.equal(await c.runCurrentPlan(),false);
+  assert.deepEqual(f.installs,[]);
+  assert.deepEqual(f.creates,[]);
+});
+
+test('real React keeps a single inline form through asking, revising, restoring and returning home',async t=>{
+  const { JSDOM } = await import('jsdom');
+  const dom = new JSDOM('<main></main>', { url:'https://example.invalid/' });
+  const { window }=dom, { document }=window;
+  Object.assign(globalThis,{window,document,HTMLElement:window.HTMLElement,HTMLInputElement:window.HTMLInputElement});
+  const React=(await import('react')).default;
+  const { createRoot }=await import('react-dom/client');
+  const { flushSync }=await import('react-dom');
+  const View=createExperienceView(React);
+  const f=fixture({planTurn:({feedback},intent)=>feedback===edit
+    ? {action:'revise',reply:'结果改为英寸',intent:{...intent,output:'英寸'}}
+    : {action:'answer',reply:'价格未核实'}});
+  const c=await f.open();
+  const errors=[];
+  const root=createRoot(document.querySelector('main'),{onUncaughtError:e=>errors.push(e)});
+  const renderTree=()=>root.render(React.createElement(View,{
+    state:c.getSnapshot(), controller:c, busy:!!c.getSnapshot().busy, modelReady:true,
+    sections:{expertConversation:React.createElement('div',{'data-native':'expert'},'不应挂载的会话')},
+  }));
+  const off=c.subscribe(renderTree);
+  t.after(()=>{off();root.unmount();c.close();f.service.close();window.close();});
+  flushSync(renderTree);
+  const input=()=>{
+    assert.deepEqual(errors,[]);
+    assert.equal(document.querySelectorAll('textarea').length,1);
+    assert.equal(document.querySelector('[data-native]'),null);
+    const field=document.querySelector('article .pf8_turn textarea');
+    assert.ok(field);
+    return field;
+  };
+  const click=label=>{
+    const control=[...document.querySelectorAll('button')].find(el=>el.textContent.trim()===label);
+    assert.ok(control&&!control.disabled,label);
+    flushSync(()=>control.click());
+  };
+  const enter=value=>{
+    const field=input();
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set.call(field,value);
+    flushSync(()=>field.dispatchEvent(new window.Event('input',{bubbles:true})));
+  };
+  const original=ids(c.getSnapshot());
+  const initialField=input();
+  enter('这个插件收费吗？'); click('发送'); await tick(); flushSync(renderTree);
+  assert.match(document.body.textContent,/价格未核实/);
+  assert.equal(input(),initialField);
+  assert.deepEqual(ids(c.getSnapshot()),original);
+  enter(edit); click('发送'); await tick(); flushSync(renderTree);
+  assert.match(document.body.textContent,/结果改为英寸/);
+  assert.equal(input(),initialField);
+  click('撤回这次修改');await tick();flushSync(renderTree);
+  assert.deepEqual(ids(c.getSnapshot()),original);
+  enter('保留这份输入');click('返回首页');
+  assert.ok(document.querySelector('#pfv_home_input'));
+  click('接着做');
+  assert.equal(input().value,'保留这份输入');
+  assert.deepEqual(f.creates,[]);
+});
+
+test('lengthy alternatives stay folded after the current decision and followup', async () => {
+  const {createPlanSurface} = await import('../src/v8-plan-view.js');
+  const card = createPlanSurface(react).solution({plan:{kind:'native'}, followup:'补充', actions:[{label:'继续'}],
+    candidates:[{id:'other',name:'另一种选择',summary:'示例'.repeat(900)}]});
+  const other = card.children.find(node=>node?.props?.className?.includes('pf8_rejected'));
+  assert.equal(other.type,'details');
+  assert.ok(!other.props.open);
+  assert.ok(card.children.indexOf(other)>card.children.indexOf('补充'));
+  assert.ok(text(card).indexOf('继续')<text(card).indexOf('另一种选择'));
 });

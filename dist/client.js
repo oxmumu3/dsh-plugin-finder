@@ -1171,6 +1171,10 @@ function changedInstallation(before, after) {
 
 // src/execution-conversation-view.js
 var contentText = (content) => Array.isArray(content) ? content.filter((part) => part?.type === "text" && typeof part.text === "string").map((part) => part.text).join("\n") : "";
+function executionInteractionSource(uiSession) {
+  const pendingInteractions = uiSession?.pendingInteractions;
+  return typeof pendingInteractions?.getSnapshot === "function" ? { pendingInteractions } : { sessionStatus: uiSession?.sessionStatus };
+}
 function readExecutionConversation({ entries = [], requestId, session = {}, inbox = {}, pendingInteraction } = {}) {
   const messages2 = [], seen = /* @__PURE__ */ new Set();
   let openTurn, lastEnd, latestActivity = "";
@@ -5210,6 +5214,7 @@ function createPlanSurface(React2) {
     candidates,
     actions = [],
     discovery,
+    followup = null,
     searchedAt,
     note = "",
     tag = "",
@@ -5307,10 +5312,15 @@ function createPlanSurface(React2) {
           h("span", { key: step.id, className: "pf8_fstep", "data-kind": step.kind }, step.label, " ", h("b", null, step.value))
         ].filter(Boolean))
       ) : numberLine ? h("p", { className: "pf8_count" }, numberLine) : null,
+      !compact && !embedded && savings ? savingsStrip(savings) : null,
+      followup,
+      actions.length ? h("div", { className: "pf8_acts" }, ...actions.filter((action) => action && text12(action.label)).map(actionButton)) : null,
+      text12(note) ? h("p", { className: "pf8_next" }, text12(note)) : null,
+      tag ? h("p", { className: "pf8_fine" }, h("span", { className: "pf8_tag" }, tag)) : null,
       rejected.length ? h(
-        React2.Fragment,
-        null,
-        h("p", { className: "pf8_sub" }, "\u4E5F\u770B\u8FC7\u8FD9\u51E0\u4E2A"),
+        "details",
+        { className: "pf8_disclosure pf8_rejected" },
+        h("summary", null, "\u67E5\u770B\u5176\u4ED6\u5019\u9009\uFF08" + rejected.length + "\uFF09"),
         h("ul", { className: "pf8_rej" }, ...rejected.map((candidate, index) => h(
           "li",
           { key: text12(candidate.id) || index },
@@ -5319,10 +5329,6 @@ function createPlanSurface(React2) {
           h("span", null, text12(candidate.summary))
         )))
       ) : null,
-      !compact && !embedded && savings ? savingsStrip(savings) : null,
-      actions.length ? h("div", { className: "pf8_acts" }, ...actions.filter((action) => action && text12(action.label)).map(actionButton)) : null,
-      text12(note) ? h("p", { className: "pf8_next" }, text12(note)) : null,
-      tag ? h("p", { className: "pf8_fine" }, h("span", { className: "pf8_tag" }, tag)) : null,
       showSignature ? h(
         "div",
         { className: "pf8_sign" },
@@ -5373,7 +5379,7 @@ function createPlanSurface(React2) {
       actions.length ? h("div", { className: "pf8_acts" }, ...actions.filter((action) => action && text12(action.label)).map(actionButton)) : null
     );
   };
-  const incomplete = ({ request, health, discovery, actions = [], tentative = null }) => {
+  const incomplete = ({ request, health, discovery, actions = [], tentative = null, followup = null }) => {
     const rows = planSourceRows(discovery);
     return h(
       "article",
@@ -5389,6 +5395,7 @@ function createPlanSurface(React2) {
         h("code", null, row.title),
         h("span", null, row.say)
       ))) : h("p", { className: "pf8_fine" }, "\u8FD9\u6B21\u6CA1\u6709\u7559\u4E0B\u53EF\u5C55\u793A\u7684\u6765\u6E90\u8BB0\u5F55\u3002"),
+      followup,
       actions.length ? h("div", { className: "pf8_acts" }, ...actions.filter((action) => action && text12(action.label)).map(actionButton)) : null,
       h("p", { className: "pf8_next" }, (() => {
         const reasons = discovery?.coverage?.excludedReasons ?? {};
@@ -5613,12 +5620,11 @@ function createExperienceView(React2) {
     const waited = state.searchingSince && state.clock ? Math.max(0, Math.round((state.clock - state.searchingSince) / 1e3)) : 0;
     const liveEvents = busy && Array.isArray(state.searchProgress?.events) ? state.searchProgress.events.filter((item) => item && typeof item.text === "string" && item.text).slice(-4) : [];
     const clockSuffix = waited >= 30 ? ` \u5DF2\u7B49\u5F85 ${waited} \u79D2\uFF0C\u6BD4\u5E73\u65F6\u4E45\uFF1B\u53EF\u4EE5\u7EE7\u7EED\u7B49\uFF0C\u6216\u70B9\u4E0A\u9762\u7684\u300C\u505C\u6B62\u300D\u3002` : waited >= 3 ? ` \u5DF2\u7528\u65F6 ${waited} \u79D2\u3002` : "";
-    const expertMode = !isCreating && state.expertAvailable === true && typeof controller.startExpert === "function";
     const expertOpening = state.expertPhase === "opening";
     const submitFollowup = (event) => {
       event.preventDefault();
       if (followupBusy || expertOpening || !modelReady || !text13(state.followupText).trim()) return;
-      void (expertMode ? controller.startExpert() : controller.submitFollowup());
+      return controller.submitFollowup();
     };
     const statusLine = followupBusy && !execution ? h(
       "div",
@@ -5729,27 +5735,77 @@ function createExperienceView(React2) {
       disabled: locked,
       onPick: (option) => controller.answerCreation(question.id, option)
     }) : null;
-    const followup = h(
+    const revisions = new Map(records2(state.revisions).map((item) => [item.revisionId, item]));
+    let prior = revisions.get(state.revisionId);
+    for (let i = 0; prior && i < revisions.size; i++) {
+      prior = revisions.get(prior.parentRevisionId);
+      if (prior?.stage === "plan") break;
+    }
+    const previousPlan = prior?.stage === "plan" && prior.revisionId !== state.revisionId ? prior : null;
+    const change = messages2.findLast((item) => item.role === "user" && text13(item.id).endsWith(":feedback"));
+    const latestChange = text13(change?.text) || text13(state.expertAdoption?.note);
+    const exchange = !isCreating && state.planExchange;
+    const inputDisabled = followupBusy || expertOpening || !state.taskId;
+    const retrying = state.followupRetry?.note === text13(state.followupText).trim();
+    const hasDraft = Boolean(text13(state.followupText).trim());
+    const followup = !state.taskId || execution || expertHold ? null : h(
       "form",
-      { className: "pfv_composer pfv_followup", onSubmit: submitFollowup },
-      h("label", { className: "pfv_composer_label pf8_sr", htmlFor: "pfv_followup_input" }, "\u60F3\u8C03\u6574\u54EA\u91CC\uFF1F"),
-      h("textarea", { id: "pfv_followup_input", "aria-label": "\u8865\u5145\u9700\u6C42", value: text13(state.followupText), maxLength: 1500, disabled: followupBusy || expertOpening || !state.taskId, placeholder: isCreating ? "\u4F8B\u5982\uFF1A\u7B2C\u4E00\u7248\u53EA\u5904\u7406\u672C\u5730\u6587\u4EF6\uFF0C\u5148\u4E0D\u505A\u81EA\u52A8\u53D1\u9001\u3002" : expertMode ? "\u6BD4\u5982\uFF1A\u6211\u5DF2\u7ECF\u88C5\u4E86\u67D0\u4E2A\u63D2\u4EF6 / \u5E2E\u6211\u770B\u770B\u8FD9\u4E2A\u6587\u4EF6\u5939 / \u53EA\u8981\u672C\u5730\u65B9\u6848\u3002" : "\u8865\u5145\u6750\u6599\u3001\u9650\u5236\uFF0C\u6216\u76F4\u63A5\u8BF4\u4F60\u60F3\u6539\u4EC0\u4E48\u3002", onChange: (event) => controller.setFollowup(event.target.value), onKeyDown: shortcut }),
-      h("div", { className: "pfv_composer_bottom" }, state.followupRetry || expertMode ? h("span", { className: "pfv_hint" }, state.followupRetry ? "\u8865\u5145\u5DF2\u4FDD\u5B58\uFF0C\u53EF\u4EE5\u91CD\u8BD5" : "\u53D1\u9001\u540E\u4F1A\u6253\u5F00\u63D2\u4EF6\u4E13\u5BB6\u4F1A\u8BDD\uFF0C\u5728\u8FD9\u91CC\u63A5\u7740\u804A") : null, h("button", { type: "submit", className: "pfv_button", disabled: followupBusy || expertOpening || !modelReady || !state.taskId || !text13(state.followupText).trim() }, state.followupRetry ? "\u91CD\u8BD5\u67E5\u627E" : expertMode ? expertOpening ? "\u6B63\u5728\u6253\u5F00\u2026" : "\u5F00\u59CB\u5BF9\u8BDD" : "\u66F4\u65B0\u65B9\u6848")),
-      expertMode && text13(state.expertError) ? h("p", { className: "pfv_hint pfv_expert_error", role: "alert" }, state.expertError) : null,
-      !modelReady && state.bootstrapLoaded ? h("p", { className: "pfv_hint" }, "\u6A21\u578B\u5C1A\u672A\u914D\u7F6E\uFF0C\u5DF2\u6709\u8BB0\u5F55\u4ECD\u53EF\u67E5\u770B\u3002") : null
-    );
-    const expertSection = !isCreating && sections.expertConversation ? h(
-      "section",
-      { className: "pfv_expert", "aria-labelledby": "pfv_expert_session_title" },
+      {
+        className: "pf8_turn",
+        onSubmit: submitFollowup,
+        "aria-label": "\u8C03\u6574\u5F53\u524D\u65B9\u6848"
+      },
+      !isCreating && (previousPlan || latestChange) ? h(
+        "div",
+        { className: "pf8_change" },
+        !previousOutcome && latestChange ? h("span", null, "\u672C\u6B21\u8C03\u6574 \xB7 ", latestChange) : null,
+        previousPlan ? button2(
+          previousOutcome ? "\u56DE\u5230\u4E0A\u4E00\u7248" : "\u64A4\u56DE\u8FD9\u6B21\u4FEE\u6539",
+          () => controller.openTask(state.taskId, previousPlan.revisionId),
+          {
+            className: "pf8_lk",
+            disabled: followupBusy,
+            title: "\u6062\u590D\u4E0A\u4E00\u4E2A\u65B9\u6848\uFF0C\u4FDD\u7559\u5386\u53F2\u3002\u4E0D\u4F1A\u64A4\u9500\u5DF2\u7ECF\u6267\u884C\u7684\u64CD\u4F5C\u3002"
+          }
+        ) : null
+      ) : null,
+      exchange ? h(
+        "div",
+        { className: "pf8_answer", role: "status" },
+        exchange.action !== "revise" ? h("p", { className: "pf8_fine" }, exchange.question) : null,
+        h("p", null, exchange.reply),
+        exchange.action !== "revise" ? h("span", { className: "pf8_fine" }, "\u65B9\u6848\u672A\u6539\u52A8") : null
+      ) : null,
       h(
         "div",
-        { className: "pfv_expert_heading" },
-        h("h3", { id: "pfv_expert_session_title" }, "\u548C\u63D2\u4EF6\u4E13\u5BB6\u63A5\u7740\u804A"),
-        h("span", { className: "pfv_hint" }, "\u8FD9\u662F\u4E00\u6761\u771F\u6B63\u7684 DSH \u4F1A\u8BDD\uFF1A\u80FD\u770B\u4F60\u7684\u5DE5\u4F5C\u533A\u548C\u5DF2\u88C5\u63D2\u4EF6\uFF1B\u9ED8\u8BA4\u53EA\u67E5\u627E\uFF0C\u4E0D\u5B89\u88C5\u3001\u4E0D\u6539\u6587\u4EF6\u3002")
+        { className: "pf8_turn_field" },
+        h("textarea", {
+          id: "pfv_followup_input",
+          "aria-label": "\u8865\u5145\u9700\u6C42",
+          value: text13(state.followupText),
+          maxLength: 1500,
+          rows: 1,
+          disabled: inputDisabled,
+          placeholder: isCreating ? "\u8865\u5145\u6216\u8C03\u6574\u8FD9\u4EFD\u521B\u5EFA\u65B9\u6848" : "\u95EE\u95EE\u8FD9\u4EFD\u65B9\u6848\uFF0C\u6216\u8BF4\u8BF4\u60F3\u6539\u54EA\u91CC",
+          onChange: (event) => controller.setFollowup(event.target.value),
+          onKeyDown: shortcut
+        }),
+        hasDraft && !inputDisabled ? button2("\u6E05\u7A7A", () => controller.setFollowup(""), {
+          className: "pf8_lk",
+          "aria-label": "\u6E05\u7A7A\u8FD9\u6B21\u8F93\u5165"
+        }) : null,
+        h(
+          "button",
+          {
+            type: "submit",
+            className: "pf8_btn pf8_sm",
+            disabled: inputDisabled || !modelReady || !hasDraft
+          },
+          retrying ? "\u91CD\u8BD5\u67E5\u627E" : isCreating ? "\u66F4\u65B0\u65B9\u6848" : "\u53D1\u9001"
+        )
       ),
-      text13(state.expertError) ? h("p", { className: "pfv_hint pfv_expert_error", role: "alert" }, state.expertError) : null,
-      sections.expertConversation
-    ) : null;
+      !modelReady && state.bootstrapLoaded ? h("p", { className: "pfv_hint" }, "\u6A21\u578B\u5C1A\u672A\u914D\u7F6E\uFF0C\u5DF2\u6709\u8BB0\u5F55\u4ECD\u53EF\u67E5\u770B\u3002") : null
+    );
     const expert = state.expert?.taskId === state.taskId ? state.expert : null;
     const proposed = pendingExpertRevision(expert, state.expertAdoption);
     const reviewExpert = expertHold;
@@ -5790,7 +5846,7 @@ function createExperienceView(React2) {
       "div",
       { className: "pf8_folds" },
       disclosure("\u4F9D\u636E\u548C\u6765\u6E90", h(React2.Fragment, null, sections.candidateView, sections.searchEvidence, sections.selectedInstallGuide)),
-      disclosure(Number.isInteger(revision) && revision > 1 ? `\u6539\u8FC7 ${revision - 1} \u6B21` : "\u9700\u6C42\u4E0E\u4FEE\u6539\u8BB0\u5F55", h(React2.Fragment, null, history, sections.taskHistory)),
+      disclosure("\u9700\u6C42\u4E0E\u4FEE\u6539\u8BB0\u5F55", h(React2.Fragment, null, history, sections.taskHistory)),
       disclosure("\u8BB0\u5F55\u4F7F\u7528\u7ED3\u679C", sections.feedback)
     );
     const sourceNotice = health ? h(
@@ -5800,7 +5856,7 @@ function createExperienceView(React2) {
       health.incomplete && isCreating ? h("p", { className: "pf8_fine" }, "\u5F00\u59CB\u521B\u5EFA\u65F6\u4F1A\u91CD\u65B0\u6838\u5BF9\uFF1B\u4F60\u7684\u8865\u5145\u4F1A\u4FDD\u7559\u3002") : null
     ) : null;
     const workspacePicker = sections.workspacePicker ? h("div", { className: "pfv_workspace_picker" }, sections.workspacePicker) : null;
-    const canAct = !locked && !previousOutcome && Boolean(state.taskId) && modelReady;
+    const canAct = !followupBusy && !previousOutcome && !hasDraft && Boolean(state.taskId) && modelReady;
     const workspacePending = state.workspacePhase != null && state.workspacePhase !== "ready";
     const workspaceStatus = workspacePending ? h("p", { className: "pfv_hint", role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u5DE5\u4F5C\u533A\uFF0C\u51C6\u5907\u597D\u540E\u5373\u53EF\u5F00\u59CB\u3002") : null;
     const completed = records2(state.feedback).findLast((entry) => entry.type === "result" && entry.revisionId === state.revisionId)?.outcome === "complete";
@@ -5845,7 +5901,7 @@ function createExperienceView(React2) {
       );
     };
     const searchedAt = text13(discovery?.searchedAt) || text13(outcome?.searchedAt);
-    const understanding = !startingNew && !execution ? text13(state.intent?.goal) : "";
+    const understanding = !startingNew && !execution ? text13(outcome.intent?.goal) : "";
     const hasLiveSource = [...records2(discovery?.sources), ...records2(discovery?.sourceCoverage)].some((source) => ["live", "cached"].includes(text13(source.status)));
     const uncertainGap = Boolean(plan) && plan.kind === "gap" && (Boolean(health?.incomplete) || !hasLiveSource);
     const showFindCard = startingNew || !plan && Boolean(busy);
@@ -5876,7 +5932,7 @@ function createExperienceView(React2) {
     const confirmOrRun = (spec, run) => {
       if (typeof onRequestConfirm === "function") return onRequestConfirm({ ...spec, requireWorkspace: true, onConfirm: () => {
         const latest = controller.getSnapshot?.();
-        if (latest && (latest.taskId !== state.taskId || latest.revisionId !== state.revisionId)) return false;
+        if (latest && (latest.taskId !== state.taskId || latest.revisionId !== state.revisionId || text13(latest.followupText).trim())) return false;
         return run();
       } });
       return run();
@@ -5897,7 +5953,7 @@ function createExperienceView(React2) {
       if (names.length) facts.push({ label: "\u7528\u5230\u63D2\u4EF6", value: names.join("\u3001") });
       if (access.length) facts.push({ label: "\u4F7F\u7528\u524D\u63D0", value: unique(access).join("\uFF1B") });
       if (state.creation?.answers?.length) facts.push({ label: "\u5DF2\u8865\u5145", value: state.creation.answers.map((answer) => text13(answer.answer)).join("\uFF1B") });
-      if (state.expertAdoption?.note) facts.push({ label: "\u8FD9\u6B21\u8865\u5145", value: text13(state.expertAdoption.note) });
+      if (latestChange) facts.push({ label: "\u8FD9\u6B21\u8865\u5145", value: latestChange });
       return facts;
     };
     const planSavings = !uncertainGap && plan ? estimatePlanSavings({ plan, candidates: outcome.candidates, mode: "plan" }) : null;
@@ -5934,7 +5990,7 @@ function createExperienceView(React2) {
           ].filter(Boolean),
           showWorkspacePicker: true,
           confirmLabel: plan?.kind === "native" ? "\u786E\u8BA4\u6267\u884C" : "\u786E\u8BA4\u5B89\u88C5\u5E76\u4F7F\u7528",
-          cancelLabel: "\u5148\u4E0D\u88C5"
+          cancelLabel: plan?.kind === "native" ? "\u8FD4\u56DE\u65B9\u6848" : "\u5148\u4E0D\u88C5"
         }, () => controller.runCurrentPlan())
       };
     };
@@ -5951,6 +6007,7 @@ function createExperienceView(React2) {
         searchedAt,
         actions,
         installedPlugins: state.installedPlugins,
+        followup,
         savings: showActions ? planSavings : null,
         note: actions.length && actionNote(primaryChoice.label) ? actionNote(primaryChoice.label) : ""
       });
@@ -6034,6 +6091,7 @@ function createExperienceView(React2) {
         text13(request) ? h("p", { className: "pf8_q" }, "\u4F60\u8BF4\uFF1A", h("b", null, `\u300C${short2(request, 120)}\u300D`)) : null,
         h("h1", { className: "pf8_verdict" }, "\u7EE7\u7EED\u67E5\u627E\u65B9\u6848"),
         h("p", { className: "pf8_why" }, "\u4E0A\u6B21\u67E5\u627E\u8FD8\u6CA1\u8D70\u5B8C\uFF0C\u9700\u6C42\u5DF2\u7ECF\u7559\u7740\uFF0C\u53EF\u4EE5\u5728\u8FD9\u91CC\u63A5\u7740\u6765\u3002"),
+        followup,
         actions.length ? h("div", { className: "pf8_acts" }, ...actions.map(v8Action)) : null
       );
     };
@@ -6041,6 +6099,7 @@ function createExperienceView(React2) {
       request,
       health,
       discovery,
+      followup,
       actions: [
         retryAction(),
         plan && !nativeOnly ? { label: "\u521B\u5EFA\u81EA\u5DF1\u7684\u63D2\u4EF6", onClick: () => controller.startCreation(), disabled: !canAct } : null
@@ -6072,17 +6131,6 @@ function createExperienceView(React2) {
       if (showFindCard) return searchingCard();
       return emptyCard();
     };
-    const reviseCard = () => h(
-      "section",
-      { className: "pf8_card pf8_revise", "aria-label": "\u60F3\u6539\u76F4\u63A5\u8BF4" },
-      h(
-        "div",
-        { className: "pf8_revise_head" },
-        h("h2", null, "\u60F3\u6539\uFF1F\u76F4\u63A5\u8BF4"),
-        h("span", { className: "pf8_fine" }, expertMode ? "\u6211\u770B\u5F97\u5230\u4F60\u7684\u5DE5\u4F5C\u533A\u548C\u5DF2\u7ECF\u88C5\u7684\u63D2\u4EF6" : "\u63A5\u7740\u8BF4\uFF0C\u8FD9\u4EFD\u65B9\u6848\u4F1A\u8DDF\u7740\u6539")
-      ),
-      expertSection || followup
-    );
     const creationSummaryRows = () => [
       ["\u9996\u7248\u505A\u4EC0\u4E48", blueprint.scope],
       ["\u600E\u6837\u4F7F\u7528", blueprint.workflow],
@@ -6151,6 +6199,7 @@ function createExperienceView(React2) {
           h("div", { className: "pf8_disclosure_body" }, capabilities)
         ) : null,
         clarification,
+        followup,
         showActions ? h(
           React2.Fragment,
           null,
@@ -6282,7 +6331,6 @@ function createExperienceView(React2) {
     ) : isCreating ? blueprintView() : h(
       "section",
       { className: "pf8_planwrap", "aria-label": "\u5F53\u524D\u65B9\u6848" },
-      state.expertAdoption?.note ? paragraph("\u5DF2\u91C7\u7EB3\u7684\u8865\u5145\uFF1A" + state.expertAdoption.note) : null,
       planCardArea()
     );
     return h(
@@ -6308,7 +6356,6 @@ function createExperienceView(React2) {
         !startingNew && !execution && !showFindCard ? statusLine : null,
         !execution && !showFindCard && (isCreating || !uncertainGap) ? sourceNotice : null,
         h("div", { className: "pf8_body", "aria-busy": Boolean(followupBusy) }, body),
-        startingNew || execution ? null : reviseCard(),
         startingNew ? null : evidence
       )
     );
@@ -7021,7 +7068,6 @@ var v8Css = `
 .pf_v8 .pf8_body { min-width: 0; }
 .pf_v8 .pf8_card { background: var(--card); border: 1px solid var(--line2); border-radius: 24px; padding: 36px 40px 28px; }
 .pf_v8 .pf8_card.pf8_warn { border-color: var(--build); }
-.pf_v8 .pf8_card.pf8_revise { margin-top: 26px; padding: 26px 30px 22px; }
 .pf_v8 .pf8_card.pf8_clarify { border-radius: 20px; padding: 26px 28px 22px; margin-top: 22px; }
 .pf_v8 .pf8_q { margin-bottom: 14px; font-size: 13.5px; line-height: 1.7; color: var(--ink3); }
 .pf_v8 .pf8_q b { font-weight: 400; color: var(--ink2); }
@@ -7059,12 +7105,24 @@ var v8Css = `
 .pf_v8 .pf8_blk.build code { font-family: var(--sans); color: color-mix(in srgb, var(--build) 78%, var(--ink)); }
 .pf_v8 .pf8_blk.native { border-color: var(--line2); }
 
-.pf_v8 .pf8_sub { margin-top: 26px; font-size: 13px; font-weight: 600; color: var(--ink2); }
+.pf_v8 .pf8_rejected { margin-top: 16px; }
+.pf_v8 .pf8_rej span { overflow-wrap: anywhere; }
 .pf_v8 .pf8_rej li { display: grid; grid-template-columns: 22px minmax(0, 170px) minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .pf_v8 .pf8_rej li:last-child { border-bottom: 0; }
 .pf_v8 .pf8_rej .pf8_pc { --h: 20px; margin: -3px; }
 .pf_v8 .pf8_rej code { font: 13px var(--mono); color: var(--ink2); overflow-wrap: anywhere; }
 .pf_v8 .pf8_rej span { color: var(--ink3); }
+.pf_v8 .pf8_turn { margin: 22px 0 0; min-width: 0; }
+.pf_v8 .pf8_turn_field { display: flex; min-width: 0; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--subtle); }
+.pf_v8 .pf8_turn_field:focus-within { border-color: var(--ink3); }
+.pf_v8 .pf8_turn_field textarea { flex: 1 1 0; width: 0; min-width: 0; min-height: 26px; max-height: 168px; height: auto; field-sizing: content; resize: vertical; padding: 2px 0; border: 0; outline: 0; border-radius: 0; background: transparent; color: var(--ink); font: 14px/1.6 var(--sans); }
+.pf_v8 .pf8_turn_field textarea:focus { box-shadow: none; }
+.pf_v8 .pf8_turn_field button { flex: none; }
+.pf_v8 .pf8_change { display: flex; align-items: baseline; gap: 6px 16px; flex-wrap: wrap; font-size: 14px; line-height: 1.6; margin-bottom: 8px; }
+.pf_v8 .pf8_change span { flex: 1 1 200px; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pf_v8 .pf8_answer { overflow-wrap: anywhere; white-space: pre-wrap; font-size: 14px; margin: 10px 0; line-height: 1.6; }
+.pf_v8 .pf8_answer p { margin: 4px 0; }
+.pf_v8 .pf8_turn + .pf8_acts { margin-top: 16px; }
 .pf_v8 .pf8_acts { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 26px; }
 .pf_v8 .pf8_card .pf8_acts .pf8_btn { text-decoration: none; }
 .pf_v8 .pf8_next { margin-top: 10px; font-size: 13px; color: var(--ink3); }
@@ -7089,13 +7147,6 @@ var v8Css = `
 .pf_v8 .pf8_folds .pfv_disclosure > summary { padding: 0; min-height: 0; font-size: 13px; color: var(--ink3); }
 .pf_v8 .pf8_folds .pfv_disclosure > summary:hover { color: var(--ink); }
 .pf_v8 .pf8_folds .pfv_disclosure > .pfv_disclosure_body { padding: 10px 0 0; }
-.pf_v8 .pf8_revise_head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
-.pf_v8 .pf8_revise_head h2 { font: 400 20px/1.4 var(--serif); }
-.pf_v8 .pf8_revise .pfv_composer { margin-top: 8px; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 14px 0 0; background: transparent; }
-.pf_v8 .pf8_revise .pfv_composer:focus-within { border-color: var(--line); box-shadow: none; }
-.pf_v8 .pf8_revise .pfv_composer textarea { min-height: 62px; }
-.pf_v8 .pf8_revise .pfv_expert { margin-top: 8px; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 14px 0 0; background: transparent; }
-.pf_v8 .pf8_revise .pfv_composer_bottom > button:only-child { margin-left: auto; }
 
 /* \u6B63\u5728\u627E / \u6CA1\u67E5\u5B8C */
 .pf_v8 .pf8_find .pf8_log { margin-top: 22px; }
@@ -7134,7 +7185,6 @@ var v8Css = `
 
 @container finder (max-width: 700px) {
   .pf_v8 .pf8_card { padding: 24px 20px 20px; border-radius: 20px; }
-  .pf_v8 .pf8_card.pf8_revise { padding: 20px 18px 16px; }
   .pf_v8 .pf8_fit_wrap { margin-top: 22px; }
   .pf_v8 .pf8_rej li { grid-template-columns: 22px minmax(0, 1fr); }
   .pf_v8 .pf8_rej span { grid-column: 2; }
@@ -9428,6 +9478,7 @@ function createFinderController(ctx, options = {}) {
     creatorHandoff: null,
     pendingCreatorRecord: null,
     conversation: [],
+    planExchange: null,
     followupText: "",
     followupWarning: "",
     followupPending: false,
@@ -9731,6 +9782,29 @@ function createFinderController(ctx, options = {}) {
   const followupCache = /* @__PURE__ */ new Map();
   const followupRecovery = /* @__PURE__ */ new Map();
   const followupKey = (taskId, revisionId) => taskId && revisionId ? `dsh.plugin-finder.followup.${taskId}.${revisionId}` : null;
+  const planExchanges = /* @__PURE__ */ new Map();
+  const validExchange = (value) => ["answer", "clarify", "revise"].includes(value?.action) && typeof value.question === "string" && value.question.trim() && value.question.length <= 1500 && typeof value.reply === "string" && value.reply.trim() && value.reply.length <= 1200;
+  const readExchange = (taskId, revisionId) => {
+    const key = followupKey(taskId, revisionId) + ".exchange";
+    if (planExchanges.has(key)) return planExchanges.get(key);
+    try {
+      const raw = draftStorage?.getItem(key);
+      const value = raw && raw.length <= 18e3 && JSON.parse(raw);
+      return validExchange(value) ? value : null;
+    } catch {
+      return null;
+    }
+  };
+  const saveExchange = (value) => {
+    if (!validExchange(value)) return;
+    const key = followupKey(state.taskId, state.revisionId) + ".exchange";
+    planExchanges.set(key, value);
+    try {
+      draftStorage?.setItem(key, JSON.stringify(value));
+    } catch {
+    }
+    publish({ planExchange: value });
+  };
   const readFollowupRecovery = (taskId, revisionId) => {
     const key = followupKey(taskId, revisionId) + ".recovery";
     try {
@@ -9930,7 +10004,9 @@ function createFinderController(ctx, options = {}) {
     if (!validSavedWorkflow(workflow)) throw handoffFailure("\u672C\u673A\u65B9\u6848\u683C\u5F0F\u65E0\u6CD5\u6062\u590D\uFF0C\u5F53\u524D\u5185\u5BB9\u5DF2\u4FDD\u7559\u3002");
     const changed = state.taskId !== workflow.taskId || state.revisionId !== workflow.revisionId;
     const editor = storedEditor(workflow);
-    if (workflow.expertAdoption && (chosenWorkspace?.taskId !== workflow.taskId || state.expertAdoption?.rpcId !== workflow.expertAdoption.rpcId) && /(?:换|改|切|转|移|另一个).{0,16}工作区|工作区.{0,12}(?:换|改|切|转|移)|(?:change|switch|another).{0,16}workspace/iu.test(workflow.expertAdoption.note)) {
+    const workspaceChange = /(?:换|改|切|转|移|另一个).{0,16}工作区|工作区.{0,12}(?:换|改|切|转|移)|(?:change|switch|another).{0,16}workspace/iu;
+    const change = Array.isArray(workflow.conversation) && workflow.conversation.findLast((item) => item?.role === "user" && item.id?.endsWith?.(":feedback") && workspaceChange.test(item.text));
+    if (change && (chosenWorkspace?.taskId !== workflow.taskId || !state.conversation.some((item) => item.id === change.id)) || workflow.expertAdoption && (chosenWorkspace?.taskId !== workflow.taskId || state.expertAdoption?.rpcId !== workflow.expertAdoption.rpcId) && workspaceChange.test(workflow.expertAdoption.note)) {
       chosenWorkspace = { taskId: workflow.taskId, workspaceId: "" };
     }
     savedWorkflowSignature = workflow.taskId && workflow.revisionId ? workflowSignature(workflow) : null;
@@ -9962,7 +10038,7 @@ function createFinderController(ctx, options = {}) {
       creatorHandoff: workflow.creatorHandoff ?? null,
       origin: workflow.origin ?? null,
       modelLabel: text15(workflow.model?.label) || state.modelLabel,
-      ...changed ? { feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, pendingCreatorRecord: null, followupRetry: null, pendingOutcome: null, ...readFollowup(workflow.taskId, workflow.revisionId), ...workflow.stage === "understand" ? readFollowupRecovery(workflow.taskId, workflow.revisionId) : {} } : {},
+      ...changed ? { feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, pendingCreatorRecord: null, followupRetry: null, pendingOutcome: null, planExchange: readExchange(workflow.taskId, workflow.revisionId), ...readFollowup(workflow.taskId, workflow.revisionId), ...workflow.stage === "understand" ? readFollowupRecovery(workflow.taskId, workflow.revisionId) : {} } : {},
       pendingCreatorRecord: recoveryFor(workflow),
       ...extra
     });
@@ -9980,7 +10056,7 @@ function createFinderController(ctx, options = {}) {
     if (!validSavedWorkflow(value?.workflow)) throw handoffFailure("\u672C\u673A\u65B9\u6848\u683C\u5F0F\u65E0\u6CD5\u6062\u590D\uFF0C\u5F53\u524D\u5185\u5BB9\u5DF2\u4FDD\u7559\u3002");
     applyWorkflow(value.workflow, { ...historyPatch(value), ...extra });
   };
-  const blank = () => ({ communityEntryId: null, execution: null, executionReference: null, executions: [], conversation: [], followupText: "", followupWarning: "", followupPending: false, followupRetry: null, pendingOutcome: null, scenarioSeed: "", creation: null, creationForm: null, creationDirty: false, localOnly: false, creatorAttempts: [], creatorHandoff: null, pendingCreatorRecord: null, stage: "describe", request: "", intent: null, plan: null, candidates: [], discovery: null, warnings: [], workspaceId: "", feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, storageWarning: "", taskId: null, revisionId: null, revisionNumber: null, revisions: [], feedback: [], handoff: null, origin: null, restoredFrom: "", view: "find" });
+  const blank = () => ({ communityEntryId: null, execution: null, executionReference: null, executions: [], conversation: [], planExchange: null, followupText: "", followupWarning: "", followupPending: false, followupRetry: null, pendingOutcome: null, scenarioSeed: "", creation: null, creationForm: null, creationDirty: false, localOnly: false, creatorAttempts: [], creatorHandoff: null, pendingCreatorRecord: null, stage: "describe", request: "", intent: null, plan: null, candidates: [], discovery: null, warnings: [], workspaceId: "", feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, storageWarning: "", taskId: null, revisionId: null, revisionNumber: null, revisions: [], feedback: [], handoff: null, origin: null, restoredFrom: "", view: "find" });
   const clearStoredWorkflow = () => run("reset", "reset", identity3(), (value) => {
     if (value?.cleared !== true) throw handoffFailure("\u5F00\u59CB\u65B0\u9700\u6C42\u5C1A\u672A\u786E\u8BA4\uFF0C\u5F53\u524D\u65B9\u6848\u5DF2\u4FDD\u7559\uFF0C\u8BF7\u91CD\u8BD5\u3002");
     const shouldClear = resetRevision === draftRevision;
@@ -10079,6 +10155,10 @@ function createFinderController(ctx, options = {}) {
     if (closed || operation || executionStarting || !state.taskId || !state.revisionId) return false;
     if (kind === "use" && (!state.plan || ["gap", "hybrid"].includes(state.plan.kind))) return false;
     if ((!resumeAttempt || continueCreated) && expertPending()) return false;
+    if (!resumeAttempt && (state.followupPending || state.followupText.trim())) {
+      publish({ error: "\u8FD8\u6709\u672A\u63D0\u4EA4\u7684\u8865\u5145\u3002\u8BF7\u5148\u53D1\u9001\u6216\u6E05\u7A7A\uFF0C\u518D\u4F7F\u7528\u5F53\u524D\u65B9\u6848\u3002" });
+      return false;
+    }
     const expectedWorkspace = state.workspaceId;
     syncWorkspaces();
     if (!resumeAttempt && expectedWorkspace !== state.workspaceId) {
@@ -10470,6 +10550,7 @@ function createFinderController(ctx, options = {}) {
         publish({ error: "\u8BF7\u5199\u4E0B\u5E0C\u671B\u8C03\u6574\u7684\u5730\u65B9\uFF0C\u6700\u591A 1500 \u5B57\u3002" });
         return false;
       }
+      if (!expertRevision && expertPending()) return false;
       const source = identity3();
       const edits = !expertRevision && state.view === "create" && state.creation ? JSON.parse(JSON.stringify(state.creationForm)) : null;
       const previous = state.pendingOutcome || (state.plan ? { request: state.request, plan: state.plan, intent: state.intent, candidates: state.candidates, discovery: state.discovery, warnings: state.warnings, creation: state.creation, revisionNumber: state.revisionNumber } : null);
@@ -10488,15 +10569,26 @@ function createFinderController(ctx, options = {}) {
           if (!success || !current()) return false;
         } else {
           const resumeRecommendation = retry?.taskId === source.taskId && retry.revisionId === source.revisionId && retry.note === note;
-          if (!resumeRecommendation && (!await this.refine(note, expertRevision) || !current())) return false;
+          let exchange = resumeRecommendation ? retry.exchange : null;
+          const onTurn = expertRevision ? null : (result) => {
+            exchange = { action: result.action, question: note, reply: result.reply };
+          };
+          if (!resumeRecommendation && (!await this.refine(note, expertRevision, onTurn) || !current())) return false;
+          if (exchange && exchange.action !== "revise") {
+            saveExchange(exchange);
+            if (exchange.action === "answer" && !retry) saveFollowup("");
+            publish({ pendingOutcome: retry ? previous : null });
+            return true;
+          }
           const refined = identity3();
           draftKeys.push(refined);
           saveFollowup(note);
-          const recovery = { ...refined, note, draftSource: resumeRecommendation ? retry.draftSource : source };
+          const recovery = { ...refined, note, draftSource: resumeRecommendation ? retry.draftSource : source, ...validExchange(exchange) ? { exchange } : {} };
           saveFollowupRecovery(recovery, previous);
           publish({ followupRetry: recovery, pendingOutcome: previous, notice: "" });
           if (!await this.recommend() || !current()) return false;
           clearFollowupRecovery(refined.taskId, refined.revisionId);
+          saveExchange(exchange);
           if (recovery.draftSource?.taskId === source.taskId && typeof recovery.draftSource.revisionId === "string") draftKeys.push(recovery.draftSource);
         }
         for (const key of draftKeys) if (readFollowup(key.taskId, key.revisionId).followupText.trim() === note) saveFollowup("", key.taskId, key.revisionId);
@@ -11473,16 +11565,28 @@ function createFinderController(ctx, options = {}) {
         applyEnvelope(value, { view: resumeView(value.workflow), restoredFrom: value.workflow.origin ? "\u4ECE\u5907\u4EFD\u6062\u590D\u7684\u5386\u53F2" : "\u672C\u673A\u5386\u53F2", notice: "\u5DF2\u6253\u5F00\u5386\u53F2\u65B9\u6848\uFF1B\u6765\u6E90\u548C\u641C\u7D22\u65F6\u95F4\u6CBF\u7528\u5F53\u65F6\u8BB0\u5F55\uFF0C\u6CA1\u6709\u91CD\u65B0\u641C\u7D22\u6216\u8C03\u7528\u6A21\u578B\u3002", feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null });
       });
     },
-    refine(feedback, expertRevision) {
+    refine(feedback, expertRevision, onTurn) {
       const note = text15(feedback).trim();
       if (!state.taskId || !state.revisionId || !note || note.length > 1500) {
         publish({ error: "\u8BF7\u586B\u5199 1\u20141500 \u5B57\u7684\u8C03\u6574\u610F\u89C1\uFF0C\u539F\u65B9\u6848\u4E0E\u53CD\u9988\u4F1A\u4FDD\u7559\u3002" });
         return Promise.resolve(false);
       }
-      return run("refine", "refine", { ...identity3(), feedback: note, ...expertRevision ? { expertRevision } : {} }, (value) => {
+      const last = state.planExchange;
+      const context = onTurn ? { inline: true, ...validExchange(last) ? {
+        previousExchange: { question: last.question, reply: last.reply }
+      } : {} } : {};
+      return run("refine", "refine", { ...identity3(), feedback: note, ...context, ...expertRevision ? { expertRevision } : {} }, (value) => {
+        if (onTurn && ["answer", "clarify"].includes(value?.action)) {
+          if (value.taskId !== state.taskId || value.revisionId !== state.revisionId || value.workflow || !validExchange({ action: value.action, question: note, reply: value.reply })) {
+            throw handoffFailure("\u6CA1\u6709\u6536\u5230\u8FD9\u4EFD\u65B9\u6848\u7684\u7B54\u590D\uFF0C\u539F\u5185\u5BB9\u5DF2\u4FDD\u7559\u3002");
+          }
+          onTurn(value);
+          return;
+        }
         ensureResponseIdentity(value);
+        if (onTurn && value?.action === "revise") onTurn(value);
         if (value?.workflow?.stage !== "understand") throw handoffFailure("\u8C03\u6574\u540E\u7684\u9700\u6C42\u672A\u80FD\u786E\u8BA4\uFF0C\u539F\u65B9\u6848\u5DF2\u4FDD\u7559\u3002");
-        applyEnvelope(value, { view: "find", restoredFrom: "", notice: "\u5DF2\u6839\u636E\u8C03\u6574\u610F\u89C1\u751F\u6210\u65B0\u7248\u672C\uFF0C\u8BF7\u5148\u6838\u5BF9\u7406\u89E3\uFF0C\u518D\u786E\u8BA4\u641C\u7D22\u3002\u65E7\u65B9\u6848\u4E0E\u53CD\u9988\u4FDD\u7559\u5728\u5386\u53F2\u7248\u672C\u4E2D\u3002", feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null });
+        applyEnvelope(value, { view: "find", restoredFrom: "", ...onTurn ? { pendingOutcome: state.pendingOutcome, followupText: note } : {}, notice: onTurn ? "" : "\u5DF2\u6839\u636E\u8C03\u6574\u610F\u89C1\u751F\u6210\u65B0\u7248\u672C\uFF0C\u8BF7\u5148\u6838\u5BF9\u7406\u89E3\uFF0C\u518D\u786E\u8BA4\u641C\u7D22\u3002\u65E7\u65B9\u6848\u4E0E\u53CD\u9988\u4FDD\u7559\u5728\u5386\u53F2\u7248\u672C\u4E2D\u3002", feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null });
       });
     },
     retryHandoffSave() {
@@ -11669,7 +11773,7 @@ function apply(ctx) {
     const [fileError, setFileError] = import_react.default.useState("");
     const openFile = import_react.default.useMemo(() => createExecutionFileOpener({ reference, sessionId, sessions: ctx.sessions, sidebarRight: props.previewSurface, onError: setFileError }), [reference, sessionId, props.previewSurface]);
     const scrollArea = import_react.default.useRef(null), followTail = import_react.default.useRef(true);
-    import_react.default.useEffect(() => watchExecutionConversation({ reference, sessionId, requestId, sessions: ctx.sessions, sessionStatus: ctx.uiSession?.sessionStatus, pendingInteractions: ctx.uiSession?.pendingInteractions }, setObserved), [reference, sessionId, requestId]);
+    import_react.default.useEffect(() => watchExecutionConversation({ reference, sessionId, requestId, sessions: ctx.sessions, ...executionInteractionSource(ctx.uiSession) }, setObserved), [reference, sessionId, requestId]);
     const conversation = observed?.reference === reference && observed?.sessionId === sessionId && observed?.requestId === requestId ? observed : { messages: [], active: false, summary: "\u6B63\u5728\u8BFB\u53D6\u5F53\u524D\u4F1A\u8BDD\u3002" };
     import_react.default.useEffect(() => {
       followTail.current = true;
@@ -11799,12 +11903,6 @@ function apply(ctx) {
       notes.length ? h("ul", { className: "pf_creator_notes" }, ...notes.map((note) => h("li", { key: note.id }, h("span", null, note.text), " ", button2(busy === note.id ? "\u6B63\u5728\u5220\u9664\u2026" : "\u5220\u9664", () => remove(note.id), { className: "pf_btn pf_text", disabled: busy !== "", "aria-label": `\u5220\u9664\u7ECF\u9A8C\uFF1A${note.text}` })))) : null,
       message ? h("p", { className: "pf_small pf_error", role: "alert" }, message) : null
     );
-  }
-  function ExpertChat(props) {
-    return h("div", { className: "pf_expert_chat", style: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" } }, props.renderSlot("conversation.session", { view: "chat" }));
-  }
-  function ExpertConversation({ renderFactorySlot }) {
-    return renderFactorySlot("conversation.content", { variant: "embedded", phase: "active", hero: false }, { slots: { views: ExpertChat } });
   }
   function Workbench({ SessionProvider, renderSlot } = {}) {
     const state = useState();
@@ -12136,7 +12234,7 @@ function apply(ctx) {
       !state.catalogOpen && state.followupWarning ? h("p", { className: "pf_banner pf_small", role: "status" }, state.followupWarning) : null,
       !state.catalogOpen && state.resetPending && state.busy !== "reset" ? h("div", { className: "pf_banner pf_small", role: "status" }, "\u5F00\u59CB\u65B0\u9700\u6C42\u5C1A\u672A\u786E\u8BA4\uFF0C\u5DF2\u6709\u65B9\u6848\u4ECD\u4FDD\u7559\u3002", button2("\u91CD\u8BD5\u5F00\u59CB\u65B0\u9700\u6C42", () => controller.retryReset(), { disabled: busy })) : null,
       !state.catalogOpen && busy && ["home", "featured", "history", "creation-guide"].includes(state.view) && !state.searching ? h("div", { className: "pf_status", role: "status" }, h("span", { className: "pf_spinner", "aria-hidden": true }), { "opportunity-adopt": "\u6B63\u5728\u6838\u5BF9\u5EFA\u8BAE\u5E76\u67E5\u627E\u65B9\u6848\u2026", "creation-start": "\u6B63\u5728\u8BC4\u4F30\u590D\u7528\u673A\u4F1A\u5E76\u751F\u6210\u5171\u521B\u8349\u6848\u2026", "creation-update": "\u6B63\u5728\u4FDD\u5B58\u84DD\u56FE\u5E76\u6309\u9700\u91CD\u65B0\u6838\u5BF9\u4F9B\u7ED9\u2026", "creation-refine": "\u6B63\u5728\u6839\u636E\u4F60\u7684\u63CF\u8FF0\u4FEE\u6539\u84DD\u56FE\u2026", creator: "\u6B63\u5728\u8FDE\u63A5\u5B98\u65B9 Creator \u5E76\u4FDD\u7559\u4F1A\u8BDD\u5173\u8054\u2026", "creator-save": "\u6B63\u5728\u4FDD\u5B58 Creator \u539F\u4F1A\u8BDD\u5173\u8054\u2026", bootstrap: "\u6B63\u5728\u8BFB\u53D6\u8FDE\u63A5\u4E0E\u914D\u7F6E\u2026", analyze: "\u6B63\u5728\u7406\u89E3\u76EE\u6807\u3001\u6750\u6599\u4E0E\u7EA6\u675F\u2026", recommend: "\u6B63\u5728\u641C\u7D22\u6765\u6E90\u3001\u8BFB\u53D6\u5019\u9009\u8D44\u6599\u5E76\u63A8\u8350\u2026", handoff: "\u6B63\u5728\u8FDE\u63A5\u9009\u5B9A\u5DE5\u4F5C\u533A\u5E76\u51C6\u5907\u672A\u53D1\u9001\u8349\u7A3F\u2026", feedback: "\u6B63\u5728\u4FDD\u5B58\u5230\u672C\u673A\u2026", reset: "\u6B63\u5728\u4FDD\u5B58\u5E76\u5F00\u59CB\u65B0\u9700\u6C42\u2026", history: "\u6B63\u5728\u8BFB\u53D6\u672C\u673A\u5386\u53F2\u65B9\u6848\u2026", open: "\u6B63\u5728\u6253\u5F00\u6240\u9009\u65B9\u6848\u4E0E\u7248\u672C\u2026", refine: "\u6B63\u5728\u6839\u636E\u53CD\u9988\u91CD\u65B0\u7406\u89E3\u9700\u6C42\u2026", import: "\u6B63\u5728\u5BFC\u5165\u672C\u673A\u5907\u4EFD\u2026", export: "\u6B63\u5728\u5BFC\u51FA\u4EFB\u52A1\u5907\u4EFD\u2026", continue: "\u6B63\u5728\u6838\u5BF9\u539F\u4F1A\u8BDD\u7ED1\u5B9A\u2026", "handoff-save": "\u6B63\u5728\u4FDD\u5B58\u539F\u4F1A\u8BDD\u5173\u8054\u2026", "telemetry-status": "\u6B63\u5728\u8BFB\u53D6\u540C\u6B65\u72B6\u6001\u2026", "telemetry-consent": "\u6B63\u5728\u4FDD\u5B58\u81EA\u52A8\u56DE\u4F20\u9009\u62E9\u2026", "telemetry-delete": "\u6B63\u5728\u505C\u6B62\u56DE\u4F20\u5E76\u7533\u8BF7\u5220\u9664\u8BB0\u5F55\u2026" }[state.busy], button2("\u53D6\u6D88", () => controller.cancel(), { className: "pf_btn pf_text" })) : null,
-      h("div", { className: "pfv_catalog_background", style: { display: state.catalogOpen ? "none" : void 0 }, "aria-hidden": state.catalogOpen ? true : void 0 }, state.view === "featured" ? renderFeaturedView({ h, state, controller, copyText, busy, mode: "detail" }) : state.view === "history" ? h("div", null, h(HistoryView, { state, controller, busy, drafts: renderFeaturedView({ h, state, controller, copyText, busy, mode: "drafts" }) })) : h(ExperienceView, { state, controller, busy, modelReady, copyText, more: moreMenu, onRequestConfirm, onOpenLedger, sections: { expertConversation: state.expertReference && SessionProvider && renderSlot ? h("div", { className: "pf_expert_conversation", style: { minHeight: 420, height: "min(70vh, 760px)", display: "flex", flexDirection: "column", position: "relative" } }, h(SessionProvider, { session: state.expertReference }, renderSlot("plugin-finder.expert", {}))) : null, executionConversation: state.executionReference && SessionProvider && renderSlot ? h("div", { className: "pf_execution_conversation", style: { minHeight: 400, height: "min(68vh, 720px)", display: "flex", flexDirection: "column", position: "relative" } }, h(SessionProvider, { session: state.executionReference }, renderSlot("plugin-finder.execution", {}))) : null, workspacePicker: !state.workspaceId ? h("label", { className: "pf_label" }, "\u5728\u54EA\u4E2A\u5DE5\u4F5C\u533A\u5B8C\u6210", h("select", { "aria-label": "\u4EFB\u52A1\u5DE5\u4F5C\u533A", value: state.workspaceId, disabled: busy || state.workspacePhase !== "ready", onChange: (event) => controller.selectWorkspace(event.target.value) }, h("option", { value: "" }, "\u9009\u62E9\u4EFB\u52A1\u6750\u6599\u6240\u5728\u7684\u5DE5\u4F5C\u533A"), ...state.workspaces.map((item) => h("option", { key: item.workspaceId, value: item.workspaceId }, item.title)))) : null, searchEvidence, candidateView, taskHistory, selectedInstallGuide, ordinaryHandoff, creatorHandoff: creatorHandoffView, feedback: feedbackView, creationGuide: renderCreationGuide({ h, state, controller, busy }) } })),
+      h("div", { className: "pfv_catalog_background", style: { display: state.catalogOpen ? "none" : void 0 }, "aria-hidden": state.catalogOpen ? true : void 0 }, state.view === "featured" ? renderFeaturedView({ h, state, controller, copyText, busy, mode: "detail" }) : state.view === "history" ? h("div", null, h(HistoryView, { state, controller, busy, drafts: renderFeaturedView({ h, state, controller, copyText, busy, mode: "drafts" }) })) : h(ExperienceView, { state, controller, busy, modelReady, copyText, more: moreMenu, onRequestConfirm, onOpenLedger, sections: { executionConversation: state.executionReference && SessionProvider && renderSlot ? h("div", { className: "pf_execution_conversation", style: { minHeight: 400, height: "min(68vh, 720px)", display: "flex", flexDirection: "column", position: "relative" } }, h(SessionProvider, { session: state.executionReference }, renderSlot("plugin-finder.execution", {}))) : null, workspacePicker: !state.workspaceId ? h("label", { className: "pf_label" }, "\u5728\u54EA\u4E2A\u5DE5\u4F5C\u533A\u5B8C\u6210", h("select", { "aria-label": "\u4EFB\u52A1\u5DE5\u4F5C\u533A", value: state.workspaceId, disabled: busy || state.workspacePhase !== "ready", onChange: (event) => controller.selectWorkspace(event.target.value) }, h("option", { value: "" }, "\u9009\u62E9\u4EFB\u52A1\u6750\u6599\u6240\u5728\u7684\u5DE5\u4F5C\u533A"), ...state.workspaces.map((item) => h("option", { key: item.workspaceId, value: item.workspaceId }, item.title)))) : null, searchEvidence, candidateView, taskHistory, selectedInstallGuide, ordinaryHandoff, creatorHandoff: creatorHandoffView, feedback: feedbackView, creationGuide: renderCreationGuide({ h, state, controller, busy }) } })),
       state.catalogOpen ? renderPluginDetailView({ h, state, controller, onRequestConfirm }) : null,
       state.telemetrySettingsOpen ? telemetryView : null,
       h(ConfirmDialog, { modal: confirmModal, workspaceId: state.workspaceId, workspaces: state.workspaces, onSelectWorkspace: (id) => controller.selectWorkspace(id), onDismiss: () => setConfirmModal(null) }),
@@ -12161,8 +12259,7 @@ function apply(ctx) {
       document.head.appendChild(tag);
       return () => tag.remove();
     });
-    ctx.effect(() => ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: PANEL, children: { "plugin-finder.execution": { kind: "single", scope: "session" }, "plugin-finder.expert": { kind: "single", scope: "session" } } }, Workbench)));
-    ctx.effect(() => ctx.slots.inject("plugin-finder.expert", () => ctx.slots.register({ name: "plugin-finder.expert" }, ExpertConversation)));
+    ctx.effect(() => ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: PANEL, children: { "plugin-finder.execution": { kind: "single", scope: "session" } } }, Workbench)));
     ctx.effect(() => ctx.slots.inject("plugin-finder.execution", () => ctx.slots.register({ name: "plugin-finder.execution", children: {
       "plugin-finder.execution.file": { kind: "keyed", scope: "session", inject: { hooks: { tabInfo: executionPreviewTabInfoFactory } } }
     } }, ExecutionConversation)));

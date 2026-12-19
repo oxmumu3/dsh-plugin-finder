@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readExecutionConversation, watchExecutionConversation } from '../src/execution-conversation-view.js';
+import { executionInteractionSource, readExecutionConversation, watchExecutionConversation } from '../src/execution-conversation-view.js';
 
 const event = (type, data, seq) => ({ type: 'event', event: { type, data, seq } });
 const user = (text, rpcId) => ({ source: { kind: 'user', rpcId }, content: [{ type: 'text', text }] });
@@ -55,4 +55,12 @@ test('the exact reference rebinds without mixing sessions and releases every sub
 test('transient tool output is summarized without duplicating a settled assistant reply', () => {
   const snapshot = read([...firstTurn.slice(0, 3), { type: 'transient', event: { type: 'assistant/live-chunk', data: { attemptId: 'live', turn: 1, step: 1, chunk: { text: 'First answer' } }, seq: 3.5 } }], { running: true });
   assert.deepEqual(snapshot.messages.map(row => row.text), ['First answer']); assert.equal(snapshot.active, true);
+});
+
+test('execution transcript mounts with the strict rc4 uiSession proxy and legacy hosts', () => {
+  const pendingInteractions = observable(new Map());
+  const ui = { pendingInteractions, get sessionStatus() { throw Error('not injected'); } };
+  assert.deepEqual(executionInteractionSource(ui), {pendingInteractions});
+  const sessionStatus = observable(new Map());
+  assert.deepEqual(executionInteractionSource({sessionStatus}), {sessionStatus});
 });

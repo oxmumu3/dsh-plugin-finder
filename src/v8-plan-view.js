@@ -224,7 +224,7 @@ export function createPlanSurface(React) {
 
   /** 5.8 解法卡：一张卡能单独截图讲清楚。 */
   const solution = ({
-    request, understanding, quoteLabel = '你说：', plan, candidates, actions = [], discovery,
+    request, understanding, quoteLabel = '你说：', plan, candidates, actions = [], discovery, followup = null,
     searchedAt, note = '', tag = '', savings = null, installedPlugins = [], showSignature = true, compact = false, embedded = false,
   }) => {
     const blocks = planBlocks({ plan, candidates, request, installedPlugins });
@@ -299,16 +299,17 @@ export function createPlanSurface(React) {
           h('span', { key: step.id, className: 'pf8_fstep', 'data-kind': step.kind }, step.label, ' ', h('b', null, step.value)),
         ].filter(Boolean)))
         : numberLine ? h('p', { className: 'pf8_count' }, numberLine) : null,
-      rejected.length ? h(React.Fragment, null,
-        h('p', { className: 'pf8_sub' }, '也看过这几个'),
+      !compact && !embedded && savings ? savingsStrip(savings) : null,
+      followup,
+      actions.length ? h('div', { className: 'pf8_acts' }, ...actions.filter(action => action && text(action.label)).map(actionButton)) : null,
+      text(note) ? h('p', { className: 'pf8_next' }, text(note)) : null,
+      tag ? h('p', { className: 'pf8_fine' }, h('span', { className: 'pf8_tag' }, tag)) : null,
+      rejected.length ? h('details', { className: 'pf8_disclosure pf8_rejected' },
+        h('summary', null, '查看其他候选（' + rejected.length + '）'),
         h('ul', { className: 'pf8_rej' }, ...rejected.map((candidate, index) => h('li', { key: text(candidate.id) || index },
           h('span', { className: 'pf8_rej_sym', 'aria-hidden': 'true' }, '⊘'),
           h('code', null, text(candidate.name) || text(candidate.id)),
           h('span', null, text(candidate.summary)))))) : null,
-      !compact && !embedded && savings ? savingsStrip(savings) : null,
-      actions.length ? h('div', { className: 'pf8_acts' }, ...actions.filter(action => action && text(action.label)).map(actionButton)) : null,
-      text(note) ? h('p', { className: 'pf8_next' }, text(note)) : null,
-      tag ? h('p', { className: 'pf8_fine' }, h('span', { className: 'pf8_tag' }, tag)) : null,
       showSignature ? h('div', { className: 'pf8_sign' },
         brick('mark', '发现好插件'),
         h('span', null, signatureText(searchedAt, discovery))) : null);
@@ -337,7 +338,7 @@ export function createPlanSurface(React) {
   };
 
   /** 5.10 没查完：说清读到什么、没读到什么、为什么不给结论。 */
-  const incomplete = ({ request, health, discovery, actions = [], tentative = null }) => {
+  const incomplete = ({ request, health, discovery, actions = [], tentative = null, followup = null }) => {
     const rows = planSourceRows(discovery);
     return h('article', { className: 'pf8_card pf8_warn', role: 'status', 'aria-label': '这次没查完' },
       text(request) ? h('p', { className: 'pf8_q' }, '你说：', h('b', null, `「${text(request)}」`)) : null,
@@ -349,6 +350,7 @@ export function createPlanSurface(React) {
           h(Lego, { kinds: [row.kind], label: row.kind === 'have' ? '读到了' : '没读到' }),
           h('code', null, row.title), h('span', null, row.say))))
         : h('p', { className: 'pf8_fine' }, '这次没有留下可展示的来源记录。'),
+      followup,
       actions.length ? h('div', { className: 'pf8_acts' }, ...actions.filter(action => action && text(action.label)).map(actionButton)) : null,
       h('p', { className: 'pf8_next' }, (() => {
         const reasons = discovery?.coverage?.excludedReasons ?? {};

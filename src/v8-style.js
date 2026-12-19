@@ -382,7 +382,6 @@ export const v8Css = `
 .pf_v8 .pf8_body { min-width: 0; }
 .pf_v8 .pf8_card { background: var(--card); border: 1px solid var(--line2); border-radius: 24px; padding: 36px 40px 28px; }
 .pf_v8 .pf8_card.pf8_warn { border-color: var(--build); }
-.pf_v8 .pf8_card.pf8_revise { margin-top: 26px; padding: 26px 30px 22px; }
 .pf_v8 .pf8_card.pf8_clarify { border-radius: 20px; padding: 26px 28px 22px; margin-top: 22px; }
 .pf_v8 .pf8_q { margin-bottom: 14px; font-size: 13.5px; line-height: 1.7; color: var(--ink3); }
 .pf_v8 .pf8_q b { font-weight: 400; color: var(--ink2); }
@@ -420,12 +419,24 @@ export const v8Css = `
 .pf_v8 .pf8_blk.build code { font-family: var(--sans); color: color-mix(in srgb, var(--build) 78%, var(--ink)); }
 .pf_v8 .pf8_blk.native { border-color: var(--line2); }
 
-.pf_v8 .pf8_sub { margin-top: 26px; font-size: 13px; font-weight: 600; color: var(--ink2); }
+.pf_v8 .pf8_rejected { margin-top: 16px; }
+.pf_v8 .pf8_rej span { overflow-wrap: anywhere; }
 .pf_v8 .pf8_rej li { display: grid; grid-template-columns: 22px minmax(0, 170px) minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .pf_v8 .pf8_rej li:last-child { border-bottom: 0; }
 .pf_v8 .pf8_rej .pf8_pc { --h: 20px; margin: -3px; }
 .pf_v8 .pf8_rej code { font: 13px var(--mono); color: var(--ink2); overflow-wrap: anywhere; }
 .pf_v8 .pf8_rej span { color: var(--ink3); }
+.pf_v8 .pf8_turn { margin: 22px 0 0; min-width: 0; }
+.pf_v8 .pf8_turn_field { display: flex; min-width: 0; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--subtle); }
+.pf_v8 .pf8_turn_field:focus-within { border-color: var(--ink3); }
+.pf_v8 .pf8_turn_field textarea { flex: 1 1 0; width: 0; min-width: 0; min-height: 26px; max-height: 168px; height: auto; field-sizing: content; resize: vertical; padding: 2px 0; border: 0; outline: 0; border-radius: 0; background: transparent; color: var(--ink); font: 14px/1.6 var(--sans); }
+.pf_v8 .pf8_turn_field textarea:focus { box-shadow: none; }
+.pf_v8 .pf8_turn_field button { flex: none; }
+.pf_v8 .pf8_change { display: flex; align-items: baseline; gap: 6px 16px; flex-wrap: wrap; font-size: 14px; line-height: 1.6; margin-bottom: 8px; }
+.pf_v8 .pf8_change span { flex: 1 1 200px; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pf_v8 .pf8_answer { overflow-wrap: anywhere; white-space: pre-wrap; font-size: 14px; margin: 10px 0; line-height: 1.6; }
+.pf_v8 .pf8_answer p { margin: 4px 0; }
+.pf_v8 .pf8_turn + .pf8_acts { margin-top: 16px; }
 .pf_v8 .pf8_acts { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 26px; }
 .pf_v8 .pf8_card .pf8_acts .pf8_btn { text-decoration: none; }
 .pf_v8 .pf8_next { margin-top: 10px; font-size: 13px; color: var(--ink3); }
@@ -450,13 +461,6 @@ export const v8Css = `
 .pf_v8 .pf8_folds .pfv_disclosure > summary { padding: 0; min-height: 0; font-size: 13px; color: var(--ink3); }
 .pf_v8 .pf8_folds .pfv_disclosure > summary:hover { color: var(--ink); }
 .pf_v8 .pf8_folds .pfv_disclosure > .pfv_disclosure_body { padding: 10px 0 0; }
-.pf_v8 .pf8_revise_head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
-.pf_v8 .pf8_revise_head h2 { font: 400 20px/1.4 var(--serif); }
-.pf_v8 .pf8_revise .pfv_composer { margin-top: 8px; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 14px 0 0; background: transparent; }
-.pf_v8 .pf8_revise .pfv_composer:focus-within { border-color: var(--line); box-shadow: none; }
-.pf_v8 .pf8_revise .pfv_composer textarea { min-height: 62px; }
-.pf_v8 .pf8_revise .pfv_expert { margin-top: 8px; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 14px 0 0; background: transparent; }
-.pf_v8 .pf8_revise .pfv_composer_bottom > button:only-child { margin-left: auto; }
 
 /* 正在找 / 没查完 */
 .pf_v8 .pf8_find .pf8_log { margin-top: 22px; }
@@ -495,7 +499,6 @@ export const v8Css = `
 
 @container finder (max-width: 700px) {
   .pf_v8 .pf8_card { padding: 24px 20px 20px; border-radius: 20px; }
-  .pf_v8 .pf8_card.pf8_revise { padding: 20px 18px 16px; }
   .pf_v8 .pf8_fit_wrap { margin-top: 22px; }
   .pf_v8 .pf8_rej li { grid-template-columns: 22px minmax(0, 1fr); }
   .pf_v8 .pf8_rej span { grid-column: 2; }

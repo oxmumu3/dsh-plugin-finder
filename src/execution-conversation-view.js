@@ -1,5 +1,13 @@
 const contentText = content => Array.isArray(content) ? content.filter(part => part?.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\n') : '';
 
+// The current host rejects reads of undeclared legacy services, even with optional chaining.
+export function executionInteractionSource(uiSession) {
+  const pendingInteractions = uiSession?.pendingInteractions;
+  return typeof pendingInteractions?.getSnapshot === 'function'
+    ? { pendingInteractions }
+    : { sessionStatus: uiSession?.sessionStatus };
+}
+
 /** Conversation presentation only: it never changes the original execution's verdict. */
 export function readExecutionConversation({ entries = [], requestId, session = {}, inbox = {}, pendingInteraction } = {}) {
   const messages = [], seen = new Set();

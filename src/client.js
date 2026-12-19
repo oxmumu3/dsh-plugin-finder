@@ -5,7 +5,7 @@ import { prepareCreatorDraft, supportsCreatorHost } from './creator-handoff.js';
 import { executeInWorkspace, inferWorkspace } from './workspace-execution.js';
 import { expertUserMessage, pendingExpertRevision, pendingExpertMessage } from './expert-session.js';
 import { changedInstallation, hybridReason, prefersExisting } from './execution-preparation.js';
-import { watchExecutionConversation } from './execution-conversation-view.js';
+import { executionInteractionSource, watchExecutionConversation } from './execution-conversation-view.js';
 import { createExecutionFileOpener, createExecutionPreviewSurface, executionPreviewTabInfoFactory, mirrorExecutionPreviewSlots, renderExecutionAssistant } from './execution-markdown.js';
 import { featuredCatalog } from './featured-catalog.js';
 import { getActiveCommunityCatalog, getCommunityEntry, installedPluginMap, rememberCommunityEntries, setActiveCommunityCatalog, setCommunityOverview } from './community-catalog.js';
@@ -184,7 +184,7 @@ export function createFinderController(ctx, options = {}) {
     expert: null, expertAdoption: null, expertMessage: null, expertReference: null, expertPhase: '', expertError: '', expertVerification: null,
     expertAvailable: typeof ctx?.sessions?.create === 'function' && typeof ctx?.sessions?.retain === 'function' && typeof ctx?.sessions?.binding === 'function',
     creation: null, creationForm: null, creationDirty: false, localOnly: false, creatorAttempts: [], creatorHandoff: null, pendingCreatorRecord: null,
-    conversation: [], followupText: '', followupWarning: '', followupPending: false, followupRetry: null, pendingOutcome: null,
+    conversation: [], planExchange: null, followupText: '', followupWarning: '', followupPending: false, followupRetry: null, pendingOutcome: null,
     stage: 'describe', request: '', communityEntryId: null, homeCommunityEntryId: null, communityOverview: null, installedPlugins: [], bootstrap: null, bootstrapLoaded: false,
     intent: null, plan: null, candidates: [], catalogUpdatedAt: '', discovery: null, warnings: [],
     busy: null, error: '', notice: '', workspaceId: '', workspaces: [],
@@ -422,6 +422,28 @@ export function createFinderController(ctx, options = {}) {
   const followupCache = new Map();
   const followupRecovery = new Map();
   const followupKey = (taskId, revisionId) => taskId && revisionId ? `dsh.plugin-finder.followup.${taskId}.${revisionId}` : null;
+  // Just the last exchange on this revision. No assistant text is copied to
+  // execution, permission records, or a different branch of the task.
+  const planExchanges = new Map();
+  const validExchange = value => ['answer', 'clarify', 'revise'].includes(value?.action) &&
+    typeof value.question === 'string' && value.question.trim() && value.question.length <= 1500 &&
+    typeof value.reply === 'string' && value.reply.trim() && value.reply.length <= 1200;
+  const readExchange = (taskId, revisionId) => {
+    const key = followupKey(taskId, revisionId) + '.exchange';
+    if (planExchanges.has(key)) return planExchanges.get(key);
+    try {
+      const raw = draftStorage?.getItem(key);
+      const value = raw && raw.length <= 18000 && JSON.parse(raw);
+      return validExchange(value) ? value : null;
+    } catch { return null; }
+  };
+  const saveExchange = value => {
+    if (!validExchange(value)) return;
+    const key = followupKey(state.taskId, state.revisionId) + '.exchange';
+    planExchanges.set(key, value);
+    try { draftStorage?.setItem(key, JSON.stringify(value)); } catch { /* keep the answer in this window */ }
+    publish({ planExchange: value });
+  };
   const readFollowupRecovery = (taskId, revisionId) => {
     const key = followupKey(taskId, revisionId) + '.recovery';
     try {
@@ -566,8 +588,12 @@ export function createFinderController(ctx, options = {}) {
     if (!validSavedWorkflow(workflow)) throw handoffFailure('本机方案格式无法恢复，当前内容已保留。');
     const changed = state.taskId !== workflow.taskId || state.revisionId !== workflow.revisionId;
     const editor = storedEditor(workflow);
-    if (workflow.expertAdoption && (chosenWorkspace?.taskId !== workflow.taskId || state.expertAdoption?.rpcId !== workflow.expertAdoption.rpcId) &&
-        /(?:换|改|切|转|移|另一个).{0,16}工作区|工作区.{0,12}(?:换|改|切|转|移)|(?:change|switch|another).{0,16}workspace/iu.test(workflow.expertAdoption.note)) {
+    const workspaceChange = /(?:换|改|切|转|移|另一个).{0,16}工作区|工作区.{0,12}(?:换|改|切|转|移)|(?:change|switch|another).{0,16}workspace/iu;
+    const change = Array.isArray(workflow.conversation) && workflow.conversation.findLast(item =>
+      item?.role === 'user' && item.id?.endsWith?.(':feedback') && workspaceChange.test(item.text));
+    if ((change && (chosenWorkspace?.taskId !== workflow.taskId || !state.conversation.some(item => item.id === change.id))) ||
+        (workflow.expertAdoption && (chosenWorkspace?.taskId !== workflow.taskId || state.expertAdoption?.rpcId !== workflow.expertAdoption.rpcId) &&
+        workspaceChange.test(workflow.expertAdoption.note))) {
       // The transcript does not bind a workspace id. Require the real picker,
       // including after a restart. Never infer authority from a matching title.
       chosenWorkspace = { taskId: workflow.taskId, workspaceId: '' };
@@ -585,7 +611,7 @@ export function createFinderController(ctx, options = {}) {
       ...(changed ? { execution: null, executionReference: null, scopeChange: '' } : {}),
       creation: workflow.creation ?? null, creationForm: editor ?? creationForm(workflow.creation), creationDirty: !!editor, localOnly: workflow.localOnly === true, creatorAttempts: workflow.creatorAttempts ?? [], creatorHandoff: workflow.creatorHandoff ?? null,
       origin: workflow.origin ?? null, modelLabel: text(workflow.model?.label) || state.modelLabel,
-      ...(changed ? { feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, pendingCreatorRecord: null, followupRetry: null, pendingOutcome: null, ...readFollowup(workflow.taskId, workflow.revisionId), ...(workflow.stage === 'understand' ? readFollowupRecovery(workflow.taskId, workflow.revisionId) : {}) } : {}), pendingCreatorRecord: recoveryFor(workflow), ...extra,
+      ...(changed ? { feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, pendingCreatorRecord: null, followupRetry: null, pendingOutcome: null, planExchange: readExchange(workflow.taskId, workflow.revisionId), ...readFollowup(workflow.taskId, workflow.revisionId), ...(workflow.stage === 'understand' ? readFollowupRecovery(workflow.taskId, workflow.revisionId) : {}) } : {}), pendingCreatorRecord: recoveryFor(workflow), ...extra,
     });
     syncWorkspaces();
     if (!state.execution && ['find', 'create'].includes(state.view) && state.executions.some(item => item.sessionId && item.provenance === 'local')) {
@@ -599,7 +625,7 @@ export function createFinderController(ctx, options = {}) {
     if (!validSavedWorkflow(value?.workflow)) throw handoffFailure('本机方案格式无法恢复，当前内容已保留。');
     applyWorkflow(value.workflow, { ...historyPatch(value), ...extra });
   };
-  const blank = () => ({ communityEntryId: null, execution: null, executionReference: null, executions: [], conversation: [], followupText: '', followupWarning: '', followupPending: false, followupRetry: null, pendingOutcome: null, scenarioSeed: '', creation: null, creationForm: null, creationDirty: false, localOnly: false, creatorAttempts: [], creatorHandoff: null, pendingCreatorRecord: null, stage: 'describe', request: '', intent: null, plan: null, candidates: [], discovery: null, warnings: [], workspaceId: '', feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, storageWarning: '', taskId: null, revisionId: null, revisionNumber: null, revisions: [], feedback: [], handoff: null, origin: null, restoredFrom: '', view: 'find' });
+  const blank = () => ({ communityEntryId: null, execution: null, executionReference: null, executions: [], conversation: [], planExchange: null, followupText: '', followupWarning: '', followupPending: false, followupRetry: null, pendingOutcome: null, scenarioSeed: '', creation: null, creationForm: null, creationDirty: false, localOnly: false, creatorAttempts: [], creatorHandoff: null, pendingCreatorRecord: null, stage: 'describe', request: '', intent: null, plan: null, candidates: [], discovery: null, warnings: [], workspaceId: '', feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, storageWarning: '', taskId: null, revisionId: null, revisionNumber: null, revisions: [], feedback: [], handoff: null, origin: null, restoredFrom: '', view: 'find' });
   const clearStoredWorkflow = () => run('reset', 'reset', identity(), value => {
     if (value?.cleared !== true) throw handoffFailure('开始新需求尚未确认，当前方案已保留，请重试。');
     const shouldClear = resetRevision === draftRevision;
@@ -682,6 +708,10 @@ export function createFinderController(ctx, options = {}) {
     if (closed || operation || executionStarting || !state.taskId || !state.revisionId) return false;
     if (kind === 'use' && (!state.plan || ['gap', 'hybrid'].includes(state.plan.kind))) return false;
     if ((!resumeAttempt || continueCreated) && expertPending()) return false;
+    if (!resumeAttempt && (state.followupPending || state.followupText.trim())) {
+      publish({ error: '还有未提交的补充。请先发送或清空，再使用当前方案。' });
+      return false;
+    }
     const expectedWorkspace = state.workspaceId;
     syncWorkspaces();
     if (!resumeAttempt && expectedWorkspace !== state.workspaceId) {
@@ -778,7 +808,7 @@ export function createFinderController(ctx, options = {}) {
       globalThis.requestAnimationFrame?.(() => globalThis.document?.querySelector('[data-plugin-finder]')?.scrollIntoView({block:'start',behavior:'instant'}));
     },
   });
-  // ---- 插件专家会话：追问时打开一条真正的原生会话，方案卡片随会话里的工具调用更新 ----
+  // Existing expert sessions can still supply pending human edits. New card turns never open a session.
   let expertBinding = null, expertTask, expertStarting = false;
   const expertSupported = () => typeof ctx?.sessions?.create === 'function' && typeof ctx?.sessions?.retain === 'function' && typeof ctx?.sessions?.binding === 'function';
   const releaseExpert = () => {
@@ -987,6 +1017,7 @@ export function createFinderController(ctx, options = {}) {
       if (closed || operation || state.followupPending) return false;
       const note = state.followupText.trim();
       if (!state.taskId || !state.revisionId || !note || note.length > 1500) { publish({ error: '请写下希望调整的地方，最多 1500 字。' }); return false; }
+      if (!expertRevision && expertPending()) return false;
       const source = identity();
       const edits = !expertRevision && state.view === 'create' && state.creation ? JSON.parse(JSON.stringify(state.creationForm)) : null;
       const previous = state.pendingOutcome || (state.plan ? { request: state.request, plan: state.plan, intent: state.intent, candidates: state.candidates, discovery: state.discovery, warnings: state.warnings, creation: state.creation, revisionNumber: state.revisionNumber } : null);
@@ -1007,14 +1038,25 @@ export function createFinderController(ctx, options = {}) {
           if (!success || !current()) return false;
         } else {
           const resumeRecommendation = retry?.taskId === source.taskId && retry.revisionId === source.revisionId && retry.note === note;
-          if (!resumeRecommendation && (!await this.refine(note, expertRevision) || !current())) return false;
+          let exchange = resumeRecommendation ? retry.exchange : null;
+          const onTurn = expertRevision ? null : result => {
+            exchange = { action: result.action, question: note, reply: result.reply };
+          };
+          if (!resumeRecommendation && (!await this.refine(note, expertRevision, onTurn) || !current())) return false;
+          if (exchange && exchange.action !== 'revise') {
+            saveExchange(exchange);
+            if (exchange.action === 'answer' && !retry) saveFollowup('');
+            publish({ pendingOutcome: retry ? previous : null });
+            return true;
+          }
           const refined = identity(); draftKeys.push(refined);
           saveFollowup(note);
-          const recovery = { ...refined, note, draftSource: resumeRecommendation ? retry.draftSource : source };
+          const recovery = { ...refined, note, draftSource: resumeRecommendation ? retry.draftSource : source, ...(validExchange(exchange) ? { exchange } : {}) };
           saveFollowupRecovery(recovery, previous);
           publish({ followupRetry: recovery, pendingOutcome: previous, notice: '' });
           if (!await this.recommend() || !current()) return false;
           clearFollowupRecovery(refined.taskId, refined.revisionId);
+          saveExchange(exchange);
           if (recovery.draftSource?.taskId === source.taskId && typeof recovery.draftSource.revisionId === 'string') draftKeys.push(recovery.draftSource);
         }
         for (const key of draftKeys) if (readFollowup(key.taskId, key.revisionId).followupText.trim() === note) saveFollowup('', key.taskId, key.revisionId);
@@ -1764,13 +1806,26 @@ export function createFinderController(ctx, options = {}) {
         applyEnvelope(value, { view: resumeView(value.workflow), restoredFrom: value.workflow.origin ? '从备份恢复的历史' : '本机历史', notice: '已打开历史方案；来源和搜索时间沿用当时记录，没有重新搜索或调用模型。', feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null });
       });
     },
-    refine(feedback, expertRevision) {
+    refine(feedback, expertRevision, onTurn) {
       const note = text(feedback).trim();
       if (!state.taskId || !state.revisionId || !note || note.length > 1500) { publish({ error: '请填写 1—1500 字的调整意见，原方案与反馈会保留。' }); return Promise.resolve(false); }
-      return run('refine', 'refine', { ...identity(), feedback: note, ...(expertRevision ? { expertRevision } : {}) }, value => {
+      const last = state.planExchange;
+      const context = onTurn ? { inline: true, ...(validExchange(last) ? {
+        previousExchange: { question: last.question, reply: last.reply },
+      } : {}) } : {};
+      return run('refine', 'refine', { ...identity(), feedback: note, ...context, ...(expertRevision ? { expertRevision } : {}) }, value => {
+        if (onTurn && ['answer', 'clarify'].includes(value?.action)) {
+          if (value.taskId !== state.taskId || value.revisionId !== state.revisionId || value.workflow ||
+              !validExchange({ action: value.action, question: note, reply: value.reply })) {
+            throw handoffFailure('没有收到这份方案的答复，原内容已保留。');
+          }
+          onTurn(value);
+          return;
+        }
         ensureResponseIdentity(value);
+        if (onTurn && value?.action === 'revise') onTurn(value);
         if (value?.workflow?.stage !== 'understand') throw handoffFailure('调整后的需求未能确认，原方案已保留。');
-        applyEnvelope(value, { view: 'find', restoredFrom: '', notice: '已根据调整意见生成新版本，请先核对理解，再确认搜索。旧方案与反馈保留在历史版本中。', feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null });
+        applyEnvelope(value, { view: 'find', restoredFrom: '', ...(onTurn ? { pendingOutcome: state.pendingOutcome, followupText: note } : {}), notice: onTurn ? '' : '已根据调整意见生成新版本，请先核对理解，再确认搜索。旧方案与反馈保留在历史版本中。', feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null });
       });
     },
     retryHandoffSave() {
@@ -1910,7 +1965,7 @@ export function apply(ctx) {
     const [fileError, setFileError] = React.useState('');
     const openFile = React.useMemo(() => createExecutionFileOpener({ reference, sessionId, sessions: ctx.sessions, sidebarRight: props.previewSurface, onError: setFileError }), [reference, sessionId, props.previewSurface]);
     const scrollArea = React.useRef(null), followTail = React.useRef(true);
-    React.useEffect(() => watchExecutionConversation({ reference, sessionId, requestId, sessions: ctx.sessions, sessionStatus: ctx.uiSession?.sessionStatus, pendingInteractions: ctx.uiSession?.pendingInteractions }, setObserved), [reference, sessionId, requestId]);
+    React.useEffect(() => watchExecutionConversation({ reference, sessionId, requestId, sessions: ctx.sessions, ...executionInteractionSource(ctx.uiSession) }, setObserved), [reference, sessionId, requestId]);
     const conversation = observed?.reference === reference && observed?.sessionId === sessionId && observed?.requestId === requestId ? observed : { messages: [], active: false, summary: '正在读取当前会话。' };
     React.useEffect(() => { followTail.current = true; setFileError(''); }, [reference, sessionId]);
     React.useEffect(() => { if (followTail.current && scrollArea.current) scrollArea.current.scrollTop = scrollArea.current.scrollHeight; }, [observed]);
@@ -1984,13 +2039,6 @@ export function apply(ctx) {
       h('p', { className: 'pf_small pf_muted' }, '在创造模式里说「记入插件经验：……」，经验会存在这里，之后新开的创造模式会话都会读到。'),
       notes.length ? h('ul', { className: 'pf_creator_notes' }, ...notes.map(note => h('li', { key: note.id }, h('span', null, note.text), ' ', button(busy === note.id ? '正在删除…' : '删除', () => remove(note.id), { className: 'pf_btn pf_text', disabled: busy !== '', 'aria-label': `删除经验：${note.text}` })))) : null,
       message ? h('p', { className: 'pf_small pf_error', role: 'alert' }, message) : null);
-  }
-  // The expert view is the official transcript; the factory keeps the official composer and docks.
-  function ExpertChat(props) {
-    return h('div', { className: 'pf_expert_chat', style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } }, props.renderSlot('conversation.session', { view: 'chat' }));
-  }
-  function ExpertConversation({ renderFactorySlot }) {
-    return renderFactorySlot('conversation.content', { variant: 'embedded', phase: 'active', hero: false }, { slots: { views: ExpertChat } });
   }
   function Workbench({ SessionProvider, renderSlot } = {}) {
     const state = useState();
@@ -2202,7 +2250,7 @@ export function apply(ctx) {
       !state.catalogOpen && state.followupWarning ? h('p', { className: 'pf_banner pf_small', role: 'status' }, state.followupWarning) : null,
       !state.catalogOpen && state.resetPending && state.busy !== 'reset' ? h('div', { className: 'pf_banner pf_small', role: 'status' }, '开始新需求尚未确认，已有方案仍保留。', button('重试开始新需求', () => controller.retryReset(), { disabled: busy })) : null,
       !state.catalogOpen && busy && ['home', 'featured', 'history', 'creation-guide'].includes(state.view) && !state.searching ? h('div', { className: 'pf_status', role: 'status' }, h('span', { className: 'pf_spinner', 'aria-hidden': true }), { 'opportunity-adopt': '正在核对建议并查找方案…', 'creation-start': '正在评估复用机会并生成共创草案…', 'creation-update': '正在保存蓝图并按需重新核对供给…', 'creation-refine': '正在根据你的描述修改蓝图…', creator: '正在连接官方 Creator 并保留会话关联…', 'creator-save': '正在保存 Creator 原会话关联…', bootstrap: '正在读取连接与配置…', analyze: '正在理解目标、材料与约束…', recommend: '正在搜索来源、读取候选资料并推荐…', handoff: '正在连接选定工作区并准备未发送草稿…', feedback: '正在保存到本机…', reset: '正在保存并开始新需求…', history: '正在读取本机历史方案…', open: '正在打开所选方案与版本…', refine: '正在根据反馈重新理解需求…', import: '正在导入本机备份…', export: '正在导出任务备份…', continue: '正在核对原会话绑定…', 'handoff-save': '正在保存原会话关联…', 'telemetry-status': '正在读取同步状态…', 'telemetry-consent': '正在保存自动回传选择…', 'telemetry-delete': '正在停止回传并申请删除记录…' }[state.busy], button('取消', () => controller.cancel(), { className: 'pf_btn pf_text' })) : null,
-      h('div', { className: 'pfv_catalog_background', style: { display: state.catalogOpen ? 'none' : undefined }, 'aria-hidden': state.catalogOpen ? true : undefined }, state.view === 'featured' ? renderFeaturedView({ h, state, controller, copyText, busy, mode: 'detail' }) : state.view === 'history' ? h('div', null, h(HistoryView, { state, controller, busy, drafts: renderFeaturedView({ h, state, controller, copyText, busy, mode: 'drafts' }) })) : h(ExperienceView, { state, controller, busy, modelReady, copyText, more: moreMenu, onRequestConfirm, onOpenLedger, sections: { expertConversation: state.expertReference && SessionProvider && renderSlot ? h('div', { className: 'pf_expert_conversation', style: { minHeight: 420, height: 'min(70vh, 760px)', display: 'flex', flexDirection: 'column', position: 'relative' } }, h(SessionProvider, { session: state.expertReference }, renderSlot('plugin-finder.expert', {}))) : null, executionConversation: state.executionReference && SessionProvider && renderSlot ? h('div', { className: 'pf_execution_conversation', style: { minHeight: 400, height: 'min(68vh, 720px)', display: 'flex', flexDirection: 'column', position: 'relative' } }, h(SessionProvider, { session: state.executionReference }, renderSlot('plugin-finder.execution', {}))) : null, workspacePicker: !state.workspaceId ? h('label', { className: 'pf_label' }, '在哪个工作区完成', h('select', { 'aria-label': '任务工作区', value: state.workspaceId, disabled: busy || state.workspacePhase !== 'ready', onChange: event => controller.selectWorkspace(event.target.value) }, h('option', { value: '' }, '选择任务材料所在的工作区'), ...state.workspaces.map(item => h('option', { key: item.workspaceId, value: item.workspaceId }, item.title)))) : null, searchEvidence, candidateView, taskHistory, selectedInstallGuide, ordinaryHandoff, creatorHandoff: creatorHandoffView, feedback: feedbackView, creationGuide: renderCreationGuide({ h, state, controller, busy }) } })),
+      h('div', { className: 'pfv_catalog_background', style: { display: state.catalogOpen ? 'none' : undefined }, 'aria-hidden': state.catalogOpen ? true : undefined }, state.view === 'featured' ? renderFeaturedView({ h, state, controller, copyText, busy, mode: 'detail' }) : state.view === 'history' ? h('div', null, h(HistoryView, { state, controller, busy, drafts: renderFeaturedView({ h, state, controller, copyText, busy, mode: 'drafts' }) })) : h(ExperienceView, { state, controller, busy, modelReady, copyText, more: moreMenu, onRequestConfirm, onOpenLedger, sections: { executionConversation: state.executionReference && SessionProvider && renderSlot ? h('div', { className: 'pf_execution_conversation', style: { minHeight: 400, height: 'min(68vh, 720px)', display: 'flex', flexDirection: 'column', position: 'relative' } }, h(SessionProvider, { session: state.executionReference }, renderSlot('plugin-finder.execution', {}))) : null, workspacePicker: !state.workspaceId ? h('label', { className: 'pf_label' }, '在哪个工作区完成', h('select', { 'aria-label': '任务工作区', value: state.workspaceId, disabled: busy || state.workspacePhase !== 'ready', onChange: event => controller.selectWorkspace(event.target.value) }, h('option', { value: '' }, '选择任务材料所在的工作区'), ...state.workspaces.map(item => h('option', { key: item.workspaceId, value: item.workspaceId }, item.title)))) : null, searchEvidence, candidateView, taskHistory, selectedInstallGuide, ordinaryHandoff, creatorHandoff: creatorHandoffView, feedback: feedbackView, creationGuide: renderCreationGuide({ h, state, controller, busy }) } })),
       state.catalogOpen ? renderPluginDetailView({ h, state, controller, onRequestConfirm }) : null,
       state.telemetrySettingsOpen ? telemetryView : null,
       h(ConfirmDialog, { modal: confirmModal, workspaceId: state.workspaceId, workspaces: state.workspaces, onSelectWorkspace: id => controller.selectWorkspace(id), onDismiss: () => setConfirmModal(null) }),
@@ -2215,8 +2263,7 @@ export function apply(ctx) {
   }
   if (typeof ctx.layout?.selectPanel === 'function') {
     ctx.effect(() => { if (typeof document === 'undefined') return; const tag = document.createElement('style'); tag.dataset.pluginCss = 'dsh-plugin-finder'; tag.textContent = finderCss + experienceCss + creatorStripCss; document.head.appendChild(tag); return () => tag.remove(); });
-    ctx.effect(() => ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL, children: { 'plugin-finder.execution': { kind: 'single', scope: 'session' }, 'plugin-finder.expert': { kind: 'single', scope: 'session' } } }, Workbench)));
-    ctx.effect(() => ctx.slots.inject('plugin-finder.expert', () => ctx.slots.register({ name: 'plugin-finder.expert' }, ExpertConversation)));
+    ctx.effect(() => ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL, children: { 'plugin-finder.execution': { kind: 'single', scope: 'session' } } }, Workbench)));
     ctx.effect(() => ctx.slots.inject('plugin-finder.execution', () => ctx.slots.register({ name: 'plugin-finder.execution', children: {
       'plugin-finder.execution.file': { kind: 'keyed', scope: 'session', inject: { hooks: { tabInfo: executionPreviewTabInfoFactory } } },
     } }, ExecutionConversation)));

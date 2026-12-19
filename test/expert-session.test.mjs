@@ -146,22 +146,22 @@ function renderView(patch, sections = {}) {
   return { view: View({ state: state(patch), controller, busy: false, modelReady: true, copyText() {}, sections }), calls };
 }
 
-test('with a capable host the follow-up opens the expert session instead of regenerating the plan', () => {
+test('card follow-ups stay in the same plan even when native sessions are available', () => {
   const { view, calls } = renderView({ expertAvailable: true });
-  assert.match(content(view), /发送后会打开插件专家会话/);
+  assert.doesNotMatch(content(view), /打开插件专家会话|开始对话/);
   const form = nodes(view).find(node => node.type === 'form');
   form.props.onSubmit({ preventDefault() {} });
-  assert.deepEqual(calls, [['startExpert']]);
+  assert.deepEqual(calls, [['submitFollowup']]);
   const opening = renderView({ expertAvailable: true, expertPhase: 'opening' });
-  assert.equal(nodes(opening.view).find(node => node.type === 'button' && content(node) === '正在打开…').props.disabled, true);
+  assert.equal(nodes(opening.view).find(node => node.type === 'button' && content(node) === '发送').props.disabled, true);
 });
 
-test('an existing expert session replaces the form with the native conversation and shows the written-back plan', () => {
+test('legacy expert proposals remain available for review without mounting the native conversation', () => {
   const conversation = h('div', { 'data-native': 'conversation' }, '官方对话');
   const { view } = renderView({ expertAvailable: true, expert: { taskId: 'task-a', sessionId: 's', planVersion: 2, plan: { title: '专家改过的方案', summary: '先用已装插件', plugins: [{ name: '待办看板', reason: '已装' }], steps: ['读取笔记'], limits: ['未实测'] } } }, { expertConversation: conversation });
   assert.equal(nodes(view).filter(node => node.type === 'form').length, 0);
-  assert.ok(nodes(view).some(node => node.props['data-native'] === 'conversation'));
-  assert.match(content(view), /和插件专家接着聊/);
+  assert.ok(!nodes(view).some(node => node.props['data-native'] === 'conversation'));
+  assert.doesNotMatch(content(view), /和插件专家接着聊|官方对话/);
   const card = nodes(view).find(node => node.props['aria-label'] === '专家会话里的最新方案');
   assert.match(content(card), /专家改过的方案.*先用已装插件.*待办看板.*已装/);
   assert.match(content(card), /第 2 次更新/);
@@ -173,5 +173,9 @@ test('creation view and hosts without session services keep the original follow-
   const plain = renderView({ expertAvailable: false });
   nodes(plain.view).find(node => node.type === 'form').props.onSubmit({ preventDefault() {} });
   assert.deepEqual(plain.calls, [['submitFollowup']]);
-  assert.match(content(plain.view), /更新方案/);
+  assert.match(content(plain.view), /发送/);
+  const creation = renderView({view:'create',creation:{blueprint:{name:'测试'},questions:[]}});
+  nodes(creation.view).find(node => node.type === 'form').props.onSubmit({ preventDefault() {} });
+  assert.deepEqual(creation.calls, [['submitFollowup']]);
+  assert.match(content(creation.view), /更新方案/);
 });
