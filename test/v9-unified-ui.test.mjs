@@ -325,3 +325,11 @@ test('execution view stacks full-width result over compact expandable plan bar w
   const nativeFailedBar = nodes(nativeFailedAside).find(n => hasClass(n, 'pf8_exec_bar'));
   assert.ok(nodes(nativeFailedBar).find(n => n.type === 'button' && content(n) === '使用这个方案'));
 });
+
+test('compact results leave the window controls clear and truncate only the workspace name', () => {
+  const inset = v8Css.match(/@container finder \(max-width: 1120px\)\s*\{\s*\.pf_v8\.pf8_findpage:has\(\.pfv_result_grid\) \.pf8_wrap \{ padding-top: (\d+)px;/);
+  const frame = v8Css.match(/\.pf_root\.pf_v2:has\(\.pfv_result_grid\) > \.pf_inner \{ padding-top: (\d+)px;/);
+  assert.ok(inset && frame && Number(inset[1]) + Number(frame[1]) >= 48);
+  assert.match(v8Css, /\.pf8_top nav > :not\(\.pf8_topmeta\) \{ flex-shrink: 0;/);
+  assert.match(v8Css, /\.pf8_topmeta \{[^}]*text-overflow: ellipsis;/);
+});

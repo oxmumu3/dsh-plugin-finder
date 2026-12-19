@@ -691,7 +691,7 @@ export function createExperienceView(React) {
           h('strong', null, '发现好插件'),
           h('nav', { 'aria-label': '当前任务导航' },
             h('button', { type: 'button', className: 'pf8_lk', disabled: locked, onClick: () => controller.showHome() }, '返回首页'),
-            h('span', { className: 'pf8_topmeta' }, text(state.executionWorkspaceLabel) || '当前工作区'),
+            h('span', { className: 'pf8_topmeta', title: text(state.executionWorkspaceLabel) || '当前工作区' }, text(state.executionWorkspaceLabel) || '当前工作区'),
             more || null)),
         previousOutcome ? h('p', { className: 'pf8_prev' }, '上一版方案', h('span', { className: 'pf8_tag' }, revisionLabel)) : null,
         !startingNew && !execution && !showFindCard ? statusLine : null,

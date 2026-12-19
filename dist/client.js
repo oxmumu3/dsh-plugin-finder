@@ -6348,7 +6348,7 @@ function createExperienceView(React2) {
             "nav",
             { "aria-label": "\u5F53\u524D\u4EFB\u52A1\u5BFC\u822A" },
             h("button", { type: "button", className: "pf8_lk", disabled: locked, onClick: () => controller.showHome() }, "\u8FD4\u56DE\u9996\u9875"),
-            h("span", { className: "pf8_topmeta" }, text13(state.executionWorkspaceLabel) || "\u5F53\u524D\u5DE5\u4F5C\u533A"),
+            h("span", { className: "pf8_topmeta", title: text13(state.executionWorkspaceLabel) || "\u5F53\u524D\u5DE5\u4F5C\u533A" }, text13(state.executionWorkspaceLabel) || "\u5F53\u524D\u5DE5\u4F5C\u533A"),
             more || null
           )
         ),
@@ -6994,6 +6994,13 @@ var v8Css = `
 .pf_root.pf_v2:has(.pfv_result_grid) > .pf_inner { padding-top: 10px; }
 .pf_v8.pf8_findpage:has(.pfv_result_grid) .pf8_wrap { padding-top: 12px; padding-bottom: 14px; }
 .pf_v8.pf8_findpage:has(.pfv_result_grid) .pf8_top { margin-bottom: 16px; }
+/* The collapsed desktop sidebar puts its window controls over the first 44px.
+   Wide result pages are centered clear of the controls. */
+@container finder (max-width: 1120px) {
+  .pf_v8.pf8_findpage:has(.pfv_result_grid) .pf8_wrap { padding-top: 40px; }
+}
+.pf_v8.pf8_findpage .pf8_top nav { min-width: 0; max-width: 100%; }
+.pf_v8.pf8_findpage .pf8_top nav > :not(.pf8_topmeta) { flex-shrink: 0; }
 .pf_v8.pf8_findpage:has(.pfv_result_grid) .pf8_folds { margin-top: 12px; }
 .pf_root.pf_v2:has(.pfv_result_grid) .pf_footer { margin-top: 8px; padding-bottom: 18px; }
 .pf_v8.pf8_flowback { width: calc(100% - 80px); max-width: 840px; margin: 0 auto 12px; }
@@ -7063,7 +7070,7 @@ var v8Css = `
 /* \u2014\u2014 \u89E3\u6CD5\u5361\uFF08SPEC 5.8\uFF09 \u2014\u2014 */
 .pf_v8 .pf8_findpage { min-height: 100%; }
 .pf_v8 .pf8_narrow { max-width: 860px; }
-.pf_v8 .pf8_topmeta { margin-left: 4px; font-size: 12px; color: var(--ink3); white-space: nowrap; }
+.pf_v8 .pf8_topmeta { min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-left: 4px; font-size: 12px; color: var(--ink3); white-space: nowrap; }
 .pf_v8 .pf8_prev { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; font-size: 13px; color: var(--ink3); }
 .pf_v8 .pf8_body { min-width: 0; }
 .pf_v8 .pf8_card { background: var(--card); border: 1px solid var(--line2); border-radius: 24px; padding: 36px 40px 28px; }

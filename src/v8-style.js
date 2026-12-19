@@ -308,6 +308,13 @@ export const v8Css = `
 .pf_root.pf_v2:has(.pfv_result_grid) > .pf_inner { padding-top: 10px; }
 .pf_v8.pf8_findpage:has(.pfv_result_grid) .pf8_wrap { padding-top: 12px; padding-bottom: 14px; }
 .pf_v8.pf8_findpage:has(.pfv_result_grid) .pf8_top { margin-bottom: 16px; }
+/* The collapsed desktop sidebar puts its window controls over the first 44px.
+   Wide result pages are centered clear of the controls. */
+@container finder (max-width: 1120px) {
+  .pf_v8.pf8_findpage:has(.pfv_result_grid) .pf8_wrap { padding-top: 40px; }
+}
+.pf_v8.pf8_findpage .pf8_top nav { min-width: 0; max-width: 100%; }
+.pf_v8.pf8_findpage .pf8_top nav > :not(.pf8_topmeta) { flex-shrink: 0; }
 .pf_v8.pf8_findpage:has(.pfv_result_grid) .pf8_folds { margin-top: 12px; }
 .pf_root.pf_v2:has(.pfv_result_grid) .pf_footer { margin-top: 8px; padding-bottom: 18px; }
 .pf_v8.pf8_flowback { width: calc(100% - 80px); max-width: 840px; margin: 0 auto 12px; }
@@ -377,7 +384,7 @@ export const v8Css = `
 /* —— 解法卡（SPEC 5.8） —— */
 .pf_v8 .pf8_findpage { min-height: 100%; }
 .pf_v8 .pf8_narrow { max-width: 860px; }
-.pf_v8 .pf8_topmeta { margin-left: 4px; font-size: 12px; color: var(--ink3); white-space: nowrap; }
+.pf_v8 .pf8_topmeta { min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-left: 4px; font-size: 12px; color: var(--ink3); white-space: nowrap; }
 .pf_v8 .pf8_prev { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; font-size: 13px; color: var(--ink3); }
 .pf_v8 .pf8_body { min-width: 0; }
 .pf_v8 .pf8_card { background: var(--card); border: 1px solid var(--line2); border-radius: 24px; padding: 36px 40px 28px; }
