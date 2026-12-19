@@ -477,3 +477,20 @@ test('lengthy alternatives stay folded after the current decision and followup',
   assert.ok(card.children.indexOf(other)>card.children.indexOf('补充'));
   assert.ok(text(card).indexOf('继续')<text(card).indexOf('另一种选择'));
 });
+
+test('a malformed inline intent gets a single format repair before any plan is replaced',async t=>{
+  let attempts=0;
+  const f=fixture({planTurn:(data,intent)=>{
+    attempts++;
+    assert.equal(JSON.stringify(data).includes('malformed prior response'),false);
+    return attempts===1 ? {action:'revise',reply:'malformed prior response',intent:{...intent,queries:[]}}
+      : {action:'revise',reply:'已调整精度',intent:{...intent,output:'英寸，三位小数'}};
+  }});
+  const c=await f.open();t.after(()=>{c.close();f.service.close();});
+  const first=ids(c.getSnapshot());
+  assert.equal(await sendTurn(c,edit),true);
+  assert.equal(attempts,2);
+  assert.notDeepEqual(ids(c.getSnapshot()),first);
+  assert.deepEqual(f.creates,[]);
+  assert.deepEqual(f.installs,[]);
+});
