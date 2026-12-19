@@ -494,3 +494,35 @@ test('a malformed inline intent gets a single format repair before any plan is r
   assert.deepEqual(f.creates,[]);
   assert.deepEqual(f.installs,[]);
 });
+
+test('a rejected next change cannot undo the last valid revision and can be retried in place', async t => {
+  let reject=false;
+  const f=fixture({planTurn:({feedback},intent)=>reject ? {action:'execute'} : {
+    action:'revise',reply:'已按要求调整',intent:{...intent,output:feedback},
+  }});
+  const c=await f.open();t.after(()=>{c.close();f.service.close();});
+  const accepted='改成三个人', draft='改成电脑离线汇总';
+  assert.equal(await sendTurn(c,accepted),true);
+  const prior=ids(c.getSnapshot());
+  assert.ok(button(render(c),'撤回这次修改'));
+  reject=true;
+  assert.equal(await sendTurn(c,draft),false);
+  assert.deepEqual(ids(c.getSnapshot()),prior);
+  assert.equal(c.getSnapshot().followupText,draft);
+  assert.equal(button(render(c),'撤回这次修改'),undefined);
+  assert.equal(button(render(c),'使用这个方案').props.disabled,true);
+  assert.match(text(render(c)),/本次补充没有生效/);
+  assert.match(text(render(c)),/上次调整/);
+  c.setFollowup('');
+  assert.ok(button(render(c),'撤回这次修改'));
+  assert.doesNotMatch(text(render(c)),/本次补充没有生效/);
+  c.setFollowup(draft);
+  assert.equal(button(render(c),'撤回这次修改'),undefined);
+  reject=false;
+  assert.equal(await sendTurn(c,draft),true);
+  assert.equal(c.getSnapshot().followupText,'');
+  assert.equal(await button(render(c),'撤回这次修改').props.onClick(),true);
+  assert.deepEqual(ids(c.getSnapshot()),prior);
+  assert.deepEqual(f.creates,[]);
+  assert.deepEqual(f.installs,[]);
+});

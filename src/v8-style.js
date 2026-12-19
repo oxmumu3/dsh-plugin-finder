@@ -434,6 +434,7 @@ export const v8Css = `
 .pf_v8 .pf8_rej code { font: 13px var(--mono); color: var(--ink2); overflow-wrap: anywhere; }
 .pf_v8 .pf8_rej span { color: var(--ink3); }
 .pf_v8 .pf8_turn { margin: 22px 0 0; min-width: 0; }
+.pf_v8 .pf8_inline_error { margin: 8px 0; font-size: 14px; line-height: 1.6; color: var(--dsw-alias-state-warn-primary, var(--ink)); }
 .pf_v8 .pf8_turn_field { display: flex; min-width: 0; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--subtle); }
 .pf_v8 .pf8_turn_field:focus-within { border-color: var(--ink3); }
 .pf_v8 .pf8_turn_field textarea { flex: 1 1 0; width: 0; min-width: 0; min-height: 26px; max-height: 168px; height: auto; field-sizing: content; resize: vertical; padding: 2px 0; border: 0; outline: 0; border-radius: 0; background: transparent; color: var(--ink); font: 14px/1.6 var(--sans); }

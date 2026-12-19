@@ -5748,6 +5748,7 @@ function createExperienceView(React2) {
     const inputDisabled = followupBusy || expertOpening || !state.taskId;
     const retrying = state.followupRetry?.note === text13(state.followupText).trim();
     const hasDraft = Boolean(text13(state.followupText).trim());
+    const editingPlan = hasDraft && !previousOutcome && !isCreating;
     const followup = !state.taskId || execution || expertHold ? null : h(
       "form",
       {
@@ -5758,8 +5759,8 @@ function createExperienceView(React2) {
       !isCreating && (previousPlan || latestChange) ? h(
         "div",
         { className: "pf8_change" },
-        !previousOutcome && latestChange ? h("span", null, "\u672C\u6B21\u8C03\u6574 \xB7 ", latestChange) : null,
-        previousPlan ? button2(
+        !previousOutcome && latestChange ? h("span", null, editingPlan ? "\u4E0A\u6B21\u8C03\u6574 \xB7 " : "\u672C\u6B21\u8C03\u6574 \xB7 ", latestChange) : null,
+        previousPlan && !editingPlan ? button2(
           previousOutcome ? "\u56DE\u5230\u4E0A\u4E00\u7248" : "\u64A4\u56DE\u8FD9\u6B21\u4FEE\u6539",
           () => controller.openTask(state.taskId, previousPlan.revisionId),
           {
@@ -5775,6 +5776,11 @@ function createExperienceView(React2) {
         exchange.action !== "revise" ? h("p", { className: "pf8_fine" }, exchange.question) : null,
         h("p", null, exchange.reply),
         exchange.action !== "revise" ? h("span", { className: "pf8_fine" }, "\u65B9\u6848\u672A\u6539\u52A8") : null
+      ) : null,
+      editingPlan && !inputDisabled && state.error ? h(
+        "p",
+        { className: "pf8_inline_error", role: "status" },
+        "\u672C\u6B21\u8865\u5145\u6CA1\u6709\u751F\u6548\u3002\u539F\u65B9\u6848\u672A\u53D8\uFF0C\u4F60\u53EF\u4EE5\u4FEE\u6539\u540E\u518D\u53D1\uFF0C\u4E5F\u53EF\u4EE5\u76F4\u63A5\u91CD\u8BD5\u3002"
       ) : null,
       h(
         "div",
@@ -7120,6 +7126,7 @@ var v8Css = `
 .pf_v8 .pf8_rej code { font: 13px var(--mono); color: var(--ink2); overflow-wrap: anywhere; }
 .pf_v8 .pf8_rej span { color: var(--ink3); }
 .pf_v8 .pf8_turn { margin: 22px 0 0; min-width: 0; }
+.pf_v8 .pf8_inline_error { margin: 8px 0; font-size: 14px; line-height: 1.6; color: var(--dsw-alias-state-warn-primary, var(--ink)); }
 .pf_v8 .pf8_turn_field { display: flex; min-width: 0; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--subtle); }
 .pf_v8 .pf8_turn_field:focus-within { border-color: var(--ink3); }
 .pf_v8 .pf8_turn_field textarea { flex: 1 1 0; width: 0; min-width: 0; min-height: 26px; max-height: 168px; height: auto; field-sizing: content; resize: vertical; padding: 2px 0; border: 0; outline: 0; border-radius: 0; background: transparent; color: var(--ink); font: 14px/1.6 var(--sans); }

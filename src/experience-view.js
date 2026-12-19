@@ -257,12 +257,15 @@ export function createExperienceView(React) {
     const inputDisabled = followupBusy || expertOpening || !state.taskId;
     const retrying = state.followupRetry?.note === text(state.followupText).trim();
     const hasDraft = Boolean(text(state.followupText).trim());
+    // A draft belongs to the next turn. Undo belongs only to the last
+    // accepted change. Keep the separate recovery path for pending results.
+    const editingPlan = hasDraft && !previousOutcome && !isCreating;
     const followup = !state.taskId || execution || expertHold ? null : h('form', {
       className: 'pf8_turn', onSubmit: submitFollowup, 'aria-label': '调整当前方案',
     },
       !isCreating && (previousPlan || latestChange) ? h('div', { className: 'pf8_change' },
-        !previousOutcome && latestChange ? h('span', null, '本次调整 · ', latestChange) : null,
-        previousPlan ? button(previousOutcome ? '回到上一版' : '撤回这次修改',
+        !previousOutcome && latestChange ? h('span', null, editingPlan ? '上次调整 · ' : '本次调整 · ', latestChange) : null,
+        previousPlan && !editingPlan ? button(previousOutcome ? '回到上一版' : '撤回这次修改',
           () => controller.openTask(state.taskId, previousPlan.revisionId), {
             className: 'pf8_lk', disabled: followupBusy, title: '恢复上一个方案，保留历史。不会撤销已经执行的操作。',
           }) : null) : null,
@@ -270,6 +273,9 @@ export function createExperienceView(React) {
         exchange.action !== 'revise' ? h('p', { className: 'pf8_fine' }, exchange.question) : null,
         h('p', null, exchange.reply),
         exchange.action !== 'revise' ? h('span', { className: 'pf8_fine' }, '方案未改动') : null) : null,
+      editingPlan && !inputDisabled && state.error
+        ? h('p', { className: 'pf8_inline_error', role: 'status' },
+          '本次补充没有生效。原方案未变，你可以修改后再发，也可以直接重试。') : null,
       h('div', { className: 'pf8_turn_field' },
         h('textarea', {
           id: 'pfv_followup_input', 'aria-label': '补充需求', value: text(state.followupText),
