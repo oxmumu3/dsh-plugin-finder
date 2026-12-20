@@ -1,9 +1,11 @@
+import {needsSearchRetry} from './source-health.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {fail,FinderError,MAX_INTENT_CONSTRAINTS,MAX_MODEL_CONSTRAINTS,parseIntent,parseStoredPlan,record,text} from './contracts.js';
 import {publicSourceData,publicSourceText} from './provenance.js';
 import {validateTelemetryEvent} from './telemetry-contract.js';
 import {parseCreation,parseTrigger,creationContentHash,CREATOR_STATUSES} from './creation.js';
 import {assertCommunityPlan} from './community-selection.js';
+import {featuredCatalog} from './featured-catalog.js';
 import {validatePreparation,requirePrepared,preparedPrompt} from './execution-preparation.js';
 import {parseOpportunityOrigin,isIssuedOpportunityOrigin,opportunityTaskId,sameOpportunityOrigin,requireOpportunityWorkspace,OPPORTUNITY_TASK_PREFIX} from './opportunity-origin.js';
 
@@ -162,15 +164,54 @@ function privateRevision(task,revision){let current=revision;const seen=new Set(
 
 // This is a read-only presentation of existing records, not a second chat store.
 // A refinement belongs to its child; parent feedback also contains sibling branches.
-function projectConversation(task,selected){
+function revisionLineage(task,selected){
   const byId=new Map(task.revisions.map(revision=>[revision.id,revision])),lineage=[];
   for(let current=selected;current;current=byId.get(current.parentRevisionId))lineage.push(current);
-  lineage.reverse();const first=lineage[0],turns=[];
+  return lineage.reverse();
+}
+
+// Candidate IDs can include a source/version suffix. Compare selected package
+// identities only; this summary cannot establish installation or availability.
+function selectedPackages(workflow){
+  const selected=new Map();
+  for(const id of workflow.plan.pluginIds){
+    const candidate=workflow.candidates.find(item=>item.id===id);
+    if(!candidate)continue;
+    const pkg=candidate.install?.packageName||candidate.name;
+    const entry=featuredCatalog.find(item=>item.components.length===1&&item.components[0]===pkg);
+    selected.set(pkg,entry?.subtitle.split(' · ')[0]||candidate.name);
+  }
+  return selected;
+}
+
+// This is a local view of saved results. Never infer what changed from the
+// user's feedback text or write a comparison into a stored workflow.
+function projectPlanChange(lineage){
+  const current=lineage.at(-1).workflow;
+  if(current.stage!=='plan'||current.creation||needsSearchRetry(current.plan,current.discovery))return;
+  const previous=lineage.findLastIndex((row,index)=>index<lineage.length-1&&row.workflow.stage==='plan'&&!needsSearchRetry(row.workflow.plan,row.workflow.discovery));
+  if(previous<0||!lineage.slice(previous+1).some(row=>row.feedbackText))return;
+  const prior=lineage[previous],base=prior.workflow;
+  if(base.creation)return;
+  const oldPackages=selectedPackages(base),newPackages=selectedPackages(current);
+  const difference=(left,right)=>[...left].filter(([key])=>!right.has(key)).map(([,name])=>name);
+  const [before,after]=[
+    [base.intent.output,current.intent.output],
+    [base.intent.goal,current.intent.goal],
+    [base.intent.capabilities.join('、'),current.intent.capabilities.join('、')],
+    [base.intent.input,current.intent.input],
+    [base.plan.title,current.plan.title],
+  ].find(([a,b])=>a!==b)??['',''];
+  return{fromTitle:base.plan.title,fromRevisionId:prior.id,added:difference(newPackages,oldPackages),removed:difference(oldPackages,newPackages),before,after};
+}
+
+function projectConversation(task,lineage){
+  const first=lineage[0],turns=[];
   const add=(revision,role,suffix,text)=>turns.push({id:revision.id+':'+suffix,role,text,revisionId:revision.id,revisionNumber:revision.number});
   const excerpt=(value,max=600)=>value.length>max?value.slice(0,max)+'…':value;
   add(first,'user','request',task.originalRequest);
-  for(const revision of lineage){
-    const workflow=revision.workflow,parent=byId.get(revision.parentRevisionId);
+  for(const [index,revision] of lineage.entries()){
+    const workflow=revision.workflow,parent=lineage[index-1];
     if(revision.feedbackText)add(revision,'user','feedback',revision.feedbackText);
     if(workflow.creation){
       // Old manual saves and confirmation bookkeeping have no recorded model
@@ -192,12 +233,22 @@ function projectConversation(task,selected){
   return turns;
 }
 
+// A direct refinement can show that this proposal was reviewed here. Never
+// copy its instructions or treat it as permission to execute the parent.
+export function reviewedProposal(task,revision){
+  if(!revision.workflow.plan||revision.workflow.creation)return null;
+  const child=task.revisions.findLast(row=>row.parentRevisionId===revision.id&&row.feedbackText&&row.workflow.stage==='understand'&&row.workflow.expertAdoption);
+  const mark=child?.workflow.expertAdoption;
+  return mark?{sessionId:mark.sessionId,planVersion:mark.planVersion,rpcId:mark.rpcId}:null;
+}
+
 export function projectWorkflow(task,revisionId){
   const revision=revisionId?task.revisions.find(item=>item.id===revisionId):task.revisions.at(-1);if(!revision)fail('WORKFLOW_NOT_FOUND');
+  const lineage=revisionLineage(task,revision),planChange=projectPlanChange(lineage),review=reviewedProposal(task,revision);
   return{...copy(revision.workflow),taskId:task.id,revisionId:revision.id,revisionNumber:revision.number,createdAt:task.createdAt,updatedAt:task.updatedAt,revisionCreatedAt:revision.createdAt,
-    conversation:projectConversation(task,revision),
+    conversation:projectConversation(task,lineage),...(planChange?{planChange}:{}),...(review?{reviewedProposal:review}:{}),
     executions:copy((task.executions??[]).filter(entry=>entry.revisionId===revision.id)),
-    revisions:task.revisions.map(item=>({revisionId:item.id,revisionNumber:item.number,stage:item.workflow.stage,title:item.workflow.plan?.title??item.workflow.intent.goal,createdAt:item.createdAt,parentRevisionId:item.parentRevisionId,feedbackCount:task.feedback.filter(entry=>entry.revisionId===item.id).length})),
+    revisions:task.revisions.map(item=>({revisionId:item.id,revisionNumber:item.number,stage:item.workflow.stage,...(needsSearchRetry(item.workflow.plan,item.workflow.discovery)?{needsSearchRetry:true}:{}),title:item.workflow.plan?.title??item.workflow.intent.goal,createdAt:item.createdAt,parentRevisionId:item.parentRevisionId,feedbackCount:task.feedback.filter(entry=>entry.revisionId===item.id).length})),
     feedback:copy(task.feedback.filter(entry=>entry.revisionId===revision.id)),handoff:copy(task.handoffs.filter(entry=>entry.revisionId===revision.id).at(-1)??null),creatorAttempts:copy((task.creatorAttempts??[]).filter(entry=>entry.revisionId===revision.id)),creatorHandoff:copy((task.creatorAttempts??[]).filter(entry=>entry.revisionId===revision.id&&entry.sessionId).at(-1)??null),...(task.origin?{origin:copy(task.origin)}:{})};
 }
 function summary(task){const latest=task.revisions.at(-1);return{taskId:task.id,title:latest.workflow.plan?.title??latest.workflow.intent.goal,request:task.originalRequest,createdAt:task.createdAt,updatedAt:task.updatedAt,revisionCount:task.revisions.length,latestRevisionId:latest.id,latestRevisionNumber:latest.number,stage:latest.workflow.stage,planKind:latest.workflow.plan?.kind??null,lastFeedback:copy(task.feedback.findLast(entry=>entry.type==='result'&&entry.revisionId===latest.id)??null),...(task.origin?{origin:copy(task.origin)}:{})};}

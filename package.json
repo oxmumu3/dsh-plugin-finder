@@ -1,6 +1,6 @@
 {
   "name": "@oxmumu3/dsh-plugin-finder",
-  "version": "0.17.5",
+  "version": "0.17.6",
   "description": "Describe a need, find a usable plan, and run or create in the same DeepSeek Harness workspace",
   "icon": "./icon.svg",
   "author": "牛村木木山",
@@ -78,6 +78,7 @@
     "src/execution-preparation.js",
     "src/experience-style.js",
     "src/experience-view.js",
+    "src/source-health.js",
     "src/expert-session.js",
     "src/featured-catalog.js",
     "src/featured-view.js",

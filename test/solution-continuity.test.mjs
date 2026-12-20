@@ -526,3 +526,32 @@ test('a rejected next change cannot undo the last valid revision and can be retr
   assert.deepEqual(f.creates,[]);
   assert.deepEqual(f.installs,[]);
 });
+
+test('rolling back an already reviewed proposal allows discussion without granting approval', async t=>{
+  const f=fixture({planTurn:(data,intent)=>data.feedback===edit?
+    {action:'revise',reply:'已调整单位。',intent}:{action:'answer',reply:'可以换算。'}});
+  const c=await f.open();
+  t.after(()=>{c.close();f.service.close();});
+  const source=ids(c.getSnapshot());
+  c.setFollowup(ban);
+  assert.equal(await c.startExpert(),true);
+  const {sessionId}=c.getSnapshot().expert;
+  await f.experts.updatePlan(sessionId,{title:'收紧限制',summary:ban});
+  f.bindings.get(sessionId).eventSource.set({entries:[{type:'event',event:{type:'tool/call',data:{name:'finder_plan_update'}}}]});
+  await new Promise(resolve=>setTimeout(resolve,1250));
+  await assert.rejects(f.service.refine({...source,inline:true,feedback:edit}),{code:'STALE_WORKFLOW'});
+  assert.equal(await c.adoptExpert(),true);
+  assert.equal(await c.openTask(source.taskId,source.revisionId),true);
+  c.ensureExpert();await tick();
+  assert.equal(c.getSnapshot().expertAdoption,null);
+  assert.equal(await sendTurn(c,'能换算吗？'),true,c.getSnapshot().error);
+  assert.deepEqual(ids(c.getSnapshot()),source);
+  assert.equal(button(render(c),'使用这个方案'),undefined);
+  await assert.rejects(f.service.executionClaim({...source,kind:'use',workspaceId:'w'}),{code:'STALE_WORKFLOW'});
+  assert.equal(await sendTurn(c,edit),true,c.getSnapshot().error);
+  assert.equal(c.getSnapshot().expertAdoption.note,edit);
+  assert.equal(f.calls.findLast(call=>call.feedback===edit).expertSuggestion,undefined);
+  assert.deepEqual(f.installs,[]);
+  await f.experts.updatePlan(sessionId,{title:'再次更改',summary:ban});
+  await assert.rejects(f.service.refine({...source,inline:true,feedback:edit}),{code:'STALE_WORKFLOW'});
+});

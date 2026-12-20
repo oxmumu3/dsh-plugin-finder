@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createFinderService} from '../src/service.js';
+import {projectWorkflow} from '../src/history.js';
 const copy=value=>structuredClone(value);
 const request='把 AI 研究整理成资料库，原文只读，不上传第三方。';
 const intent={goal:'整理本地研究',input:'Markdown',output:'本地资料库',constraints:['原文只读','不上传第三方'],capabilities:['本地检索'],queries:['local markdown search']};
@@ -22,6 +23,69 @@ function fixture(options={}){
 }
 const ids=w=>({taskId:w.taskId,revisionId:w.revisionId});
 async function planned(f){const a=await f.service.analyze({request});return f.service.recommend({intent:a.intent,...ids(a.workflow)});}
+
+test('an older revised plan compares selected packages with its own previous plan, across version and candidate ID changes',()=>{
+  const viewer={id:'viewer',name:'目录浏览',install:{packageName:'@sample/viewer'}};
+  const finder={id:'finder',name:'资料检索',install:{packageName:'@sample/finder'}};
+  const upgraded={...candidate,id:'library~new',install:{packageName:'local-library',version:'2.0.0'}};
+  const parent={...legacyWorkflow,candidates:[candidate,viewer,finder],plan:{...plan,kind:'combo',pluginIds:[candidate.id,viewer.id]}};
+  const changed={...intent,output:'分组检索结果'};
+  const saved={...legacyWorkflow,intent:changed,candidates:[upgraded,viewer,finder],plan:{...plan,kind:'combo',pluginIds:[finder.id,upgraded.id]}};
+  const task={id:'example',originalRequest:request,feedback:[],handoffs:[],revisions:[
+    {id:'p',number:1,workflow:parent},
+    {id:'other',number:2,parentRevisionId:'p',feedbackText:'另一个分支',workflow:{...legacyWorkflow,plan:{...plan,title:'另一份方案'}}},
+    {id:'i',number:3,parentRevisionId:'p',feedbackText:'补充分组检索',workflow:{stage:'understand',intent:changed,localOnly:true}},
+    {id:'new',number:4,parentRevisionId:'i',workflow:saved},
+    {id:'scan',number:5,parentRevisionId:'new',workflow:saved},
+  ]};
+  const original=copy(task);
+  for(const id of ['p','i','scan'])assert.equal('planChange' in projectWorkflow(task,id),false);
+  assert.deepEqual(projectWorkflow(task,'new').planChange,{
+    fromTitle:plan.title,fromRevisionId:'p',added:['资料检索'],removed:['目录浏览'],before:intent.output,after:changed.output,
+  });
+  assert.deepEqual(task,original);
+});
+
+test('same-plugin edits survive reopen, and display changes do not enter storage or model requests',async()=>{
+  const goal='只整理上周的资料';
+  const f=fixture({answer:arg=>arg.system.includes('仅允许 {"kind"')?plan:arg.data.feedback?{...intent,goal}:intent});
+  const first=await planned(f);
+  const edit=await f.service.refine({...ids(first.workflow),feedback:'缩小时间范围'});
+  assert.equal('planChange' in edit.workflow,false);
+  const next=await f.service.recommend({...ids(edit.workflow),intent:edit.intent});
+  const expected={fromTitle:plan.title,fromRevisionId:first.workflow.revisionId,added:[],removed:[],before:intent.goal,after:goal};
+  assert.deepEqual(next.workflow.planChange,expected);
+  const restarted=fixture({persistence:f});
+  assert.deepEqual((await restarted.service.bootstrap()).workflow.planChange,expected);
+  assert.equal('planChange' in (await restarted.service.open(ids(first.workflow))).workflow,false);
+  await restarted.service.open(ids(next.workflow));
+  assert.equal(restarted.calls.length,0);
+  const again=await restarted.service.refine({...ids(next.workflow),feedback:'保持不变'});
+  assert.doesNotMatch(JSON.stringify(restarted.calls),/planChange/);
+  assert.doesNotMatch(f.controls.rows.get(again.workflow.taskId).serialized,/planChange/);
+});
+
+test('identical plan details never turn a requested change into a delivery claim',async()=>{
+  const f=fixture(),first=await planned(f);
+  const edit=await f.service.refine({...ids(first.workflow),feedback:'请另外安排两种导出格式'});
+  const revised=await f.service.recommend({...ids(edit.workflow),intent:edit.intent});
+  assert.deepEqual(revised.workflow.planChange,{
+    fromTitle:plan.title,fromRevisionId:first.workflow.revisionId,added:[],removed:[],before:'',after:'',
+  });
+});
+
+test('a changed capability is visible even if the goal and output stay the same, without comparing creation drafts',()=>{
+  const original={id:'p',number:1,workflow:legacyWorkflow};
+  const workflow={...legacyWorkflow,intent:{...intent,capabilities:['筛选资料来源']},plan:{...plan,title:'按来源筛选'}};
+  const revision={id:'updated',number:2,parentRevisionId:'p',feedbackText:'缩小范围',workflow};
+  const task={id:'example',originalRequest:request,feedback:[],handoffs:[],revisions:[original,revision]};
+  const expected={fromRevisionId:'p',fromTitle:plan.title,added:[],removed:[],before:'本地检索',after:'筛选资料来源'};
+  assert.deepEqual(projectWorkflow(task).planChange,expected);
+  workflow.intent=intent;
+  assert.deepEqual(projectWorkflow(task).planChange,{...expected,before:plan.title,after:workflow.plan.title});
+  workflow.creation={blueprint:{name:'资料卡',purpose:'看资料',workflow:'本地查看'},questions:[]};
+  assert.equal('planChange' in projectWorkflow(task),false);
+});
 
 test('A, new request, B and restart retain both task histories without clearing legacy data',async()=>{
   let clears=0;const f=fixture({workflowStore:{read:async()=>null,clear:async()=>{clears++;}}});const a=await planned(f);
@@ -162,4 +226,19 @@ test('reset replay after a lost acknowledgment succeeds only while active remain
  const replay=await f.service.reset(ids(a.workflow));assert.equal(replay.cleared,true);assert.equal(replay.workflow,null);
  assert.deepEqual(await f.service.exportTask({taskId:a.workflow.taskId}),original);
  const b=await f.service.analyze({request});await assert.rejects(f.service.reset(ids(a.workflow)),e=>e.code==='STALE_WORKFLOW');assert.equal((await f.service.bootstrap()).workflow.taskId,b.workflow.taskId);
+});
+
+test('a search with missed sources never replaces the last verified plan in a comparison',()=>{
+  const first={id:'p',number:1,workflow:{stage:'plan',request,intent,plan,candidates:[candidate]}};
+  const partial={id:'q',number:2,parentRevisionId:'p',feedbackText:'改为表格',workflow:{
+    ...first.workflow,intent:{...intent,output:'表格'},plan:{...plan,kind:'gap',pluginIds:[]},discovery:{status:'partial'}}};
+  const task={id:'example',originalRequest:request,feedback:[],handoffs:[],revisions:[first,partial]};
+  const pending=projectWorkflow(task);
+  assert.equal(pending.planChange,undefined);
+  assert.equal(pending.revisions.at(-1).needsSearchRetry,true);
+  task.revisions.push({id:'r',number:3,parentRevisionId:'q',workflow:{...first.workflow,intent:partial.workflow.intent}});
+  const result=projectWorkflow(task);
+  assert.equal(result.planChange.fromRevisionId,'p');
+  assert.equal(result.planChange.after,'表格');
+  assert.deepEqual(result.planChange.added,[]);
 });

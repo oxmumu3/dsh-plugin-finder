@@ -1424,17 +1424,17 @@ function mirrorExecutionPreviewSlots({ slots, createElement, target, rootKey }) 
   const sourceRoot = "sidebar.right.pane.tab";
   const privateName = (name) => name === sourceRoot ? target : `${target}.${name}`;
   const mount = (source, destination, root = false) => {
-    const records3 = /* @__PURE__ */ new Map();
+    const records4 = /* @__PURE__ */ new Map();
     let stopped2 = false;
     const reconcile = () => {
       if (stopped2) return;
       const entries = slots.entriesOfSlot(source).filter((entry) => !root || entry.options.key === rootKey());
-      for (const [entry, release] of records3) if (!entries.includes(entry)) {
+      for (const [entry, release] of records4) if (!entries.includes(entry)) {
         release();
-        records3.delete(entry);
+        records4.delete(entry);
       }
       for (const entry of entries) {
-        if (records3.has(entry)) continue;
+        if (records4.has(entry)) continue;
         const children = Object.fromEntries(Object.entries(entry.children || {}).map(([name, spec]) => [privateName(name), spec]));
         const releases = [];
         try {
@@ -1456,7 +1456,7 @@ function mirrorExecutionPreviewSlots({ slots, createElement, target, rootKey }) 
           };
           releases.push(slots.register(options, Wrapped));
           for (const name of Object.keys(entry.children || {})) releases.push(mount(name, privateName(name)));
-          records3.set(entry, () => {
+          records4.set(entry, () => {
             for (const release of releases.reverse()) release();
           });
         } catch (error) {
@@ -1470,15 +1470,15 @@ function mirrorExecutionPreviewSlots({ slots, createElement, target, rootKey }) 
       reconcile();
     } catch (error) {
       unsubscribe();
-      for (const release of records3.values()) release();
+      for (const release of records4.values()) release();
       throw error;
     }
     return () => {
       if (stopped2) return;
       stopped2 = true;
       unsubscribe();
-      for (const release of records3.values()) release();
-      records3.clear();
+      for (const release of records4.values()) release();
+      records4.clear();
     };
   };
   return mount(sourceRoot, target, true);
@@ -4223,6 +4223,40 @@ dialog.pf_modal:modal{overscroll-behavior:contain}
 dialog.pf_modal::backdrop{overflow:hidden;overscroll-behavior:contain;background:rgba(15,17,22,.46);backdrop-filter:blur(2px)}
 `;
 
+// src/source-health.js
+var records = (value) => Array.isArray(value) ? value.filter((item) => item && typeof item === "object") : [];
+function needsSearchRetry(plan, discovery, health = experienceSourceHealth(discovery)) {
+  return plan?.kind === "gap" && (Boolean(health?.incomplete) || ![...records(discovery?.sources), ...records(discovery?.sourceCoverage)].some((source) => ["live", "cached"].includes(source.status)));
+}
+function experienceSourceHealth(discovery) {
+  if (!discovery) return null;
+  const sources = [...records(discovery.sources), ...records(discovery.sourceCoverage)];
+  const coverage = records([discovery.coverage, ...records(discovery.sourceCoverage)]);
+  const positiveCount = (value) => Number.isFinite(value) && value > 0;
+  const excluded = {};
+  for (const item of records([discovery.coverage])) for (const [reason, count2] of Object.entries(item.excludedReasons ?? {})) if (Number.isFinite(count2) && count2 > 0) excluded[reason] = (excluded[reason] ?? 0) + count2;
+  const returned = Number.isFinite(discovery.coverage?.returned) ? discovery.coverage.returned : null;
+  const noneBack = returned === 0;
+  const sourceTrouble = ["failed", "partial", "incomplete"].includes(discovery.status) || sources.some((source) => ["failed", "stale", "partial"].includes(source.status));
+  const foundTail = "\u5DF2\u7ECF\u627E\u5230\u7684\u7167\u5E38\u80FD\u7528\uFF0C\u4F46\u4E0D\u4EE3\u8868\u6CA1\u6709\u66F4\u5408\u9002\u7684\u3002";
+  const noneTail = "\u8FD9\u6B21\u4E00\u4E2A\u90FD\u6CA1\u627E\u5230\uFF0C\u4F46\u4E0D\u4EE3\u8868\u6CA1\u6709\u5408\u9002\u7684\u63D2\u4EF6\u3002";
+  const unknownTail = "\u5F53\u524D\u5224\u65AD\u4EC5\u57FA\u4E8E\u5DF2\u8FD4\u56DE\u8D44\u6599\uFF0C\u4E0D\u80FD\u636E\u6B64\u786E\u8BA4\u6CA1\u6709\u5408\u9002\u7684\u63D2\u4EF6\u3002";
+  const tail = noneBack ? noneTail : returned > 0 ? foundTail : unknownTail;
+  const extra = sourceTrouble ? "\u53E6\u5916\uFF0C\u8FD8\u6709\u76EE\u5F55\u6765\u6E90\u8FD9\u6B21\u6CA1\u8BFB\u5230\uFF0C\u5177\u4F53\u539F\u56E0\u89C1\u6765\u6E90\u660E\u7EC6\u3002" : "";
+  if (excluded["author-rate-limited"]) return { incomplete: true, message: `GitHub \u8FD9\u6B21\u9650\u5236\u4E86 ${excluded["author-rate-limited"]} \u4E2A\u5019\u9009\u7684\u4F5C\u8005\u8D44\u6599\u6838\u5BF9\uFF08\u8BF7\u6C42\u8FC7\u5FEB\uFF09\uFF0C\u8FD9\u4E9B\u6CA1\u7B97\u8FDB\u7ED3\u679C\uFF1B${extra}${tail}` };
+  if (excluded["author-source-limited"]) return { incomplete: true, message: `\u6709 ${excluded["author-source-limited"]} \u4E2A\u5019\u9009\u7684\u6765\u6E90\u8FD9\u6B21\u8FD4\u56DE\u9650\u6D41\uFF08HTTP 429\uFF09\uFF0C\u8FD9\u4E9B\u6CA1\u7B97\u8FDB\u7ED3\u679C\uFF1B${extra}${tail}` };
+  if (excluded["author-unauthorized"]) return { incomplete: true, message: `\u6709 ${excluded["author-unauthorized"]} \u4E2A\u5019\u9009\u7684\u6765\u6E90\u8FD9\u6B21\u9700\u8981\u6388\u6743\uFF08HTTP 401\uFF09\uFF0C\u8FD9\u4E9B\u6CA1\u7B97\u8FDB\u7ED3\u679C\uFF1B${extra}${tail}` };
+  if (excluded["author-forbidden"]) return { incomplete: true, message: `\u6709 ${excluded["author-forbidden"]} \u4E2A\u5019\u9009\u7684\u6765\u6E90\u8FD9\u6B21\u62D2\u7EDD\u8BBF\u95EE\uFF08HTTP 403\uFF09\uFF0C\u8FD9\u4E9B\u6CA1\u7B97\u8FDB\u7ED3\u679C\uFF1B${extra}${tail}` };
+  if (excluded["author-missing"]) return { incomplete: true, message: `\u6709 ${excluded["author-missing"]} \u4E2A\u5019\u9009\u7684\u4F5C\u8005\u8D44\u6599\u8FD9\u6B21\u6253\u4E0D\u5F00\uFF08HTTP 404\uFF09\uFF0C\u8FD9\u4E9B\u6CA1\u7B97\u8FDB\u7ED3\u679C\uFF1B${extra}${tail}` };
+  if (excluded["author-incompatible"]) return { incomplete: true, message: `\u53E6\u6709 ${excluded["author-incompatible"]} \u4E2A\u5019\u9009\u5DF2\u5224\u4E3A\u548C\u5F53\u524D\u5BBF\u4E3B\u4E0D\u517C\u5BB9\uFF0C\u6CA1\u6709\u5217\u8FDB\u7ED3\u679C\uFF1B\u5B83\u4EEC\u5F53\u524D\u4E0D\u80FD\u88C5\u3002${noneBack ? "\u8FD9\u6B21\u4E00\u4E2A\u90FD\u6CA1\u627E\u5230\uFF0C\u4F46\u4E0D\u4EE3\u8868\u6CA1\u6709\u5408\u9002\u7684\u63D2\u4EF6\u3002" : ""}` };
+  if (sourceTrouble) return { incomplete: true, message: `\u90E8\u5206\u6765\u6E90\u5C1A\u672A\u67E5\u5B8C\u3002${noneBack ? noneTail : returned > 0 ? foundTail : unknownTail}` };
+  if (coverage.some((item) => positiveCount(item.uninspected) || ["author-read-timeout", "author-unresolved", "extra-key-unknown"].some((reason) => positiveCount(item.excludedReasons?.[reason])))) {
+    return { incomplete: true, message: `\u90E8\u5206\u5019\u9009\u5C1A\u672A\u6838\u5BF9\u5B8C\u6574\u3002${noneBack ? noneTail : returned > 0 ? foundTail : unknownTail}` };
+  }
+  if (sources.some((source) => source.status === "cached")) return { incomplete: false, message: "\u90E8\u5206\u6765\u6E90\u4F7F\u7528\u7F13\u5B58\u3002\u53EF\u4EE5\u5C55\u5F00\u641C\u7D22\u4F9D\u636E\uFF0C\u6838\u5BF9\u8D44\u6599\u7684\u8BFB\u53D6\u65F6\u95F4\u3002" };
+  return null;
+}
+
 // src/opportunity-view.js
 var text10 = (value) => typeof value === "string" ? value : "";
 var items5 = (value) => Array.isArray(value) ? value : [];
@@ -5015,7 +5049,7 @@ function createUpdatesView(React2) {
 // src/v8-plan-view.js
 var text12 = (value) => typeof value === "string" ? value : "";
 var items7 = (value) => Array.isArray(value) ? value : [];
-var records = (value) => items7(value).filter((item) => item && typeof item === "object" && !Array.isArray(item));
+var records2 = (value) => items7(value).filter((item) => item && typeof item === "object" && !Array.isArray(item));
 var safeCount = (value) => Number.isSafeInteger(value) && value >= 0 ? value : 0;
 var countText2 = (value) => safeCount(value).toLocaleString("en-US");
 var BLOCK_STATE = Object.freeze({
@@ -5033,11 +5067,11 @@ function planShortTitle(value, limit = 24) {
 function mergedSources(discovery) {
   const key = (source) => text12(source.id) || text12(source.sourceId) || text12(source.title);
   const merged = /* @__PURE__ */ new Map();
-  for (const source of records(discovery?.sources)) {
+  for (const source of records2(discovery?.sources)) {
     const id = key(source);
     if (id) merged.set(id, { ...source });
   }
-  for (const source of records(discovery?.sourceCoverage)) {
+  for (const source of records2(discovery?.sourceCoverage)) {
     const id = key(source);
     if (!id) continue;
     const previous = merged.get(id);
@@ -5105,13 +5139,13 @@ function signatureText(searchedAt, discovery) {
 function planBlocks({ plan, candidates, request, installedPlugins = [] }) {
   const selected = new Set(items7(plan?.pluginIds));
   const installedKeys = installedPluginMap(installedPlugins);
-  const steps = records(plan?.steps);
+  const steps = records2(plan?.steps);
   const blocks = [];
   if (plan?.kind === "native") {
     blocks.push({ kind: "native", name: "DSH \u81EA\u5E26\u7684\u80FD\u529B", note: "" });
     return blocks;
   }
-  for (const candidate of records(candidates).filter((item) => selected.has(item.id))) {
+  for (const candidate of records2(candidates).filter((item) => selected.has(item.id))) {
     const capability = steps.filter((step) => text12(step.owner) === candidate.id).map((step) => text12(step.capability)).filter(Boolean);
     const local = candidateInstallation(candidate, installedKeys);
     blocks.push({
@@ -5124,7 +5158,7 @@ function planBlocks({ plan, candidates, request, installedPlugins = [] }) {
     });
   }
   if (plan?.kind === "hybrid") {
-    for (const gap of records(plan.gaps)) {
+    for (const gap of records2(plan.gaps)) {
       blocks.push({ kind: "build", name: text12(gap.capability), note: text12(gap.reason) });
     }
   }
@@ -5153,9 +5187,9 @@ function hybridInstallCopy(count2) {
 }
 function sourceFunnelSteps({ discovery, candidates, plan } = {}) {
   const total = sourceReadTotal(discovery);
-  const fetched = records(candidates).length;
+  const fetched = records2(candidates).length;
   const selected = items7(plan?.pluginIds).length;
-  const gapCount = plan?.kind === "gap" ? records(plan?.gaps).length || 1 : plan?.kind === "hybrid" ? records(plan?.gaps).length : 0;
+  const gapCount = plan?.kind === "gap" ? records2(plan?.gaps).length || 1 : plan?.kind === "hybrid" ? records2(plan?.gaps).length : 0;
   const steps = [];
   if (total > 0) steps.push({ id: "catalog", label: "\u7FFB\u770B\u76EE\u5F55", value: countText2(total), kind: "neutral" });
   if (fetched > 0) steps.push({ id: "candidates", label: "\u6838\u5BF9\u5019\u9009", value: `${countText2(fetched)} \u4E2A`, kind: "neutral" });
@@ -5226,9 +5260,9 @@ function createPlanSurface(React2) {
   }) => {
     const blocks = planBlocks({ plan, candidates, request, installedPlugins });
     const count2 = sourceReadTotal(discovery);
-    const read = records(candidates).length;
+    const read = records2(candidates).length;
     const selected = new Set(items7(plan?.pluginIds));
-    const rejected = records(candidates).filter((candidate) => !selected.has(candidate.id) && text12(candidate.summary));
+    const rejected = records2(candidates).filter((candidate) => !selected.has(candidate.id) && text12(candidate.summary));
     const funnel = sourceFunnelSteps({ discovery, candidates, plan });
     const showFunnel = !compact && !embedded && funnel.length >= 2;
     const numberLine = count2 && read ? `\u4ECE\u793E\u533A\u76EE\u5F55\u7684 ${countText2(count2)} \u4E2A\u91CC\u7B5B\u51FA ${countText2(read)} \u4E2A\u5019\u9009\u3002` : count2 ? `\u4E3A\u8FD9\u4EF6\u4E8B\u7FFB\u4E86\u793E\u533A\u76EE\u5F55\u91CC\u7684 ${countText2(count2)} \u4E2A\u3002` : read ? `\u7B5B\u51FA ${countText2(read)} \u4E2A\u5019\u9009\u3002` : "";
@@ -5242,8 +5276,8 @@ function createPlanSurface(React2) {
     const showEvolution = !compact && !embedded && (plan?.kind === "gap" || plan?.kind === "hybrid");
     const blueprintRows = showEvolution ? [
       ["\u76EE\u6807", planShortTitle(request, 40) || text12(plan?.title)],
-      ["\u8981\u8865\u7684\u80FD\u529B", records(plan?.gaps).map((gap) => text12(gap.capability)).filter(Boolean).join("\u3001") || (plan?.kind === "gap" ? planShortTitle(request, 32) : "")],
-      ["\u843D\u5730\u5F62\u6001", records(plan?.steps).slice(0, 3).map((step) => text12(step.capability)).filter(Boolean).join(" \u2192 ") || text12(plan?.rationale)]
+      ["\u8981\u8865\u7684\u80FD\u529B", records2(plan?.gaps).map((gap) => text12(gap.capability)).filter(Boolean).join("\u3001") || (plan?.kind === "gap" ? planShortTitle(request, 32) : "")],
+      ["\u843D\u5730\u5F62\u6001", records2(plan?.steps).slice(0, 3).map((step) => text12(step.capability)).filter(Boolean).join(" \u2192 ") || text12(plan?.rationale)]
     ].filter(([, value]) => value) : [];
     const blockChildren = [];
     blocks.forEach((block, index) => {
@@ -5274,7 +5308,7 @@ function createPlanSurface(React2) {
         "div",
         { className: "pf8_plan_hero_l" },
         h("h1", { className: "pf8_verdict" }, text12(plan?.title) || types[0] || "\u8FD9\u4EFD\u65B9\u6848"),
-        text12(plan?.rationale) ? h("p", { className: "pf8_why" }, text12(plan.rationale)) : null
+        followup ? blocks.length ? h("p", { className: "pf8_plan_parts" }, blocks.map((block) => text12(block.name)).filter(Boolean).join(" + ")) : null : text12(plan?.rationale) ? h("p", { className: "pf8_why" }, text12(plan.rationale)) : null
       ),
       h(
         "div",
@@ -5298,6 +5332,10 @@ function createPlanSurface(React2) {
       text12(request) ? h("p", { className: "pf8_q" }, quoteLabel, h("b", null, `\u300C${text12(request)}\u300D`)) : null,
       text12(understanding) && understanding !== request ? h("p", { className: "pf8_q pf8_under" }, "\u6211\u7684\u7406\u89E3\uFF1A", h("b", null, text12(understanding))) : null,
       heroHead,
+      followup,
+      actions.length ? h("div", { className: "pf8_acts" }, ...actions.filter((action) => action && text12(action.label)).map(actionButton)) : null,
+      text12(note) ? h("p", { className: "pf8_next" }, text12(note)) : null,
+      followup && !compact && !embedded && text12(plan?.rationale) ? h("p", { className: "pf8_why pf8_plan_reason" }, text12(plan.rationale)) : null,
       blocks.length ? h("div", { className: "pf8_fit_wrap" }, h("div", { className: "pf8_fit" }, ...blockChildren)) : null,
       blueprintRows.length ? h(
         "dl",
@@ -5313,9 +5351,6 @@ function createPlanSurface(React2) {
         ].filter(Boolean))
       ) : numberLine ? h("p", { className: "pf8_count" }, numberLine) : null,
       !compact && !embedded && savings ? savingsStrip(savings) : null,
-      followup,
-      actions.length ? h("div", { className: "pf8_acts" }, ...actions.filter((action) => action && text12(action.label)).map(actionButton)) : null,
-      text12(note) ? h("p", { className: "pf8_next" }, text12(note)) : null,
       tag ? h("p", { className: "pf8_fine" }, h("span", { className: "pf8_tag" }, tag)) : null,
       rejected.length ? h(
         "details",
@@ -5496,7 +5531,7 @@ function extractEligibility(constraints = []) {
 var text13 = (value) => typeof value === "string" ? value : "";
 var items8 = (value) => Array.isArray(value) ? value : [];
 var strings2 = (value) => items8(value).filter((item) => typeof item === "string" && item.trim());
-var records2 = (value) => items8(value).filter((item) => item && typeof item === "object");
+var records3 = (value) => items8(value).filter((item) => item && typeof item === "object");
 var unique = (values) => [...new Set(values.filter(Boolean))];
 var blueprintGroups = [
   { title: "\u9996\u7248\u8981\u5B8C\u6210\u4EC0\u4E48", fields: [["name", "\u540D\u79F0"], ["purpose", "\u76EE\u6807"], ["scope", "\u9996\u7248\u8303\u56F4"]] },
@@ -5522,38 +5557,10 @@ var scenarioBenefits = {
   "incidental-learn": "\u4E0D\u6253\u65AD\u5F53\u524D\u5BF9\u8BDD\uFF0C\u628A\u5173\u952E\u53D6\u820D\u5B58\u8FDB\u4E2A\u4EBA\u6280\u80FD\u5E93\u3002",
   "dot-memory": "\u7528\u672C\u673A\u660E\u6587 Markdown \u540C\u6B65\u504F\u597D\u4E0E\u9879\u76EE\u8109\u7EDC\uFF0C\u5207\u5DE5\u5177\u4E0D\u518D\u5931\u5FC6\u3002"
 };
-function experienceSourceHealth(discovery) {
-  if (!discovery) return null;
-  const sources = [...records2(discovery.sources), ...records2(discovery.sourceCoverage)];
-  const coverage = records2([discovery.coverage, ...records2(discovery.sourceCoverage)]);
-  const positiveCount = (value) => Number.isFinite(value) && value > 0;
-  const excluded = {};
-  for (const item of records2([discovery.coverage])) for (const [reason, count2] of Object.entries(item.excludedReasons ?? {})) if (Number.isFinite(count2) && count2 > 0) excluded[reason] = (excluded[reason] ?? 0) + count2;
-  const returned = Number.isFinite(discovery.coverage?.returned) ? discovery.coverage.returned : null;
-  const noneBack = returned === 0;
-  const sourceTrouble = ["failed", "partial", "incomplete"].includes(discovery.status) || sources.some((source) => ["failed", "stale", "partial"].includes(source.status));
-  const foundTail = "\u5DF2\u7ECF\u627E\u5230\u7684\u7167\u5E38\u80FD\u7528\uFF0C\u4F46\u4E0D\u4EE3\u8868\u6CA1\u6709\u66F4\u5408\u9002\u7684\u3002";
-  const noneTail = "\u8FD9\u6B21\u4E00\u4E2A\u90FD\u6CA1\u627E\u5230\uFF0C\u4F46\u4E0D\u4EE3\u8868\u6CA1\u6709\u5408\u9002\u7684\u63D2\u4EF6\u3002";
-  const unknownTail = "\u5F53\u524D\u5224\u65AD\u4EC5\u57FA\u4E8E\u5DF2\u8FD4\u56DE\u8D44\u6599\uFF0C\u4E0D\u80FD\u636E\u6B64\u786E\u8BA4\u6CA1\u6709\u5408\u9002\u7684\u63D2\u4EF6\u3002";
-  const tail = noneBack ? noneTail : returned > 0 ? foundTail : unknownTail;
-  const extra = sourceTrouble ? "\u53E6\u5916\uFF0C\u8FD8\u6709\u76EE\u5F55\u6765\u6E90\u8FD9\u6B21\u6CA1\u8BFB\u5230\uFF0C\u5177\u4F53\u539F\u56E0\u89C1\u6765\u6E90\u660E\u7EC6\u3002" : "";
-  if (excluded["author-rate-limited"]) return { incomplete: true, message: `GitHub \u8FD9\u6B21\u9650\u5236\u4E86 ${excluded["author-rate-limited"]} \u4E2A\u5019\u9009\u7684\u4F5C\u8005\u8D44\u6599\u6838\u5BF9\uFF08\u8BF7\u6C42\u8FC7\u5FEB\uFF09\uFF0C\u8FD9\u4E9B\u6CA1\u7B97\u8FDB\u7ED3\u679C\uFF1B${extra}${tail}` };
-  if (excluded["author-source-limited"]) return { incomplete: true, message: `\u6709 ${excluded["author-source-limited"]} \u4E2A\u5019\u9009\u7684\u6765\u6E90\u8FD9\u6B21\u8FD4\u56DE\u9650\u6D41\uFF08HTTP 429\uFF09\uFF0C\u8FD9\u4E9B\u6CA1\u7B97\u8FDB\u7ED3\u679C\uFF1B${extra}${tail}` };
-  if (excluded["author-unauthorized"]) return { incomplete: true, message: `\u6709 ${excluded["author-unauthorized"]} \u4E2A\u5019\u9009\u7684\u6765\u6E90\u8FD9\u6B21\u9700\u8981\u6388\u6743\uFF08HTTP 401\uFF09\uFF0C\u8FD9\u4E9B\u6CA1\u7B97\u8FDB\u7ED3\u679C\uFF1B${extra}${tail}` };
-  if (excluded["author-forbidden"]) return { incomplete: true, message: `\u6709 ${excluded["author-forbidden"]} \u4E2A\u5019\u9009\u7684\u6765\u6E90\u8FD9\u6B21\u62D2\u7EDD\u8BBF\u95EE\uFF08HTTP 403\uFF09\uFF0C\u8FD9\u4E9B\u6CA1\u7B97\u8FDB\u7ED3\u679C\uFF1B${extra}${tail}` };
-  if (excluded["author-missing"]) return { incomplete: true, message: `\u6709 ${excluded["author-missing"]} \u4E2A\u5019\u9009\u7684\u4F5C\u8005\u8D44\u6599\u8FD9\u6B21\u6253\u4E0D\u5F00\uFF08HTTP 404\uFF09\uFF0C\u8FD9\u4E9B\u6CA1\u7B97\u8FDB\u7ED3\u679C\uFF1B${extra}${tail}` };
-  if (excluded["author-incompatible"]) return { incomplete: true, message: `\u53E6\u6709 ${excluded["author-incompatible"]} \u4E2A\u5019\u9009\u5DF2\u5224\u4E3A\u548C\u5F53\u524D\u5BBF\u4E3B\u4E0D\u517C\u5BB9\uFF0C\u6CA1\u6709\u5217\u8FDB\u7ED3\u679C\uFF1B\u5B83\u4EEC\u5F53\u524D\u4E0D\u80FD\u88C5\u3002${noneBack ? "\u8FD9\u6B21\u4E00\u4E2A\u90FD\u6CA1\u627E\u5230\uFF0C\u4F46\u4E0D\u4EE3\u8868\u6CA1\u6709\u5408\u9002\u7684\u63D2\u4EF6\u3002" : ""}` };
-  if (sourceTrouble) return { incomplete: true, message: `\u90E8\u5206\u6765\u6E90\u5C1A\u672A\u67E5\u5B8C\u3002${noneBack ? noneTail : returned > 0 ? foundTail : unknownTail}` };
-  if (coverage.some((item) => positiveCount(item.uninspected) || ["author-read-timeout", "author-unresolved", "extra-key-unknown"].some((reason) => positiveCount(item.excludedReasons?.[reason])))) {
-    return { incomplete: true, message: `\u90E8\u5206\u5019\u9009\u5C1A\u672A\u6838\u5BF9\u5B8C\u6574\u3002${noneBack ? noneTail : returned > 0 ? foundTail : unknownTail}` };
-  }
-  if (sources.some((source) => source.status === "cached")) return { incomplete: false, message: "\u90E8\u5206\u6765\u6E90\u4F7F\u7528\u7F13\u5B58\u3002\u53EF\u4EE5\u5C55\u5F00\u641C\u7D22\u4F9D\u636E\uFF0C\u6838\u5BF9\u8D44\u6599\u7684\u8BFB\u53D6\u65F6\u95F4\u3002" };
-  return null;
-}
 function prerequisites(plan, candidates) {
   const selected = new Set(items8(plan?.pluginIds));
   const values = [...strings2(plan?.limits)];
-  for (const candidate of records2(candidates).filter((item) => selected.has(item.id))) {
+  for (const candidate of records3(candidates).filter((item) => selected.has(item.id))) {
     const requirements = candidate.requirements;
     if (Array.isArray(requirements)) values.push(...requirements.map((item) => typeof item === "string" ? item : text13(item?.label) || text13(item?.message)));
     else if (typeof requirements === "string") values.push(requirements);
@@ -5577,6 +5584,14 @@ function createExperienceView(React2) {
   const paragraph = (value, attrs = {}) => text13(value) ? h("p", { className: "pfv_prose", ...attrs }, text13(value)) : null;
   const list3 = (values) => values.length ? h("ul", { className: "pfv_list" }, ...values.map((value, index) => h("li", { key: index }, value))) : null;
   const short2 = (value, limit = 210) => text13(value).length > limit ? `${text13(value).slice(0, limit).trim()}\u2026` : text13(value);
+  const WaitTime = ({ since }) => {
+    const [elapsed, setElapsed] = React2.useState(() => Math.floor((Date.now() - since) / 1e3));
+    React2.useEffect(() => {
+      const timer = setInterval(() => setElapsed(Math.floor((Date.now() - since) / 1e3)), 1e3);
+      return () => clearInterval(timer);
+    }, [since]);
+    return elapsed >= 5 ? h("span", { className: "pf8_fine" }, " \xB7 \u5DF2\u7B49\u5F85 " + elapsed + " \u79D2") : null;
+  };
   const shortcut = (event) => {
     if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && !event.nativeEvent?.isComposing && !event.isComposing) {
       event.preventDefault();
@@ -5585,6 +5600,7 @@ function createExperienceView(React2) {
   };
   return function ExperienceView({ state, controller, busy = false, modelReady = false, copyText, sections = {}, more = null, onRequestConfirm, onOpenLedger = null }) {
     const homeInput = React2.useRef(null);
+    const turnRef = React2.useRef(null);
     const startingNew = Boolean(state.searching);
     const isCreating = !startingNew && ["create", "creation-guide"].includes(state.view);
     const previousOutcome = !startingNew && !state.plan && Boolean(state.pendingOutcome?.plan);
@@ -5595,6 +5611,7 @@ function createExperienceView(React2) {
     const blueprint = form?.blueprint || creation?.blueprint || {};
     const discovery = startingNew ? null : previousOutcome ? outcome.discovery : state.discovery;
     const health = experienceSourceHealth(discovery);
+    const uncertainGap = needsSearchRetry(plan, discovery, health);
     const revision = isCreating ? state.revisionNumber : outcome.revisionNumber;
     const revisionLabel = Number.isInteger(revision) ? `\u7248\u672C ${revision}` : "\u7248\u672C\u672A\u8BB0\u5F55";
     const execution = !startingNew ? state.execution : null;
@@ -5602,11 +5619,27 @@ function createExperienceView(React2) {
     const locked = busy || executionActive;
     const taskInputBusy = locked && state.busy !== "bootstrap";
     const followupBusy = locked || state.followupPending;
-    const savedAnswers = records2(creation?.answers);
-    const question = records2(creation?.questions).find((item) => !savedAnswers.some((answer) => answer.id === item.id && text13(answer.answer).trim()));
-    const currentAnswer = question ? records2(form?.answers).find((answer) => answer.id === question.id) : null;
+    const updating = !isCreating && Boolean(state.followupPending || (previousOutcome || uncertainGap) && state.busy === "recommend");
+    React2.useLayoutEffect?.(() => {
+      const form2 = turnRef.current;
+      const root = form2?.closest(".pf_root");
+      if (!root?.clientHeight || isCreating || execution || state.view !== "find") return;
+      const frame = root.getBoundingClientRect();
+      const bounds = form2.getBoundingClientRect();
+      const target = form2.querySelector(".pf8_turn_status, .pf8_inline_error") || form2.querySelector(".pf8_answer, .pf8_diff") || form2;
+      const top = target.getBoundingClientRect().top;
+      const bottom = bounds.bottom + (updating ? 12 : 76);
+      if (top >= frame.top + 8 && bottom <= frame.bottom) return;
+      const card = form2.closest("article");
+      const starts = [card, card?.querySelector(".pf8_verdict")].filter(Boolean);
+      const start = starts.map((el) => el.getBoundingClientRect().top).find((y) => bottom - y <= frame.height - 24);
+      root.scrollTop += (start ?? top) - frame.top - 12;
+    }, [state.view, state.taskId, state.revisionId, state.planExchange, updating, state.error, state.catalogOpen]);
+    const savedAnswers = records3(creation?.answers);
+    const question = records3(creation?.questions).find((item) => !savedAnswers.some((answer) => answer.id === item.id && text13(answer.answer).trim()));
+    const currentAnswer = question ? records3(form?.answers).find((answer) => answer.id === question.id) : null;
     const request = state.searching ? text13(state.homeRequest) || text13(state.request) : text13(state.request) || text13(state.homeRequest);
-    const conversation = startingNew ? [] : records2(state.conversation).filter((item) => ["user", "assistant"].includes(item.role) && text13(item.text));
+    const conversation = startingNew ? [] : records3(state.conversation).filter((item) => ["user", "assistant"].includes(item.role) && text13(item.text));
     const messages2 = conversation.length ? conversation : request ? [{ id: "original-request", role: "user", text: request }] : [];
     const progress = {
       analyze: "\u6B63\u5728\u7406\u89E3\u4F60\u7684\u76EE\u6807\u548C\u7EA6\u675F",
@@ -5704,7 +5737,8 @@ function createExperienceView(React2) {
     }
     if (state.view === "home" && !state.searching) return home();
     if (state.view === "find" && state.stage === "describe" && !busy && !state.request && !plan) return home();
-    const expertHold = Boolean(state.expert?.taskId === state.taskId && (pendingExpertRevision(state.expert, state.expertAdoption) || pendingExpertMessage(state.expertMessage, state.expertAdoption)));
+    const revisiting = state.expert?.taskId === state.taskId && state.reviewedProposal && pendingExpertRevision(state.expert, state.expertAdoption) && !pendingExpertRevision(state.expert, state.reviewedProposal) && !pendingExpertMessage(state.expertMessage, state.reviewedProposal);
+    const expertHold = !revisiting && Boolean(state.expert?.taskId === state.taskId && (pendingExpertRevision(state.expert, state.expertAdoption) || pendingExpertMessage(state.expertMessage, state.expertAdoption)));
     const executionTitle = execution ? {
       preparing: "\u6B63\u5728\u51C6\u5907",
       running: execution.kind === "create" ? "\u6B63\u5728\u521B\u5EFA" : "\u6B63\u5728\u4F7F\u7528\u65B9\u6848",
@@ -5735,33 +5769,80 @@ function createExperienceView(React2) {
       disabled: locked,
       onPick: (option) => controller.answerCreation(question.id, option)
     }) : null;
-    const revisions = new Map(records2(state.revisions).map((item) => [item.revisionId, item]));
+    const revisions = new Map(records3(state.revisions).map((item) => [item.revisionId, item]));
     let prior = revisions.get(state.revisionId);
     for (let i = 0; prior && i < revisions.size; i++) {
       prior = revisions.get(prior.parentRevisionId);
-      if (prior?.stage === "plan") break;
+      if (prior?.stage === "plan" && !prior.needsSearchRetry) break;
     }
-    const previousPlan = prior?.stage === "plan" && prior.revisionId !== state.revisionId ? prior : null;
+    const previousPlan = prior?.stage === "plan" && !prior.needsSearchRetry && prior.revisionId !== state.revisionId ? prior : null;
     const change = messages2.findLast((item) => item.role === "user" && text13(item.id).endsWith(":feedback"));
     const latestChange = text13(change?.text) || text13(state.expertAdoption?.note);
     const exchange = !isCreating && state.planExchange;
     const inputDisabled = followupBusy || expertOpening || !state.taskId;
-    const retrying = state.followupRetry?.note === text13(state.followupText).trim();
+    const retrying = !updating && state.followupRetry?.note === text13(state.followupText).trim();
     const hasDraft = Boolean(text13(state.followupText).trim());
-    const editingPlan = hasDraft && !previousOutcome && !isCreating;
+    const pendingLookup = previousOutcome || !state.plan && Boolean(state.followupRetry);
+    const editingPlan = hasDraft && !pendingLookup && !isCreating;
+    const activeAnswer = exchange && exchange.action !== "revise";
+    const delta = !previousOutcome && !isCreating && !activeAnswer && state.planChange;
+    const showDelta = delta && !editingPlan && !updating;
+    const showUndo = previousPlan && !editingPlan && !updating;
+    const changeLabel = editingPlan ? "\u4E0A\u6B21\u8C03\u6574" : "\u672C\u6B21\u8C03\u6574";
+    const added = strings2(delta?.added), removed = strings2(delta?.removed);
+    const before = Array.from(text13(delta?.before)), after = Array.from(text13(delta?.after));
+    let prefix = 0;
+    while (prefix < before.length && before[prefix] === after[prefix]) prefix++;
+    const offset = Math.max(0, prefix - 35);
+    const excerpt = (words) => words.length <= 110 ? words.join("") : (offset ? "\u2026" : "") + words.slice(offset, offset + 110).join("") + (words.length > offset + 110 ? "\u2026" : "");
+    const diff = uncertainGap && !previousOutcome && !updating && !activeAnswer && !editingPlan && (latestChange || delta) ? h("div", { className: "pf8_diff", role: "status" }, h("strong", null, "\u9700\u6C42\u5DF2\u66F4\u65B0\uFF0C\u65B9\u6848\u5F85\u6838\u5BF9")) : showDelta && !uncertainGap ? h(
+      "div",
+      { className: "pf8_diff", role: "status" },
+      h("strong", null, "\u65B9\u6848\u5DF2\u66F4\u65B0"),
+      added.length ? h("span", null, "\u65B0\u589E ", added.join("\u3001")) : null,
+      removed.length ? h("span", null, "\u79FB\u9664 ", removed.join("\u3001")) : null,
+      delta.before && delta.after && delta.before !== delta.after ? h(
+        "div",
+        { className: "pf8_compare" },
+        h("span", null, h("b", null, "\u4E4B\u524D"), excerpt(before)),
+        h("span", null, h("b", null, "\u73B0\u5728"), excerpt(after))
+      ) : null,
+      !added.length && !removed.length && !delta.after ? h("span", null, "\u6CBF\u7528\u539F\u6765\u7684\u63D2\u4EF6\u9009\u62E9") : null
+    ) : null;
+    const waiting = updating ? h(
+      "div",
+      { className: "pf8_turn_status" },
+      h(
+        "div",
+        null,
+        h("strong", { role: "status" }, progress),
+        state.turnStartedAt ? h(WaitTime, { key: state.turnStartedAt, since: state.turnStartedAt }) : null,
+        h("p", null, short2(state.followupText, 100))
+      ),
+      button2("\u505C\u6B62", () => controller.cancel(), { className: "pf8_btn pf8_sm" })
+    ) : null;
+    const retryHint = pendingLookup && !updating && !inputDisabled ? h(
+      "p",
+      { className: "pf8_inline_error", role: state.error ? "alert" : "status" },
+      state.error?.startsWith("\u672C\u6B21\u63D2\u4EF6\u6765\u6E90\u641C\u7D22\u672A\u5B8C\u6210") ? "\u6CA1\u80FD\u67E5\u5B8C\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u540E\u91CD\u8BD5\u3002" : state.error || "\u4E0A\u6B21\u67E5\u627E\u672A\u5B8C\u6210\uFF0C\u4FEE\u6539\u5DF2\u4FDD\u5B58\u3002",
+      previousOutcome ? "\u5F53\u524D\u4ECD\u662F\u4E0A\u4E00\u7248\u3002" : ""
+    ) : null;
     const followup = !state.taskId || execution || expertHold ? null : h(
       "form",
       {
         className: "pf8_turn",
         onSubmit: submitFollowup,
+        ref: turnRef,
         "aria-label": "\u8C03\u6574\u5F53\u524D\u65B9\u6848"
       },
-      !isCreating && (previousPlan || latestChange) ? h(
+      waiting,
+      diff,
+      !updating && !isCreating && (previousPlan || latestChange) ? h(
         "div",
         { className: "pf8_change" },
-        !previousOutcome && latestChange ? h("span", null, editingPlan ? "\u4E0A\u6B21\u8C03\u6574 \xB7 " : "\u672C\u6B21\u8C03\u6574 \xB7 ", latestChange) : null,
-        previousPlan && !editingPlan ? button2(
-          previousOutcome ? "\u56DE\u5230\u4E0A\u4E00\u7248" : "\u64A4\u56DE\u8FD9\u6B21\u4FEE\u6539",
+        !activeAnswer && !pendingLookup && latestChange && (uncertainGap || !showDelta || !delta.after) ? h("span", null, changeLabel + " \xB7 ", short2(latestChange, 120)) : null,
+        showUndo ? button2(
+          pendingLookup || uncertainGap ? "\u56DE\u5230\u4E0A\u4E00\u7248" : activeAnswer ? "\u64A4\u56DE\u4E0A\u6B21\u65B9\u6848\u4FEE\u6539" : "\u64A4\u56DE\u8FD9\u6B21\u4FEE\u6539",
           () => controller.openTask(state.taskId, previousPlan.revisionId),
           {
             className: "pf8_lk",
@@ -5770,21 +5851,23 @@ function createExperienceView(React2) {
           }
         ) : null
       ) : null,
-      exchange ? h(
+      !updating && exchange && (activeAnswer || !editingPlan && !uncertainGap) ? h(
         "div",
         { className: "pf8_answer", role: "status" },
-        exchange.action !== "revise" ? h("p", { className: "pf8_fine" }, exchange.question) : null,
+        activeAnswer ? h("p", { className: "pf8_fine", title: exchange.question }, short2(exchange.question, 120)) : null,
         h("p", null, exchange.reply),
-        exchange.action !== "revise" ? h("span", { className: "pf8_fine" }, "\u65B9\u6848\u672A\u6539\u52A8") : null
+        activeAnswer ? h("span", { className: "pf8_fine" }, "\u65B9\u6848\u672A\u6539\u52A8") : null
       ) : null,
       editingPlan && !inputDisabled && state.error ? h(
         "p",
-        { className: "pf8_inline_error", role: "status" },
-        "\u672C\u6B21\u8865\u5145\u6CA1\u6709\u751F\u6548\u3002\u539F\u65B9\u6848\u672A\u53D8\uFF0C\u4F60\u53EF\u4EE5\u4FEE\u6539\u540E\u518D\u53D1\uFF0C\u4E5F\u53EF\u4EE5\u76F4\u63A5\u91CD\u8BD5\u3002"
-      ) : null,
+        { className: "pf8_inline_error", role: state.error ? "alert" : "status" },
+        "\u672C\u6B21\u8865\u5145\u6CA1\u6709\u751F\u6548\u3002",
+        state.error,
+        " \u539F\u65B9\u6848\u672A\u53D8\uFF0C\u53EF\u4EE5\u4FEE\u6539\u540E\u518D\u53D1\u3002"
+      ) : retryHint,
       h(
         "div",
-        { className: "pf8_turn_field" },
+        { className: "pf8_turn_field", hidden: updating },
         h("textarea", {
           id: "pfv_followup_input",
           "aria-label": "\u8865\u5145\u9700\u6C42",
@@ -5792,7 +5875,7 @@ function createExperienceView(React2) {
           maxLength: 1500,
           rows: 1,
           disabled: inputDisabled,
-          placeholder: isCreating ? "\u8865\u5145\u6216\u8C03\u6574\u8FD9\u4EFD\u521B\u5EFA\u65B9\u6848" : "\u95EE\u95EE\u8FD9\u4EFD\u65B9\u6848\uFF0C\u6216\u8BF4\u8BF4\u60F3\u6539\u54EA\u91CC",
+          placeholder: isCreating ? "\u8865\u5145\u6216\u8C03\u6574\u8FD9\u4EFD\u521B\u5EFA\u65B9\u6848" : "\u4FEE\u6539\u65B9\u6848\uFF0C\u6216\u95EE\u95EE\u8FD9\u4EFD\u65B9\u6848",
           onChange: (event) => controller.setFollowup(event.target.value),
           onKeyDown: shortcut
         }),
@@ -5800,14 +5883,14 @@ function createExperienceView(React2) {
           className: "pf8_lk",
           "aria-label": "\u6E05\u7A7A\u8FD9\u6B21\u8F93\u5165"
         }) : null,
-        h(
+        !hasDraft && pendingLookup && state.followupRetry?.note ? button2("\u6062\u590D\u8865\u5145", () => controller.setFollowup(state.followupRetry.note), { className: "pf8_lk" }) : h(
           "button",
           {
             type: "submit",
             className: "pf8_btn pf8_sm",
             disabled: inputDisabled || !modelReady || !hasDraft
           },
-          retrying ? "\u91CD\u8BD5\u67E5\u627E" : isCreating ? "\u66F4\u65B0\u65B9\u6848" : "\u53D1\u9001"
+          retrying ? state.error ? "\u91CD\u8BD5\u67E5\u627E" : "\u7EE7\u7EED\u67E5\u627E" : isCreating ? "\u66F4\u65B0\u65B9\u6848" : "\u53D1\u9001"
         )
       ),
       !modelReady && state.bootstrapLoaded ? h("p", { className: "pfv_hint" }, "\u6A21\u578B\u5C1A\u672A\u914D\u7F6E\uFF0C\u5DF2\u6709\u8BB0\u5F55\u4ECD\u53EF\u67E5\u770B\u3002") : null
@@ -5834,7 +5917,7 @@ function createExperienceView(React2) {
         "\u672C\u6B21\u8981\u4FDD\u7559\u7684\u8865\u5145\uFF08\u6700\u591A 1500 \u5B57\uFF09",
         h("textarea", { value: state.expertMessage.note, disabled: followupBusy, onChange: (event) => controller.editExpertMessage(event.target.value) })
       ) : state.expertMessage?.note && state.expertMessage.note !== expertPlan.summary ? paragraph("\u4F60\u7684\u8865\u5145\uFF1A" + state.expertMessage.note) : null,
-      records2(expertPlan.plugins).length ? h("ul", { className: "pfv_expert_plugins" }, ...records2(expertPlan.plugins).map((item, index) => h("li", { key: index }, h("strong", null, text13(item.name)), text13(item.reason) ? h("span", null, ` \u2014 ${text13(item.reason)}`) : null))) : null,
+      records3(expertPlan.plugins).length ? h("ul", { className: "pfv_expert_plugins" }, ...records3(expertPlan.plugins).map((item, index) => h("li", { key: index }, h("strong", null, text13(item.name)), text13(item.reason) ? h("span", null, ` \u2014 ${text13(item.reason)}`) : null))) : null,
       strings2(expertPlan.steps).length ? h("ol", { className: "pfv_expert_steps" }, ...strings2(expertPlan.steps).map((step, index) => h("li", { key: index }, step))) : null,
       strings2(expertPlan.limits).length ? disclosure("\u9650\u5236\u4E0E\u5F85\u6838\u5B9E", list3(strings2(expertPlan.limits))) : null,
       h("p", { className: "pfv_hint" }, "\u539F\u65B9\u6848\u5DF2\u6682\u505C\u3002\u4E13\u5BB6\u5EFA\u8BAE\u4E0D\u4EE3\u8868\u63D2\u4EF6\u5DF2\u5B89\u88C5\u6216\u5DF2\u9A8C\u8BC1\u3002\u66F4\u65B0\u65B9\u6848\u4E0D\u4F1A\u5B89\u88C5\u6216\u6267\u884C\u3002"),
@@ -5865,12 +5948,12 @@ function createExperienceView(React2) {
     const canAct = !followupBusy && !previousOutcome && !hasDraft && Boolean(state.taskId) && modelReady;
     const workspacePending = state.workspacePhase != null && state.workspacePhase !== "ready";
     const workspaceStatus = workspacePending ? h("p", { className: "pfv_hint", role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u5DE5\u4F5C\u533A\uFF0C\u51C6\u5907\u597D\u540E\u5373\u53EF\u5F00\u59CB\u3002") : null;
-    const completed = records2(state.feedback).findLast((entry) => entry.type === "result" && entry.revisionId === state.revisionId)?.outcome === "complete";
+    const completed = records3(state.feedback).findLast((entry) => entry.type === "result" && entry.revisionId === state.revisionId)?.outcome === "complete";
     const showActions = !completed && !reviewExpert && !expertOpening && !executionActive && !execution?.canContinue && execution?.phase !== "completed";
     const capabilityMap = () => {
       if (!plan) return null;
-      const selected = records2(outcome.candidates).filter((candidate) => items8(plan.pluginIds).includes(candidate.id));
-      const gaps = plan.kind === "hybrid" ? records2(plan.gaps).filter((gap) => text13(gap.capability)) : [];
+      const selected = records3(outcome.candidates).filter((candidate) => items8(plan.pluginIds).includes(candidate.id));
+      const gaps = plan.kind === "hybrid" ? records3(plan.gaps).filter((gap) => text13(gap.capability)) : [];
       if (!selected.length && !gaps.length && plan.kind !== "native") return null;
       return h(
         "section",
@@ -5884,7 +5967,7 @@ function createExperienceView(React2) {
             { className: "pfv_capability_item pfv_capability_reuse", "data-capability-kind": "reuse" },
             h("span", { className: "pfv_capability_kind" }, "\u8BA1\u5212\u590D\u7528"),
             h("ul", { className: "pfv_reuse_list" }, ...selected.map((candidate) => {
-              const responsibilities = unique(records2(plan.steps).filter((step) => step.owner === candidate.id).map((step) => text13(step.capability)));
+              const responsibilities = unique(records3(plan.steps).filter((step) => step.owner === candidate.id).map((step) => text13(step.capability)));
               return h(
                 "li",
                 { key: candidate.id },
@@ -5908,9 +5991,7 @@ function createExperienceView(React2) {
     };
     const searchedAt = text13(discovery?.searchedAt) || text13(outcome?.searchedAt);
     const understanding = !startingNew && !execution ? text13(outcome.intent?.goal) : "";
-    const hasLiveSource = [...records2(discovery?.sources), ...records2(discovery?.sourceCoverage)].some((source) => ["live", "cached"].includes(text13(source.status)));
-    const uncertainGap = Boolean(plan) && plan.kind === "gap" && (Boolean(health?.incomplete) || !hasLiveSource);
-    const showFindCard = startingNew || !plan && Boolean(busy);
+    const showFindCard = startingNew || !plan && Boolean(busy) && !updating;
     const needsCreation = plan?.kind === "gap" || plan?.kind === "hybrid";
     const v8Action = (action) => h("button", {
       key: action.label,
@@ -5945,7 +6026,7 @@ function createExperienceView(React2) {
     };
     const selectedPluginFacts = () => {
       const selected = new Set(items8(plan?.pluginIds));
-      const chosen = records2(outcome?.candidates).filter((c) => selected.has(c.id));
+      const chosen = records3(outcome?.candidates).filter((c) => selected.has(c.id));
       const names = chosen.map(pluginDescription);
       const access = chosen.flatMap((c) => [
         ...strings2(c.permissions),
@@ -5974,7 +6055,7 @@ function createExperienceView(React2) {
           body: hybridInstallCopy(items8(plan?.pluginIds).length),
           facts: [
             ...selectedPluginFacts(),
-            records2(plan?.gaps).length ? { label: "\u5F85\u8865\u80FD\u529B", value: records2(plan.gaps).map((g) => text13(g.capability)).filter(Boolean).join("\u3001") } : null,
+            records3(plan?.gaps).length ? { label: "\u5F85\u8865\u80FD\u529B", value: records3(plan.gaps).map((g) => text13(g.capability)).filter(Boolean).join("\u3001") } : null,
             planSavings?.confirmFact ? { label: "\u9884\u8BA1\u8282\u7701", value: planSavings.confirmFact } : null
           ].filter(Boolean),
           showWorkspacePicker: true,
@@ -6001,8 +6082,16 @@ function createExperienceView(React2) {
       };
     };
     const solutionCard = () => {
-      const primaryChoice = primaryAction();
-      const secondary = !nativeOnly && (!needsCreation || uncertainGap) ? { label: "\u521B\u5EFA\u81EA\u5DF1\u7684\u63D2\u4EF6", onClick: () => controller.startCreation(), disabled: !canAct } : null;
+      const primaryChoice = revisiting ? {
+        label: "\u6309\u539F\u9700\u6C42\u91CD\u65B0\u67E5\u627E",
+        primary: true,
+        disabled: !canAct,
+        onClick: () => {
+          controller.setFollowup("\u6CBF\u7528\u5F53\u524D\u8FD9\u4E00\u7248\u7684\u9700\u6C42\uFF0C\u91CD\u65B0\u67E5\u627E\u65B9\u6848\u3002");
+          return controller.submitFollowup();
+        }
+      } : primaryAction();
+      const secondary = !revisiting && !nativeOnly && (!needsCreation || uncertainGap) ? { label: "\u521B\u5EFA\u81EA\u5DF1\u7684\u63D2\u4EF6", onClick: () => controller.startCreation(), disabled: !canAct } : null;
       const actions = showActions && (!nativeOnly || plan.kind === "native") ? [primaryChoice, secondary].filter(Boolean) : [];
       return planSurface.solution({
         request,
@@ -6015,14 +6104,14 @@ function createExperienceView(React2) {
         installedPlugins: state.installedPlugins,
         followup,
         savings: showActions ? planSavings : null,
-        note: actions.length && actionNote(primaryChoice.label) ? actionNote(primaryChoice.label) : ""
+        note: revisiting && actions.length ? "\u5DF2\u56DE\u5230\u65E7\u65B9\u6848\u3002\u53EF\u4EE5\u7EE7\u7EED\u63D0\u95EE\u6216\u4FEE\u6539\uFF0C\u4F7F\u7528\u524D\u9700\u91CD\u65B0\u67E5\u627E\u3002" : actions.length && actionNote(primaryChoice.label) ? actionNote(primaryChoice.label) : ""
       });
     };
-    const ownerLabel = (owner) => owner === "dsh" ? "DSH" : owner === "create" ? "\u5F85\u8865\u9F50\u7684\u80FD\u529B" : owner === "human" ? "\u9700\u8981\u4F60\u63D0\u4F9B" : records2(outcome.candidates).find((item) => item.id === owner)?.name || text13(owner);
+    const ownerLabel = (owner) => owner === "dsh" ? "DSH" : owner === "create" ? "\u5F85\u8865\u9F50\u7684\u80FD\u529B" : owner === "human" ? "\u9700\u8981\u4F60\u63D0\u4F9B" : records3(outcome.candidates).find((item) => item.id === owner)?.name || text13(owner);
     const afterCard = () => {
       if (!plan || execution) return null;
       const limits = prerequisites(plan, outcome.candidates);
-      const steps = records2(plan.steps);
+      const steps = records3(plan.steps);
       const capabilities = capabilityMap();
       return h(
         React2.Fragment,
@@ -6090,13 +6179,13 @@ function createExperienceView(React2) {
       actions: [{ label: "\u505C\u6B62", onClick: () => controller.cancel(), disabled: false }]
     });
     const emptyCard = () => {
-      const actions = state.intent || request ? [retryAction()] : [];
+      const actions = !state.followupRetry && (state.intent || request) ? [retryAction()] : [];
       return h(
         "article",
         { className: "pf8_card" },
         text13(request) ? h("p", { className: "pf8_q" }, "\u4F60\u8BF4\uFF1A", h("b", null, `\u300C${short2(request, 120)}\u300D`)) : null,
         h("h1", { className: "pf8_verdict" }, "\u7EE7\u7EED\u67E5\u627E\u65B9\u6848"),
-        h("p", { className: "pf8_why" }, "\u4E0A\u6B21\u67E5\u627E\u8FD8\u6CA1\u8D70\u5B8C\uFF0C\u9700\u6C42\u5DF2\u7ECF\u7559\u7740\uFF0C\u53EF\u4EE5\u5728\u8FD9\u91CC\u63A5\u7740\u6765\u3002"),
+        !state.followupRetry ? h("p", { className: "pf8_why" }, "\u4E0A\u6B21\u67E5\u627E\u8FD8\u6CA1\u8D70\u5B8C\uFF0C\u9700\u6C42\u5DF2\u7ECF\u7559\u7740\uFF0C\u53EF\u4EE5\u5728\u8FD9\u91CC\u63A5\u7740\u6765\u3002") : null,
         followup,
         actions.length ? h("div", { className: "pf8_acts" }, ...actions.map(v8Action)) : null
       );
@@ -6106,7 +6195,7 @@ function createExperienceView(React2) {
       health,
       discovery,
       followup,
-      actions: [
+      actions: updating || previousOutcome || hasDraft ? [] : [
         retryAction(),
         plan && !nativeOnly ? { label: "\u521B\u5EFA\u81EA\u5DF1\u7684\u63D2\u4EF6", onClick: () => controller.startCreation(), disabled: !canAct } : null
       ].filter(Boolean),
@@ -6177,7 +6266,7 @@ function createExperienceView(React2) {
         disclosure(`\u7F16\u8F91${group.title}`, h("div", { className: "pfv_block_editor" }, ...group.fields.map(([key, label]) => h("label", { key, className: "pfv_field", htmlFor: `pfv_field_${key}` }, label, h("textarea", { id: `pfv_field_${key}`, "aria-label": label, value: text13(blueprint[key]), maxLength: 4e3, disabled: locked, onChange: (event) => controller.editCreation({ blueprint: { [key]: event.target.value } }) })))), { key: `edit-${index}`, className: "pfv_disclosure pfv_edit_block" })
       )),
       paragraph(creation.reuseAssessment),
-      list3(records2(creation.candidateDecisions).map((item) => `${records2(state.candidates).find((candidate) => candidate.id === item.pluginId)?.name || item.pluginId}\uFF1A${text13(item.reason)}`)),
+      list3(records3(creation.candidateDecisions).map((item) => `${records3(state.candidates).find((candidate) => candidate.id === item.pluginId)?.name || item.pluginId}\uFF1A${text13(item.reason)}`)),
       h("label", { className: "pfv_field", htmlFor: "pfv_assumptions" }, "\u5047\u8BBE\uFF0C\u6BCF\u884C\u4E00\u9879", h("textarea", { id: "pfv_assumptions", value: items8(form?.assumptions || creation.assumptions).filter((item) => typeof item === "string").join("\n"), maxLength: 6e3, disabled: locked, onChange: (event) => controller.editCreation({ assumptions: event.target.value.split("\n") }) })),
       state.creationDirty ? button2("\u4FDD\u5B58\u8349\u7A3F", () => controller.updateCreation(), { disabled: locked }) : null
     ));
@@ -6359,7 +6448,7 @@ function createExperienceView(React2) {
           )
         ),
         previousOutcome ? h("p", { className: "pf8_prev" }, "\u4E0A\u4E00\u7248\u65B9\u6848", h("span", { className: "pf8_tag" }, revisionLabel)) : null,
-        !startingNew && !execution && !showFindCard ? statusLine : null,
+        !startingNew && !execution && !showFindCard && !(updating && followup) ? statusLine : null,
         !execution && !showFindCard && (isCreating || !uncertainGap) ? sourceNotice : null,
         h("div", { className: "pf8_body", "aria-busy": Boolean(followupBusy) }, body),
         startingNew ? null : evidence
@@ -7128,12 +7217,29 @@ var v8Css = `
 .pf_v8 .pf8_turn { margin: 22px 0 0; min-width: 0; }
 .pf_v8 .pf8_inline_error { margin: 8px 0; font-size: 14px; line-height: 1.6; color: var(--dsw-alias-state-warn-primary, var(--ink)); }
 .pf_v8 .pf8_turn_field { display: flex; min-width: 0; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--subtle); }
+.pf_root.pf_v2:has(.pf8_turn .pf8_inline_error[role="alert"]) > .pf_inner > .pf_banner.pf_error { display: none; }
+.pf_v8 .pf8_turn_field[hidden] { display: none; }
+.pf_v8 .pf8_turn_status, .pf_v8 .pf8_diff { display: flex; gap: 6px 16px; align-items: baseline; flex-wrap: wrap; padding: 12px 15px; background: var(--subtle); border-left: 3px solid var(--have); font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
+.pf_v8 .pf8_turn_status { align-items: center; flex-wrap: nowrap; }
+.pf_v8 .pf8_turn_status > div { flex: 1 1 auto; min-width: 0; }
+.pf_v8 .pf8_turn_status p { color: var(--ink2); }
+.pf_v8 .pf8_turn_status button { flex: none; }
+.pf_v8 .pf8_diff { margin-bottom: 8px; }
+.pf_v8 .pf8_compare { display: grid; gap: 4px; flex: 1 0 100%; min-width: 0; }
+.pf_v8 .pf8_compare > span { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 12px; }
+.pf_v8 .pf8_compare > span:first-child { color: var(--ink3); }
+.pf_v8 .pf8_compare b { font-weight: 500; }
+.pf_v8 .pf8_plan_parts { margin-top: 6px; color: var(--ink2); font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
+.pf_v8 .pf8_card .pf8_plan_reason { margin: 22px 0 0; max-width: none; }
+.pf_v8 .pf8_turn:has(.pf8_turn_status, .pf8_inline_error) ~ .pf8_acts, .pf_v8 .pf8_turn:has(.pf8_turn_status, .pf8_inline_error) ~ .pf8_next { display: none; }
 .pf_v8 .pf8_turn_field:focus-within { border-color: var(--ink3); }
 .pf_v8 .pf8_turn_field textarea { flex: 1 1 0; width: 0; min-width: 0; min-height: 26px; max-height: 168px; height: auto; field-sizing: content; resize: vertical; padding: 2px 0; border: 0; outline: 0; border-radius: 0; background: transparent; color: var(--ink); font: 14px/1.6 var(--sans); }
 .pf_v8 .pf8_turn_field textarea:focus { box-shadow: none; }
 .pf_v8 .pf8_turn_field button { flex: none; }
 .pf_v8 .pf8_change { display: flex; align-items: baseline; gap: 6px 16px; flex-wrap: wrap; font-size: 14px; line-height: 1.6; margin-bottom: 8px; }
 .pf_v8 .pf8_change span { flex: 1 1 200px; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pf_v8 .pf8_card:has(.pf8_turn) .pf8_verdict { text-wrap: balance; }
+.pf_v8 .pf8_answer:has(.pf8_fine) { padding: 10px 14px; background: var(--subtle); border-left: 3px solid var(--ink3); }
 .pf_v8 .pf8_answer { overflow-wrap: anywhere; white-space: pre-wrap; font-size: 14px; margin: 10px 0; line-height: 1.6; }
 .pf_v8 .pf8_answer p { margin: 4px 0; }
 .pf_v8 .pf8_turn + .pf8_acts { margin-top: 16px; }
@@ -7464,7 +7570,7 @@ dialog.pf8_dialog::backdrop { background: rgba(15, 17, 21, .42); }
 .pf_v8 .pf8_plan_hero_l { flex: 1 1 0; min-width: 0; }
 .pf_v8 .pf8_plan_iso_box { flex: none; display: flex; align-items: center; justify-content: center; padding: 12px 16px; border-radius: 18px; background: var(--subtle); border: 1px solid var(--line); }
 .pf_v8 .pf8_plan_iso_box .pf8_iso_stack { width: auto; height: auto; margin: 0; }
-@container finder (max-width: 600px) { .pf_v8 .pf8_plan_hero { flex-direction: column; align-items: flex-start; } }
+@container finder (max-width: 600px) { .pf_v8 .pf8_plan_hero { flex-direction: column; align-items: flex-start; } .pf_v8 .pf8_card:has(.pf8_turn) .pf8_plan_iso_box { display: none; } }
 .pf_v8 .pf8_blk_top .pf8_blk_iso { --h: 20px; margin: 0; }
 .pf_v8 .pf8_rej_sym { color: var(--ink3); font-size: 13px; text-align: center; }
 /* Override client-style .pf_root textarea { min-height: 94px } so the merged home bar stays sleek */
@@ -9819,17 +9925,25 @@ function createFinderController(ctx, options = {}) {
     }
     publish({ planExchange: value });
   };
-  const readFollowupRecovery = (taskId, revisionId) => {
+  const readFollowupRecovery = (workflow) => {
+    const { taskId, revisionId } = workflow;
+    const saved = workflow.conversation?.find?.((entry) => entry.revisionId === revisionId && entry.id === revisionId + ":feedback" && entry.role === "user");
+    const restore = () => {
+      const note = text15(saved?.text).trim();
+      if (!note || note.length > 1500) return {};
+      const draft = readFollowup(taskId, revisionId);
+      return { followupText: draft.followupText || note, followupRetry: { taskId, revisionId, note } };
+    };
     const key = followupKey(taskId, revisionId) + ".recovery";
     try {
       const raw = followupRecovery.has(key) ? followupRecovery.get(key) : draftStorage?.getItem(key);
-      if (!raw) return {};
+      if (!raw) return restore();
       if (typeof raw !== "string" || raw.length > 1e6) throw new Error("invalid");
       const value = JSON.parse(raw);
       if (value.retry?.taskId !== taskId || value.retry.revisionId !== revisionId || typeof value.retry.note !== "string" || !value.retry.note.trim() || value.retry.note.length > 1500 || value.outcome && !validSavedWorkflow({ ...value.outcome, stage: "plan" })) throw new Error("invalid");
       return { followupRetry: value.retry, pendingOutcome: value.outcome || null };
     } catch {
-      return { followupWarning: "\u4E0A\u6B21\u67E5\u627E\u7684\u6062\u590D\u8BB0\u5F55\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\uFF0C\u5DF2\u4FDD\u5B58\u7684\u4EFB\u52A1\u7248\u672C\u4ECD\u4FDD\u7559\u3002" };
+      return { ...restore(), followupWarning: "\u4E0A\u6B21\u67E5\u627E\u7684\u6062\u590D\u8BB0\u5F55\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\uFF0C\u5DF2\u4FDD\u5B58\u7684\u4EFB\u52A1\u7248\u672C\u4ECD\u4FDD\u7559\u3002" };
     }
   };
   const saveFollowupRecovery = (retry, outcome) => {
@@ -10042,6 +10156,8 @@ function createFinderController(ctx, options = {}) {
       handoff: workflow.handoff ?? null,
       conversation: Array.isArray(workflow.conversation) ? workflow.conversation.filter((item) => item && ["user", "assistant"].includes(item.role) && typeof item.text === "string" && typeof item.revisionId === "string").slice(-600) : [],
       executions: Array.isArray(workflow.executions) ? workflow.executions : [],
+      planChange: workflow.planChange ?? null,
+      reviewedProposal: workflow.reviewedProposal ?? null,
       expertAdoption: workflow.expertAdoption ?? null,
       ...changed ? { execution: null, executionReference: null, scopeChange: "" } : {},
       creation: workflow.creation ?? null,
@@ -10052,7 +10168,7 @@ function createFinderController(ctx, options = {}) {
       creatorHandoff: workflow.creatorHandoff ?? null,
       origin: workflow.origin ?? null,
       modelLabel: text15(workflow.model?.label) || state.modelLabel,
-      ...changed ? { feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, pendingCreatorRecord: null, followupRetry: null, pendingOutcome: null, planExchange: readExchange(workflow.taskId, workflow.revisionId), ...readFollowup(workflow.taskId, workflow.revisionId), ...workflow.stage === "understand" ? readFollowupRecovery(workflow.taskId, workflow.revisionId) : {} } : {},
+      ...changed ? { feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, pendingCreatorRecord: null, followupRetry: null, pendingOutcome: null, planExchange: readExchange(workflow.taskId, workflow.revisionId), ...readFollowup(workflow.taskId, workflow.revisionId), ...workflow.stage === "understand" ? readFollowupRecovery(workflow) : {} } : {},
       pendingCreatorRecord: recoveryFor(workflow),
       ...extra
     });
@@ -10070,7 +10186,7 @@ function createFinderController(ctx, options = {}) {
     if (!validSavedWorkflow(value?.workflow)) throw handoffFailure("\u672C\u673A\u65B9\u6848\u683C\u5F0F\u65E0\u6CD5\u6062\u590D\uFF0C\u5F53\u524D\u5185\u5BB9\u5DF2\u4FDD\u7559\u3002");
     applyWorkflow(value.workflow, { ...historyPatch(value), ...extra });
   };
-  const blank = () => ({ communityEntryId: null, execution: null, executionReference: null, executions: [], conversation: [], planExchange: null, followupText: "", followupWarning: "", followupPending: false, followupRetry: null, pendingOutcome: null, scenarioSeed: "", creation: null, creationForm: null, creationDirty: false, localOnly: false, creatorAttempts: [], creatorHandoff: null, pendingCreatorRecord: null, stage: "describe", request: "", intent: null, plan: null, candidates: [], discovery: null, warnings: [], workspaceId: "", feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, storageWarning: "", taskId: null, revisionId: null, revisionNumber: null, revisions: [], feedback: [], handoff: null, origin: null, restoredFrom: "", view: "find" });
+  const blank = () => ({ reviewedProposal: null, planChange: null, communityEntryId: null, execution: null, executionReference: null, executions: [], conversation: [], planExchange: null, followupText: "", followupWarning: "", followupPending: false, followupRetry: null, pendingOutcome: null, scenarioSeed: "", creation: null, creationForm: null, creationDirty: false, localOnly: false, creatorAttempts: [], creatorHandoff: null, pendingCreatorRecord: null, stage: "describe", request: "", intent: null, plan: null, candidates: [], discovery: null, warnings: [], workspaceId: "", feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, storageWarning: "", taskId: null, revisionId: null, revisionNumber: null, revisions: [], feedback: [], handoff: null, origin: null, restoredFrom: "", view: "find" });
   const clearStoredWorkflow = () => run("reset", "reset", identity3(), (value) => {
     if (value?.cleared !== true) throw handoffFailure("\u5F00\u59CB\u65B0\u9700\u6C42\u5C1A\u672A\u786E\u8BA4\uFF0C\u5F53\u524D\u65B9\u6848\u5DF2\u4FDD\u7559\uFF0C\u8BF7\u91CD\u8BD5\u3002");
     const shouldClear = resetRevision === draftRevision;
@@ -10340,9 +10456,10 @@ function createFinderController(ctx, options = {}) {
     }
   };
   const expertKey = (expert) => "dsh.plugin-finder.expert-message." + expert.taskId + "." + expert.sessionId;
-  const expertPending = () => {
+  const expertPending = (discussion = false) => {
     if (state.expertPhase === "opening") return true;
     const pending = state.expert?.taskId === state.taskId && (pendingExpertRevision(state.expert, state.expertAdoption) || pendingExpertMessage(state.expertMessage, state.expertAdoption));
+    if (discussion && state.reviewedProposal && pendingExpertRevision(state.expert, state.expertAdoption) && !pendingExpertRevision(state.expert, state.reviewedProposal) && !pendingExpertMessage(state.expertMessage, state.reviewedProposal)) return false;
     if (pending) publish({ error: "\u5BF9\u8BDD\u91CC\u6709\u65B0\u7684\u8865\u5145\uFF0C\u8BF7\u5148\u6838\u5BF9\u6700\u65B0\u65B9\u6848\u3002" });
     return Boolean(pending);
   };
@@ -10564,7 +10681,7 @@ function createFinderController(ctx, options = {}) {
         publish({ error: "\u8BF7\u5199\u4E0B\u5E0C\u671B\u8C03\u6574\u7684\u5730\u65B9\uFF0C\u6700\u591A 1500 \u5B57\u3002" });
         return false;
       }
-      if (!expertRevision && expertPending()) return false;
+      if (!expertRevision && expertPending(true)) return false;
       const source = identity3();
       const edits = !expertRevision && state.view === "create" && state.creation ? JSON.parse(JSON.stringify(state.creationForm)) : null;
       const previous = state.pendingOutcome || (state.plan ? { request: state.request, plan: state.plan, intent: state.intent, candidates: state.candidates, discovery: state.discovery, warnings: state.warnings, creation: state.creation, revisionNumber: state.revisionNumber } : null);
@@ -10572,7 +10689,7 @@ function createFinderController(ctx, options = {}) {
       const generation = ++searchGeneration;
       const current = () => !closed && generation === searchGeneration && state.taskId === source.taskId;
       const draftKeys = [source];
-      publish({ followupPending: true, pendingOutcome: previous, error: "", notice: "" });
+      publish({ followupPending: true, turnStartedAt: Date.now(), pendingOutcome: previous, error: "", notice: "" });
       try {
         if (edits) {
           const success = await run("creation-refine", "creation-refine", { ...source, feedback: note, ...edits, assumptions: edits.assumptions.map((value) => value.trim()).filter(Boolean).map((value) => value.slice(0, 1e3)), answers: edits.answers.filter((value) => value.answer.trim()) }, (value) => {
@@ -11043,7 +11160,7 @@ function createFinderController(ctx, options = {}) {
         publish({ error: "\u8BF7\u8865\u5168\u76EE\u6807\u548C\u81F3\u5C11\u4E00\u9879\u6240\u9700\u80FD\u529B\u3002" });
         return Promise.resolve(false);
       }
-      publish({ intent });
+      publish({ intent, ...!state.followupPending ? { turnStartedAt: Date.now() } : {} });
       return run("recommend", "recommend", { intent, ...identity3() }, (value) => {
         if (value?.workflow) {
           ensureResponseIdentity(value);

@@ -275,7 +275,8 @@ export function createPlanSurface(React) {
       ? h('div', { className: 'pf8_plan_hero' },
         h('div', { className: 'pf8_plan_hero_l' },
           h('h1', { className: 'pf8_verdict' }, text(plan?.title) || types[0] || '这份方案'),
-          text(plan?.rationale) ? h('p', { className: 'pf8_why' }, text(plan.rationale)) : null),
+          followup ? (blocks.length ? h('p', { className: 'pf8_plan_parts' }, blocks.map(block => text(block.name)).filter(Boolean).join(' + ')) : null)
+            : text(plan?.rationale) ? h('p', { className: 'pf8_why' }, text(plan.rationale)) : null),
         h('div', { className: 'pf8_plan_iso_box', 'aria-hidden': 'true' },
           h(IsoStack, { blocks, planKind: plan?.kind, loop: true })))
       : h(React.Fragment, null,
@@ -290,6 +291,11 @@ export function createPlanSurface(React) {
         ? h('p', { className: 'pf8_q pf8_under' }, '我的理解：', h('b', null, text(understanding)))
         : null,
       heroHead,
+      followup,
+      actions.length ? h('div', { className: 'pf8_acts' }, ...actions.filter(action => action && text(action.label)).map(actionButton)) : null,
+      text(note) ? h('p', { className: 'pf8_next' }, text(note)) : null,
+      followup && !compact && !embedded && text(plan?.rationale)
+        ? h('p', { className: 'pf8_why pf8_plan_reason' }, text(plan.rationale)) : null,
       blocks.length ? h('div', { className: 'pf8_fit_wrap' }, h('div', { className: 'pf8_fit' }, ...blockChildren)) : null,
       blueprintRows.length ? h('dl', { className: 'pf8_blueprint' },
         ...blueprintRows.map(([label, value]) => h('div', { key: label, className: 'pf8_bp_row' }, h('dt', null, label), h('dd', null, value)))) : null,
@@ -300,9 +306,6 @@ export function createPlanSurface(React) {
         ].filter(Boolean)))
         : numberLine ? h('p', { className: 'pf8_count' }, numberLine) : null,
       !compact && !embedded && savings ? savingsStrip(savings) : null,
-      followup,
-      actions.length ? h('div', { className: 'pf8_acts' }, ...actions.filter(action => action && text(action.label)).map(actionButton)) : null,
-      text(note) ? h('p', { className: 'pf8_next' }, text(note)) : null,
       tag ? h('p', { className: 'pf8_fine' }, h('span', { className: 'pf8_tag' }, tag)) : null,
       rejected.length ? h('details', { className: 'pf8_disclosure pf8_rejected' },
         h('summary', null, '查看其他候选（' + rejected.length + '）'),

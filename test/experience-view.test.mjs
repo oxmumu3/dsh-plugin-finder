@@ -679,3 +679,83 @@ test('home renders quiet GitHub colophon footer with GitHub, Releases, and Issue
     ['https://github.com/oxmumu3/dsh-plugin-finder/issues', '_blank', 'noopener noreferrer'],
   ]);
 });
+
+test('while refining or resuming a saved search, the single stop button and phase replace submit in place', () => {
+  const note = '请改成每人单独记录';
+  for (const mode of ['refine', 'recommend']) {
+    const { view, calls } = render(fixture({
+      followupText: note, followupPending: true, busy: mode,
+      ...(mode === 'recommend' ? { plan: null, pendingOutcome: fixture(), followupRetry: { note } } : {}),
+    }), { busy: true });
+    const form = byLabel(view, '调整当前方案');
+    assert.match(content(form), mode === 'recommend' ? /正在查找/ : /正在理解/);
+    assert.ok(content(form).includes(note));
+    assert.doesNotMatch(content(view), /重试查找|继续查找|回到上一版/);
+    assert.equal(nodes(view).filter(n => n.type === 'button' && content(n) === '停止').length, 1);
+    button(form, '停止').props.onClick();
+    assert.deepEqual(calls, [['cancel']]);
+  }
+});
+
+test('only a failed search says retry, restored edits can continue and obsolete actions cannot run', () => {
+  const note = '三个人分开记账';
+  for (const error of ['', '来源暂时不可用']) {
+    const {view} = render(fixture({ plan: null, pendingOutcome: fixture(), error,
+      followupText: note, followupRetry: {note} }));
+    const form = byLabel(view,'调整当前方案');
+    assert.equal(button(form, error ? '重试查找' : '继续查找').props.disabled, false);
+    assert.ok(content(form).includes(error || '未完成'));
+    assert.equal(byLabel(view,'补充需求').props.value,note);
+    assert.notEqual(button(view,'使用这个方案')?.props.disabled, false);
+  }
+});
+
+test('saved and newly completed changes show verifiable results above the decision even after losing the last exchange', () => {
+  const planChange = { fromTitle: '原方案', fromRevisionId: 'r1', added: ['协作助手'],
+    removed: ['日历'], before: '一个人记账', after: '按人汇总' };
+  const {view} = render(fixture({planChange}));
+  const form = byLabel(view, '调整当前方案');
+  assert.match(content(form),/新增.*协作助手.*移除.*日历/);
+  assert.match(content(form),/一个人记账.*按人汇总/);
+  assert.equal(button(view,'使用这个方案').props.disabled,false);
+  assert.ok(nodes(view).indexOf(form)<nodes(view).indexOf(button(view,'使用这个方案')));
+  assert.equal(nodes(view).filter(n=>n.type==='textarea').length,1);
+  const asked = render(fixture({planChange,planExchange:{action:'answer',question:'有何限制？',reply:'仍需验证。'}})).view;
+  assert.match(content(asked),/仍需验证。.*方案未改动/);
+  assert.doesNotMatch(content(byLabel(asked, '调整当前方案')),/新增.*协作助手/);
+});
+
+test('history alone can resume or leave an unfinished change without its cached plan',()=>{
+  const note='改成每周导出';
+  const open=followupText=>render(fixture({
+    stage:'understand',plan:null,followupText,followupRetry:{note},
+    error:'连接中断',revisions:[{revisionId:'revision-a',stage:'plan'},
+      {revisionId:'revision-b',stage:'understand',parentRevisionId:'revision-a'}],
+  })).view;
+  const view=open(note);
+  assert.notEqual(button(view,'回到上一版').props.disabled,true);
+  assert.equal(button(view,'重试查找').props.disabled,false);
+  assert.doesNotMatch(content(view),/本次补充没有生效|当前仍是上一版/);
+  assert.ok(button(open(''),'恢复补充'));
+});
+
+test('a change after a long shared prefix remains visible',()=>{
+  const shared='每位成员记录每日开销，'.repeat(24);
+  const {view}=render(fixture({planChange:{before:shared+'按月导出',after:shared+'按周导出'}}));
+  assert.match(content(byLabel(view,'调整当前方案')),/按月导出.*按周导出/);
+});
+
+test('a partial search with no matches never claims plugin removal or successful replacement',()=>{
+  const note='只在电脑操作';
+  const state=fixture({discovery:{status:'failed'},plan:{kind:'gap',title:'暂缺',pluginIds:[],steps:[],limits:[]},
+    conversation:[{id:'r:feedback',role:'user',text:note}],
+    planChange:{removed:['记账插件'],added:[],before:'手机',after:'电脑'},
+    planExchange:{action:'revise',question:note,reply:'移除记账插件'}});
+  const {view}=render(state);
+  const form=byLabel(view,'调整当前方案');
+  assert.match(content(form),/需求已更新，方案待核对/);
+  assert.doesNotMatch(content(form),/移除|方案已更新/);
+  const retry=render({...state,busy:'recommend'},{busy:true}).view;
+  assert.ok(button(byLabel(retry,'调整当前方案'),'停止'));
+  assert.doesNotMatch(content(retry),/重试查找/);
+});

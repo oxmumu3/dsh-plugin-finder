@@ -444,16 +444,24 @@ export function createFinderController(ctx, options = {}) {
     try { draftStorage?.setItem(key, JSON.stringify(value)); } catch { /* keep the answer in this window */ }
     publish({ planExchange: value });
   };
-  const readFollowupRecovery = (taskId, revisionId) => {
+  const readFollowupRecovery = (workflow) => {
+    const { taskId, revisionId } = workflow;
+    const saved = workflow.conversation?.find?.(entry => entry.revisionId === revisionId && entry.id === revisionId + ':feedback' && entry.role === 'user');
+    const restore = () => {
+      const note = text(saved?.text).trim();
+      if (!note || note.length > 1500) return {};
+      const draft = readFollowup(taskId, revisionId);
+      return { followupText: draft.followupText || note, followupRetry: { taskId, revisionId, note } };
+    };
     const key = followupKey(taskId, revisionId) + '.recovery';
     try {
       const raw = followupRecovery.has(key) ? followupRecovery.get(key) : draftStorage?.getItem(key);
-      if (!raw) return {};
+      if (!raw) return restore();
       if (typeof raw !== 'string' || raw.length > 1000000) throw new Error('invalid');
       const value = JSON.parse(raw);
       if (value.retry?.taskId !== taskId || value.retry.revisionId !== revisionId || typeof value.retry.note !== 'string' || !value.retry.note.trim() || value.retry.note.length > 1500 || value.outcome && !validSavedWorkflow({ ...value.outcome, stage: 'plan' })) throw new Error('invalid');
       return { followupRetry: value.retry, pendingOutcome: value.outcome || null };
-    } catch { return { followupWarning: '上次查找的恢复记录暂时无法读取，已保存的任务版本仍保留。' }; }
+    } catch { return { ...restore(), followupWarning: '上次查找的恢复记录暂时无法读取，已保存的任务版本仍保留。' }; }
   };
   const saveFollowupRecovery = (retry, outcome) => {
     const key = followupKey(retry.taskId, retry.revisionId) + '.recovery';
@@ -607,11 +615,12 @@ export function createFinderController(ctx, options = {}) {
       revisions: Array.isArray(workflow.revisions) ? workflow.revisions : [], feedback: Array.isArray(workflow.feedback) ? workflow.feedback : [], handoff: workflow.handoff ?? null,
       conversation: Array.isArray(workflow.conversation) ? workflow.conversation.filter(item => item && ['user', 'assistant'].includes(item.role) && typeof item.text === 'string' && typeof item.revisionId === 'string').slice(-600) : [],
       executions: Array.isArray(workflow.executions) ? workflow.executions : [],
+      planChange: workflow.planChange ?? null, reviewedProposal: workflow.reviewedProposal ?? null,
       expertAdoption: workflow.expertAdoption ?? null,
       ...(changed ? { execution: null, executionReference: null, scopeChange: '' } : {}),
       creation: workflow.creation ?? null, creationForm: editor ?? creationForm(workflow.creation), creationDirty: !!editor, localOnly: workflow.localOnly === true, creatorAttempts: workflow.creatorAttempts ?? [], creatorHandoff: workflow.creatorHandoff ?? null,
       origin: workflow.origin ?? null, modelLabel: text(workflow.model?.label) || state.modelLabel,
-      ...(changed ? { feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, pendingCreatorRecord: null, followupRetry: null, pendingOutcome: null, planExchange: readExchange(workflow.taskId, workflow.revisionId), ...readFollowup(workflow.taskId, workflow.revisionId), ...(workflow.stage === 'understand' ? readFollowupRecovery(workflow.taskId, workflow.revisionId) : {}) } : {}), pendingCreatorRecord: recoveryFor(workflow), ...extra,
+      ...(changed ? { feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, pendingCreatorRecord: null, followupRetry: null, pendingOutcome: null, planExchange: readExchange(workflow.taskId, workflow.revisionId), ...readFollowup(workflow.taskId, workflow.revisionId), ...(workflow.stage === 'understand' ? readFollowupRecovery(workflow) : {}) } : {}), pendingCreatorRecord: recoveryFor(workflow), ...extra,
     });
     syncWorkspaces();
     if (!state.execution && ['find', 'create'].includes(state.view) && state.executions.some(item => item.sessionId && item.provenance === 'local')) {
@@ -625,7 +634,7 @@ export function createFinderController(ctx, options = {}) {
     if (!validSavedWorkflow(value?.workflow)) throw handoffFailure('本机方案格式无法恢复，当前内容已保留。');
     applyWorkflow(value.workflow, { ...historyPatch(value), ...extra });
   };
-  const blank = () => ({ communityEntryId: null, execution: null, executionReference: null, executions: [], conversation: [], planExchange: null, followupText: '', followupWarning: '', followupPending: false, followupRetry: null, pendingOutcome: null, scenarioSeed: '', creation: null, creationForm: null, creationDirty: false, localOnly: false, creatorAttempts: [], creatorHandoff: null, pendingCreatorRecord: null, stage: 'describe', request: '', intent: null, plan: null, candidates: [], discovery: null, warnings: [], workspaceId: '', feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, storageWarning: '', taskId: null, revisionId: null, revisionNumber: null, revisions: [], feedback: [], handoff: null, origin: null, restoredFrom: '', view: 'find' });
+  const blank = () => ({ reviewedProposal: null, planChange: null, communityEntryId: null, execution: null, executionReference: null, executions: [], conversation: [], planExchange: null, followupText: '', followupWarning: '', followupPending: false, followupRetry: null, pendingOutcome: null, scenarioSeed: '', creation: null, creationForm: null, creationDirty: false, localOnly: false, creatorAttempts: [], creatorHandoff: null, pendingCreatorRecord: null, stage: 'describe', request: '', intent: null, plan: null, candidates: [], discovery: null, warnings: [], workspaceId: '', feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, storageWarning: '', taskId: null, revisionId: null, revisionNumber: null, revisions: [], feedback: [], handoff: null, origin: null, restoredFrom: '', view: 'find' });
   const clearStoredWorkflow = () => run('reset', 'reset', identity(), value => {
     if (value?.cleared !== true) throw handoffFailure('开始新需求尚未确认，当前方案已保留，请重试。');
     const shouldClear = resetRevision === draftRevision;
@@ -818,10 +827,12 @@ export function createFinderController(ctx, options = {}) {
     try { entry.reference?.release?.(); } catch { /* already released */ }
   };
   const expertKey = expert => 'dsh.plugin-finder.expert-message.' + expert.taskId + '.' + expert.sessionId;
-  const expertPending = () => {
+  const expertPending = (discussion = false) => {
     if (state.expertPhase === 'opening') return true;
     const pending = state.expert?.taskId === state.taskId && (pendingExpertRevision(state.expert, state.expertAdoption) ||
       pendingExpertMessage(state.expertMessage, state.expertAdoption));
+    if (discussion && state.reviewedProposal && pendingExpertRevision(state.expert, state.expertAdoption) &&
+        !pendingExpertRevision(state.expert, state.reviewedProposal) && !pendingExpertMessage(state.expertMessage, state.reviewedProposal)) return false;
     if (pending) publish({ error: '对话里有新的补充，请先核对最新方案。' });
     return Boolean(pending);
   };
@@ -1017,7 +1028,7 @@ export function createFinderController(ctx, options = {}) {
       if (closed || operation || state.followupPending) return false;
       const note = state.followupText.trim();
       if (!state.taskId || !state.revisionId || !note || note.length > 1500) { publish({ error: '请写下希望调整的地方，最多 1500 字。' }); return false; }
-      if (!expertRevision && expertPending()) return false;
+      if (!expertRevision && expertPending(true)) return false;
       const source = identity();
       const edits = !expertRevision && state.view === 'create' && state.creation ? JSON.parse(JSON.stringify(state.creationForm)) : null;
       const previous = state.pendingOutcome || (state.plan ? { request: state.request, plan: state.plan, intent: state.intent, candidates: state.candidates, discovery: state.discovery, warnings: state.warnings, creation: state.creation, revisionNumber: state.revisionNumber } : null);
@@ -1025,7 +1036,7 @@ export function createFinderController(ctx, options = {}) {
       const generation = ++searchGeneration;
       const current = () => !closed && generation === searchGeneration && state.taskId === source.taskId;
       const draftKeys = [source];
-      publish({ followupPending: true, pendingOutcome: previous, error: '', notice: '' });
+      publish({ followupPending: true, turnStartedAt: Date.now(), pendingOutcome: previous, error: '', notice: '' });
       try {
         if (edits) {
           const success = await run('creation-refine', 'creation-refine', { ...source, feedback: note, ...edits, assumptions: edits.assumptions.map(value => value.trim()).filter(Boolean).map(value => value.slice(0, 1000)), answers: edits.answers.filter(value => value.answer.trim()) }, value => {
@@ -1398,7 +1409,7 @@ export function createFinderController(ctx, options = {}) {
       if (!validIntent(state.intent)) { publish({ error: '请补全目标和至少一项所需能力。' }); return Promise.resolve(false); }
       const intent = { ...state.intent, ...Object.fromEntries(['constraints', 'capabilities', 'queries'].map(key => [key, state.intent[key].map(item => item.trim()).filter(Boolean)])) };
       if (!intent.goal.trim() || !intent.capabilities.length) { publish({ error: '请补全目标和至少一项所需能力。' }); return Promise.resolve(false); }
-      publish({ intent });
+      publish({ intent, ...(!state.followupPending ? { turnStartedAt: Date.now() } : {}) });
       return run('recommend', 'recommend', { intent, ...identity() }, value => {
         if (value?.workflow) { ensureResponseIdentity(value); const warning = workflowWarning(value.workflowWarning); applyEnvelope(value, { view: 'find', feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, storageWarning: warning, notice: warning }); return; }
         const plan = value?.plan;

@@ -436,12 +436,29 @@ export const v8Css = `
 .pf_v8 .pf8_turn { margin: 22px 0 0; min-width: 0; }
 .pf_v8 .pf8_inline_error { margin: 8px 0; font-size: 14px; line-height: 1.6; color: var(--dsw-alias-state-warn-primary, var(--ink)); }
 .pf_v8 .pf8_turn_field { display: flex; min-width: 0; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--subtle); }
+.pf_root.pf_v2:has(.pf8_turn .pf8_inline_error[role="alert"]) > .pf_inner > .pf_banner.pf_error { display: none; }
+.pf_v8 .pf8_turn_field[hidden] { display: none; }
+.pf_v8 .pf8_turn_status, .pf_v8 .pf8_diff { display: flex; gap: 6px 16px; align-items: baseline; flex-wrap: wrap; padding: 12px 15px; background: var(--subtle); border-left: 3px solid var(--have); font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
+.pf_v8 .pf8_turn_status { align-items: center; flex-wrap: nowrap; }
+.pf_v8 .pf8_turn_status > div { flex: 1 1 auto; min-width: 0; }
+.pf_v8 .pf8_turn_status p { color: var(--ink2); }
+.pf_v8 .pf8_turn_status button { flex: none; }
+.pf_v8 .pf8_diff { margin-bottom: 8px; }
+.pf_v8 .pf8_compare { display: grid; gap: 4px; flex: 1 0 100%; min-width: 0; }
+.pf_v8 .pf8_compare > span { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 12px; }
+.pf_v8 .pf8_compare > span:first-child { color: var(--ink3); }
+.pf_v8 .pf8_compare b { font-weight: 500; }
+.pf_v8 .pf8_plan_parts { margin-top: 6px; color: var(--ink2); font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
+.pf_v8 .pf8_card .pf8_plan_reason { margin: 22px 0 0; max-width: none; }
+.pf_v8 .pf8_turn:has(.pf8_turn_status, .pf8_inline_error) ~ .pf8_acts, .pf_v8 .pf8_turn:has(.pf8_turn_status, .pf8_inline_error) ~ .pf8_next { display: none; }
 .pf_v8 .pf8_turn_field:focus-within { border-color: var(--ink3); }
 .pf_v8 .pf8_turn_field textarea { flex: 1 1 0; width: 0; min-width: 0; min-height: 26px; max-height: 168px; height: auto; field-sizing: content; resize: vertical; padding: 2px 0; border: 0; outline: 0; border-radius: 0; background: transparent; color: var(--ink); font: 14px/1.6 var(--sans); }
 .pf_v8 .pf8_turn_field textarea:focus { box-shadow: none; }
 .pf_v8 .pf8_turn_field button { flex: none; }
 .pf_v8 .pf8_change { display: flex; align-items: baseline; gap: 6px 16px; flex-wrap: wrap; font-size: 14px; line-height: 1.6; margin-bottom: 8px; }
 .pf_v8 .pf8_change span { flex: 1 1 200px; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pf_v8 .pf8_card:has(.pf8_turn) .pf8_verdict { text-wrap: balance; }
+.pf_v8 .pf8_answer:has(.pf8_fine) { padding: 10px 14px; background: var(--subtle); border-left: 3px solid var(--ink3); }
 .pf_v8 .pf8_answer { overflow-wrap: anywhere; white-space: pre-wrap; font-size: 14px; margin: 10px 0; line-height: 1.6; }
 .pf_v8 .pf8_answer p { margin: 4px 0; }
 .pf_v8 .pf8_turn + .pf8_acts { margin-top: 16px; }
@@ -772,7 +789,7 @@ dialog.pf8_dialog::backdrop { background: rgba(15, 17, 21, .42); }
 .pf_v8 .pf8_plan_hero_l { flex: 1 1 0; min-width: 0; }
 .pf_v8 .pf8_plan_iso_box { flex: none; display: flex; align-items: center; justify-content: center; padding: 12px 16px; border-radius: 18px; background: var(--subtle); border: 1px solid var(--line); }
 .pf_v8 .pf8_plan_iso_box .pf8_iso_stack { width: auto; height: auto; margin: 0; }
-@container finder (max-width: 600px) { .pf_v8 .pf8_plan_hero { flex-direction: column; align-items: flex-start; } }
+@container finder (max-width: 600px) { .pf_v8 .pf8_plan_hero { flex-direction: column; align-items: flex-start; } .pf_v8 .pf8_card:has(.pf8_turn) .pf8_plan_iso_box { display: none; } }
 .pf_v8 .pf8_blk_top .pf8_blk_iso { --h: 20px; margin: 0; }
 .pf_v8 .pf8_rej_sym { color: var(--ink3); font-size: 13px; text-align: center; }
 /* Override client-style .pf_root textarea { min-height: 94px } so the merged home bar stays sleek */

@@ -1,3 +1,5 @@
+import { experienceSourceHealth, needsSearchRetry } from './source-health.js';
+export { experienceSourceHealth };
 import {expertWhaleSvg} from './brand-mark.js';
 import {renderOpportunityCard, renderOpportunitySettings} from './opportunity-view.js';
 import { renderFeaturedView } from './featured-view.js';
@@ -49,41 +51,6 @@ const scenarioBenefits = {
   'incidental-learn': '不打断当前对话，把关键取舍存进个人技能库。',
   'dot-memory': '用本机明文 Markdown 同步偏好与项目脉络，切工具不再失忆。',
 };
-export function experienceSourceHealth(discovery) {
-  if (!discovery) return null;
-  const sources = [...records(discovery.sources), ...records(discovery.sourceCoverage)];
-  const coverage = records([discovery.coverage, ...records(discovery.sourceCoverage)]);
-  const positiveCount = value => Number.isFinite(value) && value > 0;
-  // Reasons live on the search coverage only; sourceCoverage repeats per-source
-  // counts and must not double a single candidate.
-  const excluded = {};
-  for (const item of records([discovery.coverage])) for (const [reason, count] of Object.entries(item.excludedReasons ?? {})) if (Number.isFinite(count) && count > 0) excluded[reason] = (excluded[reason] ?? 0) + count;
-  const returned = Number.isFinite(discovery.coverage?.returned) ? discovery.coverage.returned : null;
-  const noneBack = returned === 0;
-  const sourceTrouble = ['failed', 'partial', 'incomplete'].includes(discovery.status) || sources.some(source => ['failed', 'stale', 'partial'].includes(source.status));
-  const foundTail = '已经找到的照常能用，但不代表没有更合适的。';
-  const noneTail = '这次一个都没找到，但不代表没有合适的插件。';
-  const unknownTail = '当前判断仅基于已返回资料，不能据此确认没有合适的插件。';
-  const tail = noneBack ? noneTail : returned > 0 ? foundTail : unknownTail;
-  const extra = sourceTrouble ? '另外，还有目录来源这次没读到，具体原因见来源明细。' : '';
-  // A 403 is not GitHub throttling unless read() confirmed the rate-limit signal;
-  // generic denials keep their own source-not-readable wording.
-  if (excluded['author-rate-limited']) return { incomplete: true, message: `GitHub 这次限制了 ${excluded['author-rate-limited']} 个候选的作者资料核对（请求过快），这些没算进结果；${extra}${tail}` };
-  if (excluded['author-source-limited']) return { incomplete: true, message: `有 ${excluded['author-source-limited']} 个候选的来源这次返回限流（HTTP 429），这些没算进结果；${extra}${tail}` };
-  if (excluded['author-unauthorized']) return { incomplete: true, message: `有 ${excluded['author-unauthorized']} 个候选的来源这次需要授权（HTTP 401），这些没算进结果；${extra}${tail}` };
-  if (excluded['author-forbidden']) return { incomplete: true, message: `有 ${excluded['author-forbidden']} 个候选的来源这次拒绝访问（HTTP 403），这些没算进结果；${extra}${tail}` };
-  if (excluded['author-missing']) return { incomplete: true, message: `有 ${excluded['author-missing']} 个候选的作者资料这次打不开（HTTP 404），这些没算进结果；${extra}${tail}` };
-  if (excluded['author-incompatible']) return { incomplete: true, message: `另有 ${excluded['author-incompatible']} 个候选已判为和当前宿主不兼容，没有列进结果；它们当前不能装。${noneBack ? '这次一个都没找到，但不代表没有合适的插件。' : ''}` };
-  if (sourceTrouble) return { incomplete: true, message: `部分来源尚未查完。${noneBack ? noneTail : returned > 0 ? foundTail : unknownTail}` };
-  // A live index does not mean every match was read or its requirements verified.
-  // Known exclusions (such as a required Key) are not unfinished evidence.
-  if (coverage.some(item => positiveCount(item.uninspected) || ['author-read-timeout', 'author-unresolved', 'extra-key-unknown'].some(reason => positiveCount(item.excludedReasons?.[reason])))) {
-    return { incomplete: true, message: `部分候选尚未核对完整。${noneBack ? noneTail : returned > 0 ? foundTail : unknownTail}` };
-  }
-  if (sources.some(source => source.status === 'cached')) return { incomplete: false, message: '部分来源使用缓存。可以展开搜索依据，核对资料的读取时间。' };
-  return null;
-}
-
 function prerequisites(plan, candidates) {
   const selected = new Set(items(plan?.pluginIds));
   const values = [...strings(plan?.limits)];
@@ -115,6 +82,15 @@ export function createExperienceView(React) {
   const paragraph = (value, attrs = {}) => text(value) ? h('p', { className: 'pfv_prose', ...attrs }, text(value)) : null;
   const list = values => values.length ? h('ul', { className: 'pfv_list' }, ...values.map((value, index) => h('li', { key: index }, value))) : null;
   const short = (value, limit = 210) => text(value).length > limit ? `${text(value).slice(0, limit).trim()}…` : text(value);
+  // Keep timer updates local to the label, never re-render the whole catalog.
+  const WaitTime = ({ since }) => {
+    const [elapsed, setElapsed] = React.useState(() => Math.floor((Date.now() - since) / 1000));
+    React.useEffect(() => {
+      const timer = setInterval(() => setElapsed(Math.floor((Date.now() - since) / 1000)), 1000);
+      return () => clearInterval(timer);
+    }, [since]);
+    return elapsed >= 5 ? h('span', { className: 'pf8_fine' }, ' · 已等待 ' + elapsed + ' 秒') : null;
+  };
   const shortcut = event => {
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.nativeEvent?.isComposing && !event.isComposing) {
       event.preventDefault(); event.currentTarget.form?.requestSubmit();
@@ -123,6 +99,7 @@ export function createExperienceView(React) {
 
   return function ExperienceView({ state, controller, busy = false, modelReady = false, copyText, sections = {}, more = null, onRequestConfirm, onOpenLedger = null }) {
     const homeInput = React.useRef(null);
+    const turnRef = React.useRef(null);
     const startingNew = Boolean(state.searching);
     // Old saved guide routes still recover into the same creation surface.
     const isCreating = !startingNew && ['create', 'creation-guide'].includes(state.view);
@@ -134,6 +111,7 @@ export function createExperienceView(React) {
     const blueprint = form?.blueprint || creation?.blueprint || {};
     const discovery = startingNew ? null : previousOutcome ? outcome.discovery : state.discovery;
     const health = experienceSourceHealth(discovery);
+    const uncertainGap = needsSearchRetry(plan, discovery, health);
     const revision = isCreating ? state.revisionNumber : outcome.revisionNumber;
     const revisionLabel = Number.isInteger(revision) ? `版本 ${revision}` : '版本未记录';
     const execution = !startingNew ? state.execution : null;
@@ -141,6 +119,24 @@ export function createExperienceView(React) {
     const locked = busy || executionActive;
     const taskInputBusy = locked && state.busy !== 'bootstrap';
     const followupBusy = locked || state.followupPending;
+    const updating = !isCreating && Boolean(state.followupPending || ((previousOutcome || uncertainGap) && state.busy === 'recommend'));
+    // Only reveal a new turn or a restored decision, never follow timer ticks,
+    // draft keystrokes, or scroll a different panel in the desktop shell.
+    React.useLayoutEffect?.(() => {
+      const form = turnRef.current;
+      const root = form?.closest('.pf_root');
+      if (!root?.clientHeight || isCreating || execution || state.view !== 'find') return;
+      const frame = root.getBoundingClientRect();
+      const bounds = form.getBoundingClientRect();
+      const target = form.querySelector('.pf8_turn_status, .pf8_inline_error') || form.querySelector('.pf8_answer, .pf8_diff') || form;
+      const top = target.getBoundingClientRect().top;
+      const bottom = bounds.bottom + (updating ? 12 : 76);
+      if (top >= frame.top + 8 && bottom <= frame.bottom) return;
+      const card = form.closest('article');
+      const starts = [card, card?.querySelector('.pf8_verdict')].filter(Boolean);
+      const start = starts.map(el => el.getBoundingClientRect().top).find(y => bottom - y <= frame.height - 24);
+      root.scrollTop += (start ?? top) - frame.top - 12;
+    }, [state.view, state.taskId, state.revisionId, state.planExchange, updating, state.error, state.catalogOpen]);
     const savedAnswers = records(creation?.answers);
     const question = records(creation?.questions).find(item => !savedAnswers.some(answer => answer.id === item.id && text(answer.answer).trim()));
     const currentAnswer = question ? records(form?.answers).find(answer => answer.id === question.id) : null;
@@ -220,7 +216,10 @@ export function createExperienceView(React) {
     if (state.view === 'home' && !state.searching) return home();
     if (state.view === 'find' && state.stage === 'describe' && !busy && !state.request && !plan) return home();
 
-    const expertHold = Boolean(state.expert?.taskId === state.taskId && (pendingExpertRevision(state.expert, state.expertAdoption) || pendingExpertMessage(state.expertMessage, state.expertAdoption)));
+    const revisiting = state.expert?.taskId === state.taskId && state.reviewedProposal &&
+      pendingExpertRevision(state.expert, state.expertAdoption) && !pendingExpertRevision(state.expert, state.reviewedProposal) &&
+      !pendingExpertMessage(state.expertMessage, state.reviewedProposal);
+    const expertHold = !revisiting && Boolean(state.expert?.taskId === state.taskId && (pendingExpertRevision(state.expert, state.expertAdoption) || pendingExpertMessage(state.expertMessage, state.expertAdoption)));
     const executionTitle = execution ? ({
       preparing: '正在准备', running: execution.kind === 'create' ? '正在创建' : '正在使用方案', waiting: '等待继续',
       completed: '本次运行已结束', failed: '这次没有完成', cancelled: '已停止',
@@ -248,47 +247,88 @@ export function createExperienceView(React) {
     let prior = revisions.get(state.revisionId);
     for (let i = 0; prior && i < revisions.size; i++) {
       prior = revisions.get(prior.parentRevisionId);
-      if (prior?.stage === 'plan') break;
+      if (prior?.stage === 'plan' && !prior.needsSearchRetry) break;
     }
-    const previousPlan = prior?.stage === 'plan' && prior.revisionId !== state.revisionId ? prior : null;
+    const previousPlan = prior?.stage === 'plan' && !prior.needsSearchRetry && prior.revisionId !== state.revisionId ? prior : null;
     const change = messages.findLast(item => item.role === 'user' && text(item.id).endsWith(':feedback'));
     const latestChange = text(change?.text) || text(state.expertAdoption?.note);
     const exchange = !isCreating && state.planExchange;
     const inputDisabled = followupBusy || expertOpening || !state.taskId;
-    const retrying = state.followupRetry?.note === text(state.followupText).trim();
+    const retrying = !updating && state.followupRetry?.note === text(state.followupText).trim();
     const hasDraft = Boolean(text(state.followupText).trim());
-    // A draft belongs to the next turn. Undo belongs only to the last
-    // accepted change. Keep the separate recovery path for pending results.
-    const editingPlan = hasDraft && !previousOutcome && !isCreating;
+    const pendingLookup = previousOutcome || (!state.plan && Boolean(state.followupRetry));
+    const editingPlan = hasDraft && !pendingLookup && !isCreating;
+    const activeAnswer = exchange && exchange.action !== 'revise';
+    const delta = !previousOutcome && !isCreating && !activeAnswer && state.planChange;
+    const showDelta = delta && !editingPlan && !updating;
+    const showUndo = previousPlan && !editingPlan && !updating;
+    const changeLabel = editingPlan ? '上次调整' : '本次调整';
+    // Compare the actual saved plan and its ancestor. The model's intention
+    // alone cannot establish that a plugin was added or removed.
+    const added = strings(delta?.added), removed = strings(delta?.removed);
+    // Keep the differing text in view even for a very long shared prefix.
+    const before = Array.from(text(delta?.before)), after = Array.from(text(delta?.after));
+    let prefix = 0;
+    while (prefix < before.length && before[prefix] === after[prefix]) prefix++;
+    const offset = Math.max(0, prefix - 35);
+    const excerpt = words => words.length <= 110 ? words.join('') :
+      (offset ? '…' : '') + words.slice(offset, offset + 110).join('') + (words.length > offset + 110 ? '…' : '');
+    const diff = uncertainGap && !previousOutcome && !updating && !activeAnswer && !editingPlan && (latestChange || delta)
+      ? h('div', { className: 'pf8_diff', role: 'status' }, h('strong', null, '需求已更新，方案待核对'))
+      : showDelta && !uncertainGap ? h('div', { className: 'pf8_diff', role: 'status' },
+      h('strong', null, '方案已更新'),
+      added.length ? h('span', null, '新增 ', added.join('、')) : null,
+      removed.length ? h('span', null, '移除 ', removed.join('、')) : null,
+      delta.before && delta.after && delta.before !== delta.after
+        ? h('div', { className: 'pf8_compare' },
+          h('span', null, h('b', null, '之前'), excerpt(before)),
+          h('span', null, h('b', null, '现在'), excerpt(after))) : null,
+      !added.length && !removed.length && !delta.after
+        ? h('span', null, '沿用原来的插件选择') : null) : null;
+    const waiting = updating ? h('div', { className: 'pf8_turn_status' },
+      h('div', null, h('strong', { role: 'status' }, progress),
+        state.turnStartedAt ? h(WaitTime, { key: state.turnStartedAt, since: state.turnStartedAt }) : null,
+        h('p', null, short(state.followupText, 100))),
+      button('停止', () => controller.cancel(), { className: 'pf8_btn pf8_sm' })) : null;
+    const retryHint = pendingLookup && !updating && !inputDisabled
+      ? h('p', { className: 'pf8_inline_error', role: state.error ? 'alert' : 'status' },
+        state.error?.startsWith('本次插件来源搜索未完成') ? '没能查完，请检查网络后重试。' : state.error || '上次查找未完成，修改已保存。',
+        previousOutcome ? '当前仍是上一版。' : '') : null;
     const followup = !state.taskId || execution || expertHold ? null : h('form', {
-      className: 'pf8_turn', onSubmit: submitFollowup, 'aria-label': '调整当前方案',
+      className: 'pf8_turn', onSubmit: submitFollowup, ref: turnRef, 'aria-label': '调整当前方案',
     },
-      !isCreating && (previousPlan || latestChange) ? h('div', { className: 'pf8_change' },
-        !previousOutcome && latestChange ? h('span', null, editingPlan ? '上次调整 · ' : '本次调整 · ', latestChange) : null,
-        previousPlan && !editingPlan ? button(previousOutcome ? '回到上一版' : '撤回这次修改',
+      waiting,
+      diff,
+      !updating && !isCreating && (previousPlan || latestChange) ? h('div', { className: 'pf8_change' },
+        !activeAnswer && !pendingLookup && latestChange && (uncertainGap || !showDelta || !delta.after)
+          ? h('span', null, changeLabel + ' · ', short(latestChange, 120)) : null,
+        showUndo ? button(pendingLookup || uncertainGap ? '回到上一版' : activeAnswer ? '撤回上次方案修改' : '撤回这次修改',
           () => controller.openTask(state.taskId, previousPlan.revisionId), {
             className: 'pf8_lk', disabled: followupBusy, title: '恢复上一个方案，保留历史。不会撤销已经执行的操作。',
           }) : null) : null,
-      exchange ? h('div', { className: 'pf8_answer', role: 'status' },
-        exchange.action !== 'revise' ? h('p', { className: 'pf8_fine' }, exchange.question) : null,
-        h('p', null, exchange.reply),
-        exchange.action !== 'revise' ? h('span', { className: 'pf8_fine' }, '方案未改动') : null) : null,
+      !updating && exchange && (activeAnswer || (!editingPlan && !uncertainGap))
+        ? h('div', { className: 'pf8_answer', role: 'status' },
+          activeAnswer ? h('p', { className: 'pf8_fine', title: exchange.question }, short(exchange.question, 120)) : null,
+          h('p', null, exchange.reply),
+          activeAnswer ? h('span', { className: 'pf8_fine' }, '方案未改动') : null) : null,
       editingPlan && !inputDisabled && state.error
-        ? h('p', { className: 'pf8_inline_error', role: 'status' },
-          '本次补充没有生效。原方案未变，你可以修改后再发，也可以直接重试。') : null,
-      h('div', { className: 'pf8_turn_field' },
+        ? h('p', { className: 'pf8_inline_error', role: state.error ? 'alert' : 'status' },
+          '本次补充没有生效。', state.error, ' 原方案未变，可以修改后再发。') : retryHint,
+      h('div', { className: 'pf8_turn_field', hidden: updating },
         h('textarea', {
           id: 'pfv_followup_input', 'aria-label': '补充需求', value: text(state.followupText),
           maxLength: 1500, rows: 1, disabled: inputDisabled,
-          placeholder: isCreating ? '补充或调整这份创建方案' : '问问这份方案，或说说想改哪里',
+          placeholder: isCreating ? '补充或调整这份创建方案' : '修改方案，或问问这份方案',
           onChange: event => controller.setFollowup(event.target.value), onKeyDown: shortcut,
         }),
         hasDraft && !inputDisabled ? button('清空', () => controller.setFollowup(''), {
           className: 'pf8_lk', 'aria-label': '清空这次输入',
         }) : null,
-        h('button', { type: 'submit', className: 'pf8_btn pf8_sm',
-          disabled: inputDisabled || !modelReady || !hasDraft },
-        retrying ? '重试查找' : isCreating ? '更新方案' : '发送')),
+        !hasDraft && pendingLookup && state.followupRetry?.note
+          ? button('恢复补充', () => controller.setFollowup(state.followupRetry.note), { className: 'pf8_lk' })
+          : h('button', { type: 'submit', className: 'pf8_btn pf8_sm',
+            disabled: inputDisabled || !modelReady || !hasDraft },
+          retrying ? (state.error ? '重试查找' : '继续查找') : isCreating ? '更新方案' : '发送')),
       !modelReady && state.bootstrapLoaded ? h('p', { className: 'pfv_hint' }, '模型尚未配置，已有记录仍可查看。') : null);
 
     const expert = state.expert?.taskId === state.taskId ? state.expert : null;
@@ -355,11 +395,7 @@ export function createExperienceView(React) {
     const searchedAt = text(discovery?.searchedAt) || text(outcome?.searchedAt);
     // 「我的理解」只显示和原话不一样的那句理解；没有就不写。
     const understanding = !startingNew && !execution ? text(outcome.intent?.goal) : '';
-    const hasLiveSource = [...records(discovery?.sources), ...records(discovery?.sourceCoverage)]
-      .some(source => ['live', 'cached'].includes(text(source.status)));
-    // gap 结论只有在来源确实读全时才成立；没读全时说结论仍待核对，不说「没有插件」。
-    const uncertainGap = Boolean(plan) && plan.kind === 'gap' && (Boolean(health?.incomplete) || !hasLiveSource);
-    const showFindCard = startingNew || (!plan && Boolean(busy));
+    const showFindCard = startingNew || (!plan && Boolean(busy) && !updating);
     const needsCreation = plan?.kind === 'gap' || plan?.kind === 'hybrid';
 
     const v8Action = action => h('button', {
@@ -445,8 +481,14 @@ export function createExperienceView(React) {
     };
 
     const solutionCard = () => {
-      const primaryChoice = primaryAction();
-      const secondary = !nativeOnly && (!needsCreation || uncertainGap)
+      const primaryChoice = revisiting ? {
+        label: '按原需求重新查找', primary: true, disabled: !canAct,
+        onClick: () => {
+          controller.setFollowup('沿用当前这一版的需求，重新查找方案。');
+          return controller.submitFollowup();
+        },
+      } : primaryAction();
+      const secondary = !revisiting && !nativeOnly && (!needsCreation || uncertainGap)
         ? { label: '创建自己的插件', onClick: () => controller.startCreation(), disabled: !canAct }
         : null;
       const actions = showActions && (!nativeOnly || plan.kind === 'native') ? [primaryChoice, secondary].filter(Boolean) : [];
@@ -454,7 +496,7 @@ export function createExperienceView(React) {
         request, understanding, plan, candidates: outcome.candidates, discovery, searchedAt, actions,
         installedPlugins: state.installedPlugins, followup,
         savings: showActions ? planSavings : null,
-        note: actions.length && actionNote(primaryChoice.label) ? actionNote(primaryChoice.label) : '',
+        note: revisiting && actions.length ? '已回到旧方案。可以继续提问或修改，使用前需重新查找。' : actions.length && actionNote(primaryChoice.label) ? actionNote(primaryChoice.label) : '',
       });
     };
 
@@ -503,11 +545,11 @@ export function createExperienceView(React) {
     });
 
     const emptyCard = () => {
-      const actions = state.intent || request ? [retryAction()] : [];
+      const actions = !state.followupRetry && (state.intent || request) ? [retryAction()] : [];
       return h('article', { className: 'pf8_card' },
         text(request) ? h('p', { className: 'pf8_q' }, '你说：', h('b', null, `「${short(request, 120)}」`)) : null,
         h('h1', { className: 'pf8_verdict' }, '继续查找方案'),
-        h('p', { className: 'pf8_why' }, '上次查找还没走完，需求已经留着，可以在这里接着来。'),
+        !state.followupRetry ? h('p', { className: 'pf8_why' }, '上次查找还没走完，需求已经留着，可以在这里接着来。') : null,
         followup,
         actions.length ? h('div', { className: 'pf8_acts' }, ...actions.map(v8Action)) : null);
     };
@@ -515,7 +557,7 @@ export function createExperienceView(React) {
     // 没查完：来源逐条说清读到/没读到；有方案时放进「先看读到的」，不把它当结论。
     const incompleteCard = () => planSurface.incomplete({
       request, health, discovery, followup,
-      actions: [
+      actions: updating || previousOutcome || hasDraft ? [] : [
         retryAction(),
         plan && !nativeOnly ? { label: '创建自己的插件', onClick: () => controller.startCreation(), disabled: !canAct } : null,
       ].filter(Boolean),
@@ -700,7 +742,7 @@ export function createExperienceView(React) {
             h('span', { className: 'pf8_topmeta', title: text(state.executionWorkspaceLabel) || '当前工作区' }, text(state.executionWorkspaceLabel) || '当前工作区'),
             more || null)),
         previousOutcome ? h('p', { className: 'pf8_prev' }, '上一版方案', h('span', { className: 'pf8_tag' }, revisionLabel)) : null,
-        !startingNew && !execution && !showFindCard ? statusLine : null,
+        !startingNew && !execution && !showFindCard && !(updating && followup) ? statusLine : null,
         !execution && !showFindCard && (isCreating || !uncertainGap) ? sourceNotice : null,
         h('div', { className: 'pf8_body', 'aria-busy': Boolean(followupBusy) }, body),
         startingNew ? null : evidence));
