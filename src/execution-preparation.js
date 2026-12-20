@@ -23,6 +23,26 @@ export const pluginDescription = item => {
   const version = source.version && !spec.endsWith('@' + source.version) ? ' · ' + source.version : '';
   return [...new Set([item.name, spec + version, source.commit, source.registry, item.communitySourceUrl || item.sourceUrl || item.repository].filter(Boolean))].join(' · ');
 };
+export const formatConfirmationPlugin = (item, installedStatus = '') => {
+  const source = item?.install || {};
+  const displayName = String(item?.title || item?.name || source.packageName || item?.id || '未命名插件').trim();
+  const pkgName = String(source.packageName || item?.name || item?.id || '').trim();
+  const version = String(source.version || item?.version || '').trim();
+  const head = [
+    displayName,
+    pkgName && pkgName !== displayName ? `(${pkgName})` : '',
+    version ? `v${version.replace(/^v/i, '')}` : '版本待核',
+    installedStatus || '',
+  ].filter(Boolean).join(' · ');
+  const spec = String(source.spec || pkgName || item?.id || '').trim();
+  const detailParts = [
+    spec ? `安装标识：${spec}${version && !spec.endsWith('@' + version) ? '@' + version : ''}` : '',
+    source.commit ? `源码提交：${source.commit}` : '',
+    source.registry ? `注册表：${source.registry}` : '',
+    (item?.communitySourceUrl || item?.sourceUrl || item?.repository) ? `仓库来源：${item.communitySourceUrl || item.sourceUrl || item.repository}` : '',
+  ].filter(Boolean);
+  return { summary: head, detail: detailParts.join(' · ') };
+};
 const scopeLabel = workflow => executionCandidates(workflow, 'use').map(pluginDescription).join('、') || '不安装插件';
 export function changedInstallation(before, after) {
   if (before.workspaceId !== after.workspaceId) return '工作区发生了变化，请重新选择执行位置。';

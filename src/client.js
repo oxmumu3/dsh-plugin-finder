@@ -54,7 +54,7 @@ function validSavedWorkflow(value) {
   if (!plan || !['native', 'single', 'combo', 'gap', 'hybrid'].includes(plan.kind) || typeof plan.title !== 'string' || typeof plan.rationale !== 'string' || !Array.isArray(plan.pluginIds) || plan.pluginIds.length > 4 || plan.pluginIds.some(id => typeof id !== 'string' || !value.candidates.some(candidate => candidate.id === id))) return false;
   if (new Set(plan.pluginIds).size !== plan.pluginIds.length || !Array.isArray(plan.limits) || plan.limits.some(limit => typeof limit !== 'string') || !Array.isArray(plan.steps) || plan.steps.length > 10) return false;
   if (['native', 'gap'].includes(plan.kind) && plan.pluginIds.length || plan.kind === 'single' && plan.pluginIds.length !== 1 || plan.kind === 'combo' && plan.pluginIds.length < 2 || plan.kind === 'hybrid' && !plan.pluginIds.length) return false;
-  if (plan.kind === 'hybrid' || plan.pluginIds.length > 2 || plan.gaps !== undefined || plan.kind === 'gap' && plan.steps.some(step => step?.owner === 'create')) {
+  if (plan.kind === 'hybrid' || plan.pluginIds.length > 2 || plan.gaps !== undefined || plan.steps.some(step => ['create', 'gap'].includes(step?.owner))) {
     // Share history's persisted envelope, including source/eligibility notices added after model validation.
     try { parseStoredPlan(plan, value.candidates, value.intent); return true; }
     catch { return false; }
@@ -150,7 +150,9 @@ export async function prepareSessionDraft(ctx, workspaceId, prompt, signal, stil
 /** Framework-independent controller, owned for exactly one plugin lifetime. */
 export function createFinderController(ctx, options = {}) {
   const fetchRequest = options.fetch ?? globalThis.fetch;
+  const progressFetch = options.progressFetch ?? (options.fetch ? null : globalThis.fetch);
   const listeners = new Set();
+  const planScrollPositions = new Map();
   let closed = false;
   let operation = null;
   let sequence = 0;
@@ -184,14 +186,14 @@ export function createFinderController(ctx, options = {}) {
     expert: null, expertAdoption: null, expertMessage: null, expertReference: null, expertPhase: '', expertError: '', expertVerification: null,
     expertAvailable: typeof ctx?.sessions?.create === 'function' && typeof ctx?.sessions?.retain === 'function' && typeof ctx?.sessions?.binding === 'function',
     creation: null, creationForm: null, creationDirty: false, localOnly: false, creatorAttempts: [], creatorHandoff: null, pendingCreatorRecord: null,
-    conversation: [], planExchange: null, followupText: '', followupWarning: '', followupPending: false, followupRetry: null, pendingOutcome: null,
+    conversation: [], planExchange: null, planQaHistory: [], followupText: '', followupWarning: '', followupPending: false, followupRetry: null, pendingOutcome: null, turnReceipt: null,
     stage: 'describe', request: '', communityEntryId: null, homeCommunityEntryId: null, communityOverview: null, installedPlugins: [], bootstrap: null, bootstrapLoaded: false,
     intent: null, plan: null, candidates: [], catalogUpdatedAt: '', discovery: null, warnings: [],
-    busy: null, error: '', notice: '', workspaceId: '', workspaces: [],
+    busy: null, error: '', lastErrorCode: '', lastErrorDetails: null, notice: '', workspaceId: '', workspaces: [],
     workspacePhase: 'pending', feedbackSaved: false, handoffRequested: false, preservedTarget: null,
     modelLabel: '', resetPending: false, storageWarning: '', telemetryWarning: '',
     view: 'home', homeRequest: '', homeWarning: '', searching: false, featuredId: null, featuredPreferences: normalizeFeaturedPreferences(null), featuredHistory: [], featuredDrafts: [], featuredWarning: '', scenarioSeed: '', history: [], historyTotal: 0, historyOffset: 0, unlinkedFeedback: [], searchHistory: [],
-    taskId: null, revisionId: null, revisionNumber: null, revisions: [], feedback: [], handoff: null, origin: null, restoredFrom: '', pendingHandoff: null, telemetry: null, telemetrySettingsOpen: false, telemetrySuggestionVisible: false, tokenSavings: null,
+    taskId: null, revisionId: null, revisionNumber: null, planVersion: null, lastValidPlanRevisionId: null, revisions: [], planRevisions: [], transitionKind: '', transitionMeta: null, pendingConfirmRequest: 0, focusFollowupNonce: 0, feedback: [], handoff: null, origin: null, restoredFrom: '', pendingHandoff: null, telemetry: null, telemetrySettingsOpen: false, telemetrySuggestionVisible: false, tokenSavings: null,
   });
   const publish = patch => {
     if (closed) return;
@@ -230,19 +232,36 @@ export function createFinderController(ctx, options = {}) {
       if (!userStop && controller.signal.reason !== 'timeout') return;
       const token = sequence;
       let stopped = false;
+      let lateCommitted = false;
       try {
         const response = await fetchRequest(endpoint + 'cancel-turn', {
           method: 'POST', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ turnId }),
           signal: AbortSignal.timeout(8000),
         });
-        stopped = response.ok && (await response.json()).stopped === true;
+        if (response.ok) {
+          const payload = await response.json();
+          stopped = payload?.stopped === true;
+          lateCommitted = payload?.stopped === false;
+        }
       } catch { /* Do not claim a remote cancellation without an acknowledgement. */ }
       if (userStop && !closed && sequence === token && state.notice === '正在停止…') {
+        if (!stopped && lateCommitted && state.taskId && !operation) {
+          const preservedDraft = state.followupText;
+          const synced = await run('open', 'open', { taskId: state.taskId }, value => {
+            if (!validSavedWorkflow(value?.workflow) || value.workflow.taskId !== state.taskId) throw handoffFailure('结果同步未确认');
+            applyEnvelope(value, {
+              view: 'find', stayOnPlanCard: true, transitionKind: 'updated',
+              notice: '修改在停止前已完成，已同步到最新方案；如需退回可点「撤回这次修改」。',
+              ...(preservedDraft.trim() ? { followupText: preservedDraft } : {}),
+            });
+          });
+          if (synced) return;
+        }
         publish({ notice: stopped ? '已停止，输入已保留。' : '输入已保留。未确认停止，稍后可在历史记录查看结果。' });
       }
     }, { once: true });
-    publish({ busy: kind, error: '', notice: '', telemetryWarning: '' });
+    publish({ busy: kind, error: '', lastErrorCode: '', lastErrorDetails: null, notice: '', telemetryWarning: '' });
     const timer = setTimeout(() => controller.abort('timeout'), ['recommend', 'creation-start', 'creation-update', 'creation-refine', 'opportunity-adopt'].includes(kind) ? 300000 : 125000);
     try {
       const response = await fetchRequest(endpoint + path, {
@@ -254,7 +273,11 @@ export function createFinderController(ctx, options = {}) {
       if (closed || id !== sequence || controller.signal.aborted) throw abortError();
       if (!response.ok) {
         const safe = typeof value?.error?.message === 'string' && value.error.message.length <= 600 ? value.error.message : '操作未完成，请稍后重试。';
-        const error = new Error(safe); error.safeForUser = true; throw error;
+        const error = new Error(safe);
+        error.safeForUser = true;
+        error.code = text(value?.error?.code);
+        error.details = value?.error?.details ?? null;
+        throw error;
       }
       const telemetry = normalizeTelemetryStatus(value?.telemetry);
       if (telemetry) publish({ telemetry });
@@ -267,8 +290,14 @@ export function createFinderController(ctx, options = {}) {
       return true;
     } catch (error) {
       if (!closed && id === sequence) {
-        if (controller.signal.aborted) publish({ error: '请求已超时，请重试。' });
-        else if (error?.name !== 'AbortError') publish({ error: error?.safeForUser === true ? error.message : '暂时无法完成这一步，请确认 Harness 连接后重试。' });
+        const bumpFocus = ['refine', 'recommend', 'creation-refine'].includes(kind) ? { focusFollowupNonce: state.focusFollowupNonce + 1 } : {};
+        if (controller.signal.aborted) publish({ error: '请求已超时，请重试。', lastErrorCode: 'TIMEOUT', lastErrorDetails: null, ...bumpFocus });
+        else if (error?.name !== 'AbortError') publish({
+          error: error?.safeForUser === true ? error.message : '暂时无法完成这一步，请确认 Harness 连接后重试。',
+          lastErrorCode: text(error?.code),
+          lastErrorDetails: error?.details ?? null,
+          ...bumpFocus,
+        });
       }
       return false;
     } finally {
@@ -444,15 +473,19 @@ export function createFinderController(ctx, options = {}) {
   // Just the last exchange on this revision. No assistant text is copied to
   // execution, permission records, or a different branch of the task.
   const planExchanges = new Map();
-  const validExchange = value => ['answer', 'clarify', 'revise'].includes(value?.action) &&
+  const planQaHistories = new Map();
+  const validExchange = value => ['answer', 'clarify', 'revise', 'confirm', 'restore'].includes(value?.action) &&
     typeof value.question === 'string' && value.question.trim() && value.question.length <= 1500 &&
-    typeof value.reply === 'string' && value.reply.trim() && value.reply.length <= 1200;
+    typeof value.reply === 'string' && value.reply.trim() && value.reply.length <= 2000;
+  const validQaEntry = item => ['answer', 'clarify'].includes(item?.action) &&
+    typeof item.question === 'string' && item.question.trim() && item.question.length <= 1500 &&
+    typeof item.reply === 'string' && item.reply.trim() && item.reply.length <= 2000;
   const readExchange = (taskId, revisionId) => {
     const key = followupKey(taskId, revisionId) + '.exchange';
     if (planExchanges.has(key)) return planExchanges.get(key);
     try {
       const raw = draftStorage?.getItem(key);
-      const value = raw && raw.length <= 18000 && JSON.parse(raw);
+      const value = raw && raw.length <= 24000 && JSON.parse(raw);
       return validExchange(value) ? value : null;
     } catch { return null; }
   };
@@ -462,6 +495,38 @@ export function createFinderController(ctx, options = {}) {
     planExchanges.set(key, value);
     try { draftStorage?.setItem(key, JSON.stringify(value)); } catch { /* keep the answer in this window */ }
     publish({ planExchange: value });
+  };
+  const readQaHistory = (taskId, revisionId) => {
+    const baseKey = followupKey(taskId, revisionId);
+    if (!baseKey) return [];
+    const key = baseKey + '.qa';
+    if (planQaHistories.has(key)) return planQaHistories.get(key);
+    try {
+      const raw = draftStorage?.getItem(key);
+      const parsed = raw && raw.length <= 80000 ? JSON.parse(raw) : null;
+      if (Array.isArray(parsed)) {
+        const clean = parsed.filter(validQaEntry).slice(-12);
+        planQaHistories.set(key, clean);
+        return clean;
+      }
+    } catch { /* fall back to single exchange if qa list is unreadable */ }
+    const single = readExchange(taskId, revisionId);
+    return validQaEntry(single) ? [single] : [];
+  };
+  const appendQaHistory = (entry, taskId = state.taskId, revisionId = state.revisionId) => {
+    if (!validQaEntry(entry)) return;
+    const baseKey = followupKey(taskId, revisionId);
+    if (!baseKey) return;
+    const key = baseKey + '.qa';
+    const existing = readQaHistory(taskId, revisionId);
+    const prev = existing.at(-1);
+    const nextEntry = { action: entry.action, question: entry.question, reply: entry.reply };
+    const next = prev && prev.question === nextEntry.question && prev.reply === nextEntry.reply
+      ? [...existing.slice(0, -1), nextEntry]
+      : [...existing, nextEntry].slice(-12);
+    planQaHistories.set(key, next);
+    try { draftStorage?.setItem(key, JSON.stringify(next)); } catch { /* keep in current window */ }
+    if (taskId === state.taskId && revisionId === state.revisionId) publish({ planQaHistory: next });
   };
   const readFollowupRecovery = (workflow) => {
     const { taskId, revisionId } = workflow;
@@ -625,24 +690,29 @@ export function createFinderController(ctx, options = {}) {
       // including after a restart. Never infer authority from a matching title.
       chosenWorkspace = { taskId: workflow.taskId, workspaceId: '' };
     }
+    const { stayOnPlanCard = false, ...statePatch } = extra;
     savedWorkflowSignature = workflow.taskId && workflow.revisionId ? workflowSignature(workflow) : null;
     publish({
       stage: workflow.stage, request: workflow.request, communityEntryId: text(workflow.communityEntryId) || null, intent: workflow.intent, plan: workflow.stage === 'plan' ? workflow.plan : null,
       candidates: workflow.candidates, discovery: workflow.discovery && typeof workflow.discovery === 'object' ? workflow.discovery : null,
       warnings: strings(workflow.warnings), catalogUpdatedAt: text(workflow.catalogUpdatedAt),
       taskId: text(workflow.taskId) || null, revisionId: text(workflow.revisionId) || null, revisionNumber: Number.isSafeInteger(workflow.revisionNumber) ? workflow.revisionNumber : null,
-      revisions: Array.isArray(workflow.revisions) ? workflow.revisions : [], feedback: Array.isArray(workflow.feedback) ? workflow.feedback : [], handoff: workflow.handoff ?? null,
+      planVersion: Number.isInteger(workflow.planVersion) ? workflow.planVersion : null,
+      lastValidPlanRevisionId: text(workflow.lastValidPlanRevisionId) || null,
+      revisions: Array.isArray(workflow.revisions) ? workflow.revisions : [],
+      planRevisions: Array.isArray(workflow.planRevisions) ? workflow.planRevisions : [],
+      feedback: Array.isArray(workflow.feedback) ? workflow.feedback : [], handoff: workflow.handoff ?? null,
       conversation: Array.isArray(workflow.conversation) ? workflow.conversation.filter(item => item && ['user', 'assistant'].includes(item.role) && typeof item.text === 'string' && typeof item.revisionId === 'string').slice(-600) : [],
       executions: Array.isArray(workflow.executions) ? workflow.executions : [],
       planChange: workflow.planChange ?? null, reviewedProposal: workflow.reviewedProposal ?? null,
       expertAdoption: workflow.expertAdoption ?? null,
-      ...(changed ? { execution: null, executionReference: null, scopeChange: '' } : {}),
+      ...(changed ? { execution: null, executionReference: null, scopeChange: '', transitionKind: '', transitionMeta: null, turnReceipt: null } : {}),
       creation: workflow.creation ?? null, creationForm: editor ?? creationForm(workflow.creation), creationDirty: !!editor, localOnly: workflow.localOnly === true, creatorAttempts: workflow.creatorAttempts ?? [], creatorHandoff: workflow.creatorHandoff ?? null,
       origin: workflow.origin ?? null, modelLabel: text(workflow.model?.label) || state.modelLabel,
-      ...(changed ? { feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, pendingCreatorRecord: null, followupRetry: null, pendingOutcome: null, planExchange: readExchange(workflow.taskId, workflow.revisionId), ...readFollowup(workflow.taskId, workflow.revisionId), ...(workflow.stage === 'understand' ? readFollowupRecovery(workflow) : {}) } : {}), pendingCreatorRecord: recoveryFor(workflow), ...extra,
+      ...(changed ? { feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, pendingCreatorRecord: null, followupRetry: null, pendingOutcome: null, planExchange: readExchange(workflow.taskId, workflow.revisionId), planQaHistory: readQaHistory(workflow.taskId, workflow.revisionId), ...readFollowup(workflow.taskId, workflow.revisionId), ...(workflow.stage === 'understand' ? readFollowupRecovery(workflow) : {}) } : {}), pendingCreatorRecord: recoveryFor(workflow), ...statePatch,
     });
     syncWorkspaces();
-    if (!state.execution && ['find', 'create'].includes(state.view) && state.executions.some(item => item.sessionId && item.provenance === 'local')) {
+    if (!stayOnPlanCard && !state.execution && ['find', 'create'].includes(state.view) && state.executions.some(item => item.sessionId && item.provenance === 'local')) {
       setTimeout(() => { void resumeSavedExecution(); }, 0);
     }
   };
@@ -653,7 +723,7 @@ export function createFinderController(ctx, options = {}) {
     if (!validSavedWorkflow(value?.workflow)) throw handoffFailure('本机方案格式无法恢复，当前内容已保留。');
     applyWorkflow(value.workflow, { ...historyPatch(value), ...extra });
   };
-  const blank = () => ({ reviewedProposal: null, planChange: null, communityEntryId: null, execution: null, executionReference: null, executions: [], conversation: [], planExchange: null, followupText: '', followupWarning: '', followupPending: false, followupRetry: null, pendingOutcome: null, scenarioSeed: '', creation: null, creationForm: null, creationDirty: false, localOnly: false, creatorAttempts: [], creatorHandoff: null, pendingCreatorRecord: null, stage: 'describe', request: '', intent: null, plan: null, candidates: [], discovery: null, warnings: [], workspaceId: '', feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, storageWarning: '', taskId: null, revisionId: null, revisionNumber: null, revisions: [], feedback: [], handoff: null, origin: null, restoredFrom: '', view: 'find' });
+  const blank = () => ({ reviewedProposal: null, planChange: null, communityEntryId: null, execution: null, executionReference: null, executions: [], conversation: [], planExchange: null, planQaHistory: [], followupText: '', followupWarning: '', followupPending: false, followupRetry: null, pendingOutcome: null, turnReceipt: null, scenarioSeed: '', creation: null, creationForm: null, creationDirty: false, localOnly: false, creatorAttempts: [], creatorHandoff: null, pendingCreatorRecord: null, stage: 'describe', request: '', intent: null, plan: null, candidates: [], discovery: null, warnings: [], workspaceId: '', feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, storageWarning: '', taskId: null, revisionId: null, revisionNumber: null, planVersion: null, lastValidPlanRevisionId: null, revisions: [], planRevisions: [], transitionKind: '', transitionMeta: null, feedback: [], handoff: null, origin: null, restoredFrom: '', view: 'find' });
   const clearStoredWorkflow = () => run('reset', 'reset', identity(), value => {
     if (value?.cleared !== true) throw handoffFailure('开始新需求尚未确认，当前方案已保留，请重试。');
     const shouldClear = resetRevision === draftRevision;
@@ -983,6 +1053,24 @@ export function createFinderController(ctx, options = {}) {
     ...opportunityClient.methods,
     getSnapshot: () => state,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+    rememberPlanScroll(taskId, revisionId, top) {
+      if (!taskId || !revisionId || !Number.isFinite(top)) return;
+      const key = `${taskId}:${revisionId}`;
+      planScrollPositions.delete(key);
+      planScrollPositions.set(key, Math.max(0, Math.round(top)));
+      while (planScrollPositions.size > 60) {
+        const oldest = planScrollPositions.keys().next().value;
+        planScrollPositions.delete(oldest);
+      }
+    },
+    readPlanScroll(taskId, revisionId) {
+      if (!taskId || !revisionId) return null;
+      const val = planScrollPositions.get(`${taskId}:${revisionId}`);
+      return Number.isFinite(val) ? val : null;
+    },
+    resumeExecution() {
+      return resumeSavedExecution();
+    },
     async browseCommunity({ categoryId = '', query = '', sort = 'default', filter = 'all', page = 1, pageSize = 24, signal } = {}) {
       if (closed) return null;
       const response = await fetchRequest(endpoint + 'community-browse', {
@@ -1040,8 +1128,15 @@ export function createFinderController(ctx, options = {}) {
     setRequest(request) { if (!closed && (!operation || operation.kind === 'bootstrap')) { draftRevision += 1; publish({ request: text(request).slice(0, 6000), error: '', notice: '' }); } },
     setFollowup(value) {
       if (closed || operation || state.followupPending || !state.taskId) return;
-      saveFollowup(text(value).slice(0, 1500));
-      publish({ error: '', notice: '' });
+      const next = text(value).slice(0, 1500);
+      saveFollowup(next);
+      const clearStagedRetry = !next.trim() && state.stage === 'plan' && state.followupRetry
+        ? { followupRetry: null, pendingOutcome: null }
+        : {};
+      if (!next.trim() && state.stage === 'plan' && state.taskId && state.revisionId) {
+        clearFollowupRecovery(state.taskId, state.revisionId);
+      }
+      publish({ error: '', lastErrorCode: '', lastErrorDetails: null, notice: '', ...clearStagedRetry });
     },
     async submitFollowup(expertRevision) {
       if (closed || operation || state.followupPending) return false;
@@ -1050,50 +1145,129 @@ export function createFinderController(ctx, options = {}) {
       if (!expertRevision && expertPending(true)) return false;
       const source = identity();
       const edits = !expertRevision && state.view === 'create' && state.creation ? JSON.parse(JSON.stringify(state.creationForm)) : null;
-      const previous = state.pendingOutcome || (state.plan ? { request: state.request, plan: state.plan, intent: state.intent, candidates: state.candidates, discovery: state.discovery, warnings: state.warnings, creation: state.creation, revisionNumber: state.revisionNumber } : null);
+      const previous = state.pendingOutcome || (state.plan ? { request: state.request, plan: state.plan, intent: state.intent, candidates: state.candidates, discovery: state.discovery, warnings: state.warnings, creation: state.creation, revisionNumber: state.revisionNumber, planVersion: state.planVersion, revisionId: state.revisionId } : null);
       const retry = state.followupRetry;
       const generation = ++searchGeneration;
       const current = () => !closed && generation === searchGeneration && state.taskId === source.taskId;
       const draftKeys = [source];
-      publish({ followupPending: true, turnStartedAt: Date.now(), pendingOutcome: previous, error: '', notice: '' });
+      publish({ followupPending: true, turnStartedAt: Date.now(), clock: Date.now(), turnReceipt: null, searchProgress: null, pendingOutcome: previous, error: '', lastErrorCode: '', lastErrorDetails: null, notice: '' });
+      const pollProgress = async () => {
+        if (typeof progressFetch !== 'function' || state.busy !== 'recommend') return;
+        try {
+          const response = await progressFetch(endpoint + 'search-progress', { headers: { accept: 'application/json' } });
+          if (!response?.ok || !current()) return;
+          const data = await response.json();
+          if (data && current()) publish({ searchProgress: data });
+        } catch {}
+      };
+      const scheduleClock = typeof globalThis.setInterval === 'function' ? globalThis.setInterval : null;
+      const clockTimer = scheduleClock ? scheduleClock(() => {
+        if (!current()) return;
+        if (state.busy === 'recommend') void pollProgress();
+      }, 800) : 0;
+      clockTimer?.unref?.();
       try {
         if (edits) {
           const success = await run('creation-refine', 'creation-refine', { ...source, feedback: note, ...edits, assumptions: edits.assumptions.map(value => value.trim()).filter(Boolean).map(value => value.slice(0, 1000)), answers: edits.answers.filter(value => value.answer.trim()) }, value => {
             ensureResponseIdentity(value);
             if (!value.workflow?.creation) throw handoffFailure('蓝图修改尚未保存，原内容与输入仍保留。');
             applyEnvelope(value, { view: 'create', pendingOutcome: null, notice: '已按你的补充更新插件方案。' });
-            // Keep the exact pre-model edit at its source revision. A generated
-            // revision is useful, but cannot be proof that every edit survived.
           });
           if (!success || !current()) return false;
         } else {
-          const resumeRecommendation = retry?.taskId === source.taskId && retry.revisionId === source.revisionId && retry.note === note;
-          let exchange = resumeRecommendation ? retry.exchange : null;
+          const resumeRecommendation = Boolean(retry?.taskId === source.taskId && retry.revisionId === source.revisionId && retry.note === note && (state.stage === 'understand' || validIntent(retry.stagedIntent)));
+          let exchange = resumeRecommendation ? (retry.exchange || null) : null;
           const onTurn = expertRevision ? null : result => {
-            exchange = { action: result.action, question: note, reply: result.reply };
+            exchange = {
+              ...result,
+              action: result.action,
+              question: note,
+              reply: text(result.reply) || text(result.stagedIntent?.goal) || '已收到你的补充。',
+            };
           };
           if (!resumeRecommendation && (!await this.refine(note, expertRevision, onTurn) || !current())) return false;
-          if (exchange && exchange.action !== 'revise') {
+          if (exchange && ['answer', 'clarify'].includes(exchange.action)) {
             saveExchange(exchange);
+            appendQaHistory(exchange);
             if (exchange.action === 'answer' && !retry) saveFollowup('');
-            publish({ pendingOutcome: retry ? previous : null });
+            publish({ pendingOutcome: retry ? previous : null, turnReceipt: null, focusFollowupNonce: state.focusFollowupNonce + 1 });
             return true;
           }
-          const refined = identity(); draftKeys.push(refined);
+          if (exchange && exchange.action === 'confirm') {
+            saveFollowup('');
+            publish({ pendingOutcome: null, followupRetry: null, turnReceipt: null, pendingConfirmRequest: state.pendingConfirmRequest + 1 });
+            return true;
+          }
+          if (exchange && exchange.action === 'restore' && exchange.needsRecommend === false) {
+            for (const key of draftKeys) if (readFollowup(key.taskId, key.revisionId).followupText.trim() === note) saveFollowup('', key.taskId, key.revisionId);
+            saveFollowup('');
+            publish({ pendingOutcome: null, followupRetry: null, turnReceipt: null, focusFollowupNonce: state.focusFollowupNonce + 1 });
+            return true;
+          }
+          const staged = resumeRecommendation && validIntent(retry?.stagedIntent)
+            ? retry.stagedIntent
+            : validIntent(exchange?.stagedIntent)
+              ? exchange.stagedIntent
+              : null;
+          const baseRevisionId = resumeRecommendation && text(retry?.baseRevisionId)
+            ? retry.baseRevisionId
+            : text(exchange?.baseRevisionId) || '';
+          const excludedPackages = resumeRecommendation && Array.isArray(retry?.excludedPackages)
+            ? retry.excludedPackages
+            : Array.isArray(exchange?.excludedPackages)
+              ? exchange.excludedPackages
+              : undefined;
+          const isStagedFlow = Boolean(staged && baseRevisionId && (exchange?.needsRecommend === true || resumeRecommendation));
+          const receiptIntent = staged || state.intent;
+          if (receiptIntent?.goal) {
+            publish({
+              turnReceipt: {
+                action: text(exchange?.action) || 'revise',
+                goal: text(receiptIntent.goal),
+                baseRevisionId: baseRevisionId || state.revisionId,
+                basePlanVersion: Number.isInteger(exchange?.basePlanVersion) ? exchange.basePlanVersion : null,
+                basePlanTitle: text(exchange?.basePlanTitle),
+                reply: text(exchange?.reply),
+              },
+            });
+          }
+          const refined = identity();
+          draftKeys.push(refined);
           saveFollowup(note);
-          const recovery = { ...refined, note, draftSource: resumeRecommendation ? retry.draftSource : source, ...(validExchange(exchange) ? { exchange } : {}) };
+          const recovery = {
+            ...refined,
+            note,
+            draftSource: resumeRecommendation ? retry.draftSource : source,
+            ...(isStagedFlow ? { baseRevisionId, stagedIntent: staged, ...(excludedPackages?.length ? { excludedPackages } : {}) } : {}),
+            ...(validExchange(exchange) ? { exchange } : {}),
+          };
           saveFollowupRecovery(recovery, previous);
           publish({ followupRetry: recovery, pendingOutcome: previous, notice: '' });
-          if (!await this.recommend() || !current()) return false;
+          const recommendOk = isStagedFlow
+            ? await this.recommend({
+                taskId: source.taskId,
+                revisionId: baseRevisionId,
+                intent: staged,
+                feedbackText: note,
+                excludedPackages,
+                transitionKind: 'updated',
+                transitionMeta: exchange?.action === 'restore' ? { branchedFromVersion: exchange.basePlanVersion, basePlanTitle: exchange.basePlanTitle } : null,
+              })
+            : await this.recommend();
+          if (!recommendOk || !current()) return false;
           clearFollowupRecovery(refined.taskId, refined.revisionId);
+          clearFollowupRecovery(source.taskId, source.revisionId);
           saveExchange(exchange);
           if (recovery.draftSource?.taskId === source.taskId && typeof recovery.draftSource.revisionId === 'string') draftKeys.push(recovery.draftSource);
         }
         for (const key of draftKeys) if (readFollowup(key.taskId, key.revisionId).followupText.trim() === note) saveFollowup('', key.taskId, key.revisionId);
         saveFollowup('');
-        publish({ followupRetry: null, pendingOutcome: null });
+        publish({ followupRetry: null, pendingOutcome: null, turnReceipt: null });
         return true;
-      } finally { if (current()) publish({ followupPending: false }); }
+      } finally {
+        if (clockTimer && typeof globalThis.clearInterval === 'function') globalThis.clearInterval(clockTimer);
+        if (current()) publish({ followupPending: false, turnReceipt: null, searchProgress: null });
+      }
     },
     ensureExpert() { ensureExpert(); },
     editExpertMessage(note) {
@@ -1387,7 +1561,7 @@ export function createFinderController(ctx, options = {}) {
       const generation = ++searchGeneration;
       const current = () => !closed && generation === searchGeneration;
       publish({ searching: true, error: '', notice: '', searchingSince: Date.now(), clock: Date.now(), searchProgress: null });
-      const pollProgress = async () => { try { const response = await fetch(endpoint + 'search-progress', { headers: { accept: 'application/json' } }); if (!response.ok || !current()) return; const data = await response.json(); if (data && current()) publish({ searchProgress: data }); } catch {} };
+      const pollProgress = async () => { if (typeof progressFetch !== 'function') return; try { const response = await progressFetch(endpoint + 'search-progress', { headers: { accept: 'application/json' } }); if (!response?.ok || !current()) return; const data = await response.json(); if (data && current()) publish({ searchProgress: data }); } catch {} };
       const scheduleClock = typeof globalThis.setInterval === 'function' ? globalThis.setInterval : null;
       const clockTimer = scheduleClock ? scheduleClock(() => { if (!current()) return; publish({ clock: Date.now() }); void pollProgress(); }, 1000) : 0;
       try {
@@ -1424,18 +1598,47 @@ export function createFinderController(ctx, options = {}) {
       for (const key of ['constraints', 'capabilities', 'queries']) if (Array.isArray(patch[key])) intent[key] = strings(patch[key]).slice(0, key === 'constraints' ? 24 : 6).map(item => item.slice(0, { constraints: 350, capabilities: 150, queries: 120 }[key]));
       publish({ intent, error: '', notice: '', plan: null, candidates: [], discovery: null, warnings: [], stage: 'understand', feedbackSaved: false, handoffRequested: false, preservedTarget: null });
     },
-    recommend() {
-      if (!validIntent(state.intent)) { publish({ error: '请补全目标和至少一项所需能力。' }); return Promise.resolve(false); }
-      const intent = { ...state.intent, ...Object.fromEntries(['constraints', 'capabilities', 'queries'].map(key => [key, state.intent[key].map(item => item.trim()).filter(Boolean)])) };
+    recommend(override = null) {
+      const sourceIntent = override?.intent ?? state.intent;
+      if (!validIntent(sourceIntent)) { publish({ error: '请补全目标和至少一项所需能力。' }); return Promise.resolve(false); }
+      const intent = { ...sourceIntent, ...Object.fromEntries(['constraints', 'capabilities', 'queries'].map(key => [key, sourceIntent[key].map(item => item.trim()).filter(Boolean)])) };
       if (!intent.goal.trim() || !intent.capabilities.length) { publish({ error: '请补全目标和至少一项所需能力。' }); return Promise.resolve(false); }
-      publish({ intent, ...(!state.followupPending ? { turnStartedAt: Date.now() } : {}) });
-      return run('recommend', 'recommend', { intent, ...identity() }, value => {
-        if (value?.workflow) { ensureResponseIdentity(value); const warning = workflowWarning(value.workflowWarning); applyEnvelope(value, { view: 'find', feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, storageWarning: warning, notice: warning }); return; }
+      if (!override) publish({ intent, ...(!state.followupPending ? { turnStartedAt: Date.now() } : {}) });
+      else if (!state.followupPending) publish({ turnStartedAt: Date.now() });
+      const targetIdentity = override?.taskId && override?.revisionId
+        ? { taskId: override.taskId, revisionId: override.revisionId }
+        : identity();
+      const body = {
+        intent,
+        ...targetIdentity,
+        ...(typeof override?.feedbackText === 'string' && override.feedbackText.trim() ? { feedbackText: override.feedbackText.trim() } : {}),
+        ...(Array.isArray(override?.excludedPackages) && override.excludedPackages.length ? { excludedPackages: strings(override.excludedPackages) } : {}),
+      };
+      const nextTransition = override?.transitionKind || (state.followupPending ? 'updated' : '');
+      const nextTransitionMeta = override?.transitionMeta ?? null;
+      return run('recommend', 'recommend', body, value => {
+        if (value?.workflow) {
+          ensureResponseIdentity(value);
+          const warning = workflowWarning(value.workflowWarning);
+          applyEnvelope(value, {
+            view: 'find',
+            transitionKind: nextTransition,
+            transitionMeta: nextTransitionMeta,
+            turnReceipt: null,
+            feedbackSaved: false,
+            handoffRequested: false,
+            preservedTarget: null,
+            pendingHandoff: null,
+            storageWarning: warning,
+            notice: warning,
+          });
+          return;
+        }
         const plan = value?.plan;
         if (!plan || !['native', 'single', 'combo', 'gap', 'hybrid'].includes(plan.kind) || !Array.isArray(plan.pluginIds) || !Array.isArray(plan.steps) || !Array.isArray(value.candidates)) throw new Error('invalid recommendation');
-        if ((plan.kind === 'hybrid' || plan.pluginIds.length > 2) && !validSavedWorkflow({stage:'plan',request:state.request || state.intent?.goal,intent:state.intent,candidates:value.candidates,plan})) throw new Error('invalid recommendation');
+        if ((plan.kind === 'hybrid' || plan.pluginIds.length > 2) && !validSavedWorkflow({stage:'plan',request:state.request || intent?.goal,intent,candidates:value.candidates,plan})) throw new Error('invalid recommendation');
         const warning = workflowWarning(value.workflowWarning);
-        publish({ stage: 'plan', plan, candidates: value.candidates, catalogUpdatedAt: text(value.catalogUpdatedAt), discovery: value.discovery && typeof value.discovery === 'object' ? value.discovery : null, warnings: strings(value.warnings), modelLabel: text(value.model?.label) || state.modelLabel, feedbackSaved: false, handoffRequested: false, preservedTarget: null, storageWarning: warning, notice: warning });
+        publish({ stage: 'plan', intent, plan, candidates: value.candidates, catalogUpdatedAt: text(value.catalogUpdatedAt), discovery: value.discovery && typeof value.discovery === 'object' ? value.discovery : null, warnings: strings(value.warnings), modelLabel: text(value.model?.label) || state.modelLabel, transitionKind: nextTransition, transitionMeta: nextTransitionMeta, turnReceipt: null, feedbackSaved: false, handoffRequested: false, preservedTarget: null, storageWarning: warning, notice: warning });
       });
     },
     startCreation(reason = '我希望围绕这份需求一起定制插件。', trigger = 'user-customization') {
@@ -1828,34 +2031,100 @@ export function createFinderController(ctx, options = {}) {
         publish({ ...historyPatch(value), historyOffset: start, view: 'history' });
       });
     },
-    openTask(taskId, revisionId) {
+    openTask(taskId, revisionId, options = {}) {
       if (typeof taskId !== 'string' || !taskId || revisionId != null && (typeof revisionId !== 'string' || !revisionId)) return Promise.resolve(false);
+      const { transitionKind = '', transitionMeta = null, stayOnPlanCard = false, notice = '' } = options && typeof options === 'object' ? options : {};
       return run('open', 'open', { taskId, ...(revisionId ? { revisionId } : {}) }, value => {
         if (value?.workflow?.taskId !== taskId || revisionId && value.workflow.revisionId !== revisionId) throw handoffFailure('返回的历史方案与所选版本不一致，当前内容已保留。');
         draftRevision += 1;
-        applyEnvelope(value, { view: resumeView(value.workflow), restoredFrom: value.workflow.origin ? '从备份恢复的历史' : '本机历史', notice: '已打开历史方案；来源和搜索时间沿用当时记录，没有重新搜索或调用模型。', feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null });
+        const nextView = stayOnPlanCard ? (value.workflow.creation ? 'create' : 'find') : resumeView(value.workflow);
+        applyEnvelope(value, {
+          view: nextView,
+          stayOnPlanCard,
+          transitionKind,
+          transitionMeta,
+          restoredFrom: value.workflow.origin ? '从备份恢复的历史' : '本机历史',
+          notice,
+          feedbackSaved: false,
+          handoffRequested: false,
+          preservedTarget: null,
+          pendingHandoff: null,
+        });
       });
     },
     refine(feedback, expertRevision, onTurn) {
       const note = text(feedback).trim();
       if (!state.taskId || !state.revisionId || !note || note.length > 1500) { publish({ error: '请填写 1—1500 字的调整意见，原方案与反馈会保留。' }); return Promise.resolve(false); }
       const last = state.planExchange;
-      const context = onTurn ? { inline: true, ...(validExchange(last) ? {
-        previousExchange: { question: last.question, reply: last.reply },
-      } : {}) } : {};
+      const context = onTurn ? {
+        inline: true,
+        stageOnly: true,
+        ...(validExchange(last) ? {
+          previousExchange: { question: last.question, reply: last.reply },
+        } : {}),
+      } : {};
       return run('refine', 'refine', { ...identity(), feedback: note, ...context, ...(expertRevision ? { expertRevision } : {}) }, value => {
-        if (onTurn && ['answer', 'clarify'].includes(value?.action)) {
-          if (value.taskId !== state.taskId || value.revisionId !== state.revisionId || value.workflow ||
-              !validExchange({ action: value.action, question: note, reply: value.reply })) {
+        const ex = value?.exchange && typeof value.exchange === 'object' ? value.exchange : null;
+        const act = text(ex?.action || value?.action);
+        const replyText = text(ex?.reply ?? value?.reply);
+        if (onTurn && ['answer', 'clarify'].includes(act)) {
+          const sameIdentity = value?.workflow
+            ? (value.workflow.taskId === state.taskId && value.workflow.revisionId === state.revisionId)
+            : (value?.taskId === state.taskId && value?.revisionId === state.revisionId);
+          if (!sameIdentity || !validExchange({ action: act, question: note, reply: replyText })) {
             throw handoffFailure('没有收到这份方案的答复，原内容已保留。');
           }
-          onTurn(value);
+          publish(historyPatch(value));
+          onTurn({ ...(ex || {}), action: act, question: note, reply: replyText });
+          return;
+        }
+        if (onTurn && act === 'confirm') {
+          const sameIdentity = value?.workflow
+            ? (value.workflow.taskId === state.taskId && value.workflow.revisionId === state.revisionId)
+            : (!value?.taskId || (value.taskId === state.taskId && value.revisionId === state.revisionId));
+          if (!sameIdentity) throw handoffFailure('未能确认当前方案版本，原内容已保留。');
+          publish(historyPatch(value));
+          onTurn({ ...(ex || {}), action: 'confirm', question: note, reply: replyText || '好的，请确认要安装的插件与执行工作区。' });
+          return;
+        }
+        if (onTurn && act === 'restore' && ex?.needsRecommend === false) {
+          ensureResponseIdentity(value);
+          if (value?.workflow?.stage !== 'plan') throw handoffFailure('目标历史方案版本未能恢复，当前内容已保留。');
+          const fromRevId = text(ex.fromRevisionId) || state.revisionId;
+          applyEnvelope(value, {
+            view: 'find',
+            stayOnPlanCard: true,
+            restoredFrom: '',
+            transitionKind: 'restored',
+            transitionMeta: {
+              fromRevisionId: fromRevId,
+              targetRevisionId: text(ex.targetRevisionId) || value.workflow.revisionId,
+              restoredPlanVersion: ex.restoredPlanVersion ?? value.workflow.planVersion ?? null,
+              reply: replyText,
+            },
+            notice: '',
+            feedbackSaved: false,
+            handoffRequested: false,
+            preservedTarget: null,
+            pendingHandoff: null,
+          });
+          onTurn({ ...ex, action: 'restore', needsRecommend: false, question: note, reply: replyText || '已回到所选方案版本。' });
+          return;
+        }
+        if (onTurn && ex?.needsRecommend === true && ['revise', 'restore'].includes(act)) {
+          if (value?.workflow && value.workflow.taskId !== state.taskId) throw handoffFailure('返回的方案与当前任务不一致，原内容已保留。');
+          if (!validIntent(ex.stagedIntent) || typeof ex.baseRevisionId !== 'string' || !ex.baseRevisionId) {
+            throw handoffFailure('调整后的需求未能确认，原方案已保留。');
+          }
+          const warning = workflowWarning(ex.analysisWarning || value?.analysisWarning);
+          publish({ ...historyPatch(value), ...(warning ? { notice: warning } : {}) });
+          onTurn({ ...ex, action: act, needsRecommend: true, question: note, reply: replyText || text(ex.stagedIntent.goal) });
           return;
         }
         ensureResponseIdentity(value);
-        if (onTurn && value?.action === 'revise') onTurn(value);
+        if (onTurn && act === 'revise') onTurn({ ...(ex || {}), action: 'revise', question: note, reply: replyText });
         if (value?.workflow?.stage !== 'understand') throw handoffFailure('调整后的需求未能确认，原方案已保留。');
-        applyEnvelope(value, { view: 'find', restoredFrom: '', ...(onTurn ? { pendingOutcome: state.pendingOutcome, followupText: note } : {}), notice: onTurn ? '' : '已根据调整意见生成新版本，请先核对理解，再确认搜索。旧方案与反馈保留在历史版本中。', feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null });
+        applyEnvelope(value, { view: 'find', stayOnPlanCard: Boolean(onTurn), restoredFrom: '', ...(onTurn ? { pendingOutcome: state.pendingOutcome, followupText: note } : {}), notice: onTurn ? '' : '已根据调整意见生成新版本，请先核对理解，再确认搜索。旧方案与反馈保留在历史版本中。', feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null });
       });
     },
     retryHandoffSave() {
@@ -1907,7 +2176,7 @@ export function createFinderController(ctx, options = {}) {
       sequence += 1; searchGeneration += 1;
       if (operation) operation.controller.abort('cancelled');
       operation = null;
-      publish({ busy: null, searching: false, searchingSince: 0, searchProgress: null, followupPending: false, notice: awaitingStop ? '正在停止…' : cancelledKind === 'reset' ? '开始新需求尚未确认，原内容仍保留，可重试。' : '已取消这一步。已填写的内容仍保留。', error: '' });
+      publish({ busy: null, searching: false, searchingSince: 0, searchProgress: null, turnReceipt: null, followupPending: false, focusFollowupNonce: state.focusFollowupNonce + 1, notice: awaitingStop ? '正在停止…' : cancelledKind === 'reset' ? '开始新需求尚未确认，原内容仍保留，可重试。' : '已取消这一步。已填写的内容仍保留。', error: '' });
     },
     notify(message) { publish({ notice: text(message), error: '' }); },
     reportError(message) { publish({ error: text(message).slice(0, 600), notice: '' }); },
@@ -2229,7 +2498,7 @@ export function apply(ctx) {
     };
     const selectedInstallGuide = selectedCandidates.length ? h('section', { className: 'pf_section pf_selected_install', 'aria-label': '所选插件安装指引' },
       h('h2', null, '所选插件安装指引'),
-      h('p', { className: 'pf_muted pf_small' }, '本页不检测已安装状态。已有插件先核对版本和使用前提；需要安装时，由 DSH 原生管理器确认。'),
+      h('p', { className: 'pf_muted pf_small' }, '点击上方「使用这个方案」时会自动核对本机安装状态并调用宿主插件管理器准备；也可复制下方精确来源在原生插件页手动核对。'),
       h('ol', { className: 'pf_install_steps' },
         h('li', null, h('h3', null, '复制所选插件的精确来源'), ...selectedCandidates.map(candidate => {
           const details = candidateDetails(candidate);
@@ -2274,7 +2543,7 @@ export function apply(ctx) {
       state.view === 'history' ? h('div', { className: 'pf_v8 pf8_flowback' }, h('button', { type: 'button', className: 'pf8_lk', disabled: busy, onClick: () => controller.showHome() }, '返回')) : null,
       state.view === 'featured' && !state.featuredId ? h('div', { className: 'pf_v8 pf8_flowback' }, h('button', { type: 'button', className: 'pf8_lk', disabled: busy, onClick: () => controller.showHome() }, '返回')) : null,
       !state.catalogOpen && state.error ? h('div', { className: 'pf_banner pf_error', role: 'alert' }, state.error) : null,
-      !state.catalogOpen && state.notice && !inlineStopNotice(state) && !(state.view === 'home' && state.notice.startsWith('已恢复本机任务与方案')) ? h('div', { className: 'pf_banner', role: 'status' }, state.notice) : null,
+      !state.catalogOpen && state.notice && !inlineStopNotice(state) && !state.notice.startsWith('已恢复本机任务与方案') && !state.notice.startsWith('已打开历史方案') ? h('div', { className: 'pf_banner', role: 'status' }, state.notice) : null,
       !state.catalogOpen && state.telemetryWarning && !state.notice.includes(state.telemetryWarning) ? h('div', { className: 'pf_banner pf_small', role: 'status' }, `集中同步异常：${state.telemetryWarning}`) : null,
       !state.catalogOpen && state.storageWarning && !state.notice.includes(state.storageWarning) ? h('div', { className: 'pf_banner pf_small', role: 'status' }, state.storageWarning) : null,
       !state.catalogOpen && state.followupWarning ? h('p', { className: 'pf_banner pf_small', role: 'status' }, state.followupWarning) : null,

@@ -1,19 +1,18 @@
 import { experienceSourceHealth, needsSearchRetry } from './source-health.js';
 export { experienceSourceHealth };
-import {expertWhaleSvg} from './brand-mark.js';
-import {renderOpportunityCard, renderOpportunitySettings} from './opportunity-view.js';
+import { renderOpportunityCard, renderOpportunitySettings } from './opportunity-view.js';
 import { renderFeaturedView } from './featured-view.js';
 import { featuredCatalog } from './featured-catalog.js';
 import { rankFeatured, visibleFeatured } from './featured.js';
 import { createCommunityView } from './community-view.js';
-import { getCommunityEntry, getCommunityOverview } from './community-catalog.js';
+import { getCommunityEntry, getCommunityOverview, installedPluginMap, candidateInstallation } from './community-catalog.js';
 import { createHomeView } from './v8-home-view.js';
 import { createUpdatesView } from './updates-view.js';
-import { createPlanSurface, hybridInstallCopy } from './v8-plan-view.js';
+import { createPlanSurface, hybridInstallCopy, sanitizeOwnerProse } from './v8-plan-view.js';
 import { createLego } from './v8-lego.js';
 import { pendingExpertRevision, pendingExpertMessage } from './expert-session.js';
 import { extractEligibility } from './eligibility.js';
-import { prefersExisting, pluginDescription } from './execution-preparation.js';
+import { prefersExisting, formatConfirmationPlugin } from './execution-preparation.js';
 import { estimatePlanSavings } from './token-savings.js';
 
 const text = value => typeof value === 'string' ? value : '';
@@ -21,18 +20,17 @@ const items = value => Array.isArray(value) ? value : [];
 const strings = value => items(value).filter(item => typeof item === 'string' && item.trim());
 const records = value => items(value).filter(item => item && typeof item === 'object');
 const unique = values => [...new Set(values.filter(Boolean))];
+
+const DEFENSIVE_LIMIT_RE = /候选来自本次来源搜索及作者资料|收录、清单核对均不代表已安装|组合的输入输出衔接尚未实跑验证|账号、输入输出和首次使用前提来自作者资料|只读检索结果来自作者自述|建议方案需在工作区(?:实际)?核验/u;
+const MIXED_QUESTION_RE = /[?？]|(?:怎么|如何|为什么|为何|能不能|可以吗|是否|区别|收费|价格|多少钱|哪个好)/u;
+
 const blueprintGroups = [
   { title: '首版要完成什么', fields: [['name', '名称'], ['purpose', '目标'], ['scope', '首版范围']] },
   { title: '怎样使用，得到什么', fields: [['workflow', '使用过程'], ['inputs', '输入材料'], ['outputs', '产出结果'], ['ui', '界面与交互']] },
   { title: '数据与权限', fields: [['data', '数据与保存'], ['tools', '工具与权限'], ['runtime', '运行方式']] },
   { title: '怎样算完成', fields: [['acceptance', '验收条件']] },
 ];
-// These are editable writing prompts, never synthesized search results.
-const examples = [
-  ['整理知识', '把几篇文章整理成带出处的知识笔记，方便以后继续问。保留原文来源，不把 AI 摘要当成我已读。'],
-  ['跟进项目', '帮我从选定项目的材料里整理进展、卡点和下一步，先只读查看，不自动替我交办任务。'],
-  ['做自己的工具', '我想做一个自己的小工具：把会议记录整理成可核对的待办，保留原文位置，确认后再写入任务工具。'],
-];
+
 const scenarioTitles = {
   'agent-twin': '把项目资料整理成知识库',
   'family-assistant': '准备家人的日常小助手',
@@ -51,6 +49,7 @@ const scenarioBenefits = {
   'incidental-learn': '不打断当前对话，把关键取舍存进个人技能库。',
   'dot-memory': '用本机明文 Markdown 同步偏好与项目脉络，切工具不再失忆。',
 };
+
 function prerequisites(plan, candidates) {
   const selected = new Set(items(plan?.pluginIds));
   const values = [...strings(plan?.limits)];
@@ -66,18 +65,21 @@ function prerequisites(plan, candidates) {
   return unique(values);
 }
 
-/** The controller owns persisted tasks and execution. This view keeps the
- * current outcome, its next action and a single correction input together. */
+function realTaskCaveats(plan, candidates) {
+  return prerequisites(plan, candidates)
+    .map(item => sanitizeOwnerProse(item).trim())
+    .filter(item => item && !DEFENSIVE_LIMIT_RE.test(item));
+}
+
 export function inlineStopNotice(state) {
   return state.view === 'find' && Boolean(text(state.followupText).trim()) &&
-    /^(正在停止…|已停止，输入已保留。|输入已保留。未确认停止)/u.test(state.notice);
+    /^(正在停止…|已停止，输入已保留。|输入已保留。未确认停止|修改在停止前已完成)/u.test(state.notice);
 }
 
 export function createExperienceView(React) {
   const h = React.createElement;
   const CommunityView = createCommunityView(React);
   const UpdatesView = createUpdatesView(React);
-  // Home owns its input hooks. Keep its component identity stable across page transitions.
   const HomeView = createHomeView(React);
   const Lego = createLego(React);
   const planSurface = createPlanSurface(React);
@@ -87,78 +89,196 @@ export function createExperienceView(React) {
   const paragraph = (value, attrs = {}) => text(value) ? h('p', { className: 'pfv_prose', ...attrs }, text(value)) : null;
   const list = values => values.length ? h('ul', { className: 'pfv_list' }, ...values.map((value, index) => h('li', { key: index }, value))) : null;
   const short = (value, limit = 210) => text(value).length > limit ? `${text(value).slice(0, limit).trim()}…` : text(value);
+
   // Keep timer updates local to the label, never re-render the whole catalog.
   const WaitTime = ({ since }) => {
-    const [elapsed, setElapsed] = React.useState(() => Math.floor((Date.now() - since) / 1000));
+    const [elapsed, setElapsed] = React.useState(() => Math.max(0, Math.floor((Date.now() - since) / 1000)));
     React.useEffect(() => {
-      const timer = setInterval(() => setElapsed(Math.floor((Date.now() - since) / 1000)), 1000);
+      const timer = setInterval(() => setElapsed(Math.max(0, Math.floor((Date.now() - since) / 1000))), 1000);
       return () => clearInterval(timer);
     }, [since]);
-    return elapsed >= 5 ? h('span', { className: 'pf8_fine' }, ' · 已等待 ' + elapsed + ' 秒') : null;
+    return elapsed >= 2 ? h('span', { className: 'pf8_fine pf8_wait_sec' }, ` · 已等待 ${elapsed} 秒`) : null;
   };
+
+  // Enter sends directly (!shiftKey && !isComposing); Shift+Enter inserts newline; Cmd/Ctrl+Enter also sends.
   const shortcut = event => {
-    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.nativeEvent?.isComposing && !event.isComposing) {
-      event.preventDefault(); event.currentTarget.form?.requestSubmit();
+    if (event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.nativeEvent?.isComposing && !event.isComposing) {
+      event.preventDefault();
+      event.currentTarget.form?.requestSubmit();
     }
   };
 
   return function ExperienceView({ state, controller, busy = false, modelReady = false, copyText, sections = {}, more = null, onRequestConfirm, onOpenLedger = null }) {
     const homeInput = React.useRef(null);
     const turnRef = React.useRef(null);
+    const followupInputRef = React.useRef(null);
+    const primaryActionRef = React.useRef(null);
+    const handledConfirmRef = React.useRef(state.pendingConfirmRequest || 0);
+    const userScrolledDuringWaitRef = React.useRef(false);
+    const prevTurnIdentityRef = React.useRef('');
+
     const startingNew = Boolean(state.searching);
-    // Old saved guide routes still recover into the same creation surface.
     const isCreating = !startingNew && ['create', 'creation-guide'].includes(state.view);
     const previousOutcome = !startingNew && !state.plan && Boolean(state.pendingOutcome?.plan);
-    const outcome = startingNew ? { plan: null, candidates: [], revisionNumber: null } : previousOutcome ? state.pendingOutcome : state;
+    const outcome = startingNew ? { plan: null, candidates: [], revisionNumber: null, planVersion: null } : previousOutcome ? state.pendingOutcome : state;
     const plan = outcome.plan;
     const creation = startingNew ? null : state.creation;
     const form = state.creationForm;
     const blueprint = form?.blueprint || creation?.blueprint || {};
     const discovery = startingNew ? null : previousOutcome ? outcome.discovery : state.discovery;
     const health = experienceSourceHealth(discovery);
-    const uncertainGap = needsSearchRetry(plan, discovery, health);
+    const isBenignIncompatibleOnly = Boolean(health && /^另有 \d+ 个候选已判为和当前宿主不兼容/u.test(text(health.message)) &&
+      !['failed', 'partial', 'incomplete'].includes(text(discovery?.status)) &&
+      ![...records(discovery?.sources), ...records(discovery?.sourceCoverage)].some(s => ['failed', 'stale', 'partial'].includes(text(s.status))));
+    const effectiveHealth = health && isBenignIncompatibleOnly ? { ...health, incomplete: false } : health;
+    const uncertainGap = needsSearchRetry(plan, discovery, effectiveHealth);
+
+    // Sequential human plan versions (1..N), falling back cleanly when running against legacy workflows.
+    const planRevisions = (() => {
+      const explicit = records(state.planRevisions);
+      if (explicit.length) return explicit;
+      let seq = 0;
+      return records(state.revisions)
+        .filter(item => item.stage === 'plan')
+        .map(item => ({
+          revisionId: item.revisionId,
+          planVersion: ++seq,
+          revisionNumber: item.revisionNumber,
+          parentRevisionId: item.parentRevisionId ?? null,
+          title: text(item.title) || '推荐方案',
+          needsSearchRetry: Boolean(item.needsSearchRetry),
+          createdAt: text(item.createdAt),
+        }));
+    })();
+    const activeOutcomeRevId = previousOutcome ? (text(outcome.revisionId) || text(state.lastValidPlanRevisionId)) : text(state.revisionId);
+    const matchedPlanRev = planRevisions.find(item => item.revisionId === activeOutcomeRevId);
+    const planVersion = Number.isInteger(outcome.planVersion) ? outcome.planVersion : (matchedPlanRev?.planVersion ?? null);
     const revision = isCreating ? state.revisionNumber : outcome.revisionNumber;
-    const revisionLabel = Number.isInteger(revision) ? `版本 ${revision}` : '版本未记录';
+    const humanVersionLabel = Number.isInteger(planVersion)
+      ? `第 ${planVersion} 版`
+      : Number.isInteger(revision) ? `版本 ${revision}` : '当前版本';
+    const staleVersionBadge = `当前显示：${humanVersionLabel}（新请求处理中…）`;
+
     const execution = !startingNew ? state.execution : null;
     const executionActive = ['preparing', 'running'].includes(execution?.phase) || execution?.phase === 'waiting' && ['waiting-user', 'cancelling'].includes(execution?.rawPhase);
     const locked = busy || executionActive;
-    const taskInputBusy = locked && state.busy !== 'bootstrap';
     const followupBusy = locked || state.followupPending;
     const updating = !isCreating && Boolean(state.followupPending || ((previousOutcome || uncertainGap) && state.busy === 'recommend'));
-    // Only reveal a new turn or a restored decision, never follow timer ticks,
-    // draft keystrokes, or scroll a different panel in the desktop shell.
+
+    // Track manual user wheel/touch scroll during wait so Beat 1 -> Beat 2 never yanks a reading user.
+    React.useEffect?.(() => {
+      const root = turnRef.current?.closest?.('.pf_root');
+      if (!root) return undefined;
+      if (updating) {
+        userScrolledDuringWaitRef.current = false;
+        const onUserScroll = () => { userScrolledDuringWaitRef.current = true; };
+        root.addEventListener?.('wheel', onUserScroll, { passive: true });
+        root.addEventListener?.('touchmove', onUserScroll, { passive: true });
+        return () => {
+          root.removeEventListener?.('wheel', onUserScroll);
+          root.removeEventListener?.('touchmove', onUserScroll);
+        };
+      }
+      const saveScroll = () => {
+        if (state.view === 'find' && state.taskId) {
+          controller.rememberPlanScroll?.(state.taskId, state.revisionId, root.scrollTop);
+        }
+      };
+      root.addEventListener?.('scroll', saveScroll, { passive: true });
+      return () => root.removeEventListener?.('scroll', saveScroll);
+    }, [updating, state.view, state.taskId, state.revisionId]);
+
+    // Smart viewport framing: never hijack mid-wait stage changes, never clip .pf8_top when card fits,
+    // and restore exact scrollTop when returning from another tab/view to the same revision.
     React.useLayoutEffect?.(() => {
       const form = turnRef.current;
-      const root = form?.closest('.pf_root');
+      const root = form?.closest?.('.pf_root');
       if (!root?.clientHeight || isCreating || execution || state.view !== 'find') return;
+      const turnIdentity = `${state.taskId || ''}:${previousOutcome ? activeOutcomeRevId : (state.revisionId || '')}:${updating ? 'wait' : 'idle'}:${state.planExchange?.question || ''}:${state.transitionKind || ''}:${state.error || ''}`;
+      const sameTurnRemount = prevTurnIdentityRef.current === '' && !updating;
+      if (sameTurnRemount && typeof controller.readPlanScroll === 'function') {
+        const savedTop = controller.readPlanScroll(state.taskId, state.revisionId);
+        if (typeof savedTop === 'number' && savedTop >= 0) {
+          root.scrollTop = savedTop;
+          prevTurnIdentityRef.current = turnIdentity;
+          return;
+        }
+      }
+      if (prevTurnIdentityRef.current === turnIdentity) return;
+      const wasWaiting = prevTurnIdentityRef.current.includes(':wait:');
+      prevTurnIdentityRef.current = turnIdentity;
+      if (updating && wasWaiting) return; // Never jump mid-wait on Beat 0 -> Beat 1 transition!
+      if (!updating && wasWaiting && userScrolledDuringWaitRef.current) {
+        userScrolledDuringWaitRef.current = false;
+        return;
+      }
+
       const frame = root.getBoundingClientRect();
-      const bounds = form.getBoundingClientRect();
-      const target = form.querySelector('.pf8_turn_status, .pf8_inline_error, .pf8_stop_note') || form.querySelector('.pf8_answer, .pf8_diff') || form;
-      const top = target.getBoundingClientRect().top;
-      const bottom = bounds.bottom + (updating ? 12 : 76);
-      if (top >= frame.top + 8 && bottom <= frame.bottom) return;
       const card = form.closest('article');
-      const starts = [card, card?.querySelector('.pf8_verdict')].filter(Boolean);
-      const start = starts.map(el => el.getBoundingClientRect().top).find(y => bottom - y <= frame.height - 24);
-      root.scrollTop += (start ?? top) - frame.top - 12;
-    }, [state.view, state.taskId, state.revisionId, state.planExchange, updating, state.error, state.catalogOpen]);
+      if (!updating && card) {
+        const cardRect = card.getBoundingClientRect();
+        // If the newly arrived protagonist card fits comfortably in the window from scrollTop=0,
+        // frame cleanly at scrollTop=0 so .pf8_top ('返回首页') is NEVER clipped off-screen!
+        const naturalBottomFromTop = (cardRect.bottom - frame.top) + root.scrollTop;
+        if (!state.planExchange || state.planExchange.action === 'revise' || state.planExchange.action === 'restore') {
+          if (naturalBottomFromTop <= frame.height + 36) {
+            root.scrollTop = 0;
+            return;
+          }
+          const safeTopOffset = frame.width <= 1120 ? 48 : 16;
+          root.scrollTop = Math.max(0, root.scrollTop + (cardRect.top - frame.top) - safeTopOffset);
+          return;
+        }
+      }
+      const target = form.querySelector('.pf8_turn_status, .pf8_inline_error, .pf8_stop_note') ||
+        card?.querySelector('.pf8_answer') || form;
+      const top = target.getBoundingClientRect().top;
+      const bottom = form.getBoundingClientRect().bottom + (updating ? 16 : 68);
+      const safeTop = frame.top + (frame.width <= 1120 ? 48 : 12);
+      if (top >= safeTop && bottom <= frame.bottom - 8) return;
+      if (bottom - top <= frame.height - 60) {
+        root.scrollTop = Math.max(0, root.scrollTop + bottom - frame.bottom + 20);
+      } else {
+        root.scrollTop = Math.max(0, root.scrollTop + top - safeTop);
+      }
+    }, [state.view, state.taskId, state.revisionId, state.planExchange, state.transitionKind, updating, state.error, state.catalogOpen]);
+
+    // Restore keyboard focus to #pfv_followup_input after Q&A reply, Stop, or Error.
+    React.useEffect?.(() => {
+      if (!state.focusFollowupNonce || updating || isCreating || execution || state.view !== 'find') return;
+      followupInputRef.current?.focus?.({ preventScroll: true });
+    }, [state.focusFollowupNonce, updating, isCreating, execution, state.view]);
+
+    // Natural-language confirmation ("可以，就按这个方案来。") directly triggers the execution confirmation dialog.
+    React.useEffect?.(() => {
+      const nonce = state.pendingConfirmRequest || 0;
+      if (nonce <= handledConfirmRef.current) return;
+      handledConfirmRef.current = nonce;
+      const act = primaryActionRef.current;
+      if (act && !act.disabled && typeof act.onClick === 'function') {
+        act.onClick();
+      }
+    }, [state.pendingConfirmRequest]);
+
     const savedAnswers = records(creation?.answers);
     const question = records(creation?.questions).find(item => !savedAnswers.some(answer => answer.id === item.id && text(answer.answer).trim()));
     const currentAnswer = question ? records(form?.answers).find(answer => answer.id === question.id) : null;
     const request = state.searching ? text(state.homeRequest) || text(state.request) : text(state.request) || text(state.homeRequest);
     const conversation = startingNew ? [] : records(state.conversation).filter(item => ['user', 'assistant'].includes(item.role) && text(item.text));
-    // A legacy request is evidence, not a fabricated assistant conversation.
     const messages = conversation.length ? conversation : request ? [{ id: 'original-request', role: 'user', text: request }] : [];
     const progress = {
-      analyze: '正在理解你的目标和约束', refine: '正在理解这次补充', recommend: '正在查找来源并整理方案',
-      'creation-start': '正在整理要创建的插件', 'creation-update': '正在更新插件方案',
-      'creation-refine': '正在根据你的补充修改方案', reset: '正在保留原任务并开始新需求',
+      analyze: '正在理解你的目标和约束',
+      refine: '已收到，正在理解是解答疑问还是调整方案…',
+      recommend: '正在查找来源并整理方案',
+      'creation-start': '正在整理要创建的插件',
+      'creation-update': '正在更新插件方案',
+      'creation-refine': '正在根据你的补充修改方案',
+      reset: '正在保留原任务并开始新需求',
     }[state.busy] || (state.searching ? '正在查找可行路径' : state.followupPending ? '正在更新这份方案' : '正在处理');
     const waited = state.searchingSince && state.clock ? Math.max(0, Math.round((state.clock - state.searchingSince) / 1000)) : 0;
-    const liveEvents = busy && Array.isArray(state.searchProgress?.events) ? state.searchProgress.events.filter(item => item && typeof item.text === 'string' && item.text).slice(-4) : [];
-    const clockSuffix = waited >= 30
-      ? ` 已等待 ${waited} 秒，比平时久；可以继续等，或点上面的「停止」。`
-      : waited >= 3 ? ` 已用时 ${waited} 秒。` : '';
+    const liveEvents = (busy || state.followupPending) && Array.isArray(state.searchProgress?.events)
+      ? state.searchProgress.events.filter(item => item && typeof item.text === 'string' && item.text).slice(-3)
+      : [];
     const expertOpening = state.expertPhase === 'opening';
     const submitFollowup = event => {
       event.preventDefault();
@@ -168,8 +288,7 @@ export function createExperienceView(React) {
     const statusLine = followupBusy && !execution ? h('div', { className: 'pfv_progress', role: 'status' },
       h('span', { className: 'pfv_progress_dot', 'aria-hidden': true }), h('span', null, progress),
       button('停止', () => controller.cancel(), { className: 'pfv_button pfv_quiet', 'aria-label': '停止当前操作并保留内容' })) : null;
-    // 精选按当前宿主过滤：只隐藏条目自己声明了不支持的锁定版本（SPEC 第 8 节）。
-    // 宿主版本未知时一律保留，交给详情页的安装门禁去核对，不按版本号猜。
+
     const hostVersion = typeof state.bootstrap?.hostVersion === 'string' ? state.bootstrap.hostVersion : '';
     const catalogue = visibleFeatured(featuredCatalog, hostVersion);
     const suggested = rankFeatured(catalogue, { history: Array.isArray(state.featuredHistory) ? state.featuredHistory : state.history, preferences: state.featuredPreferences })[0];
@@ -179,7 +298,6 @@ export function createExperienceView(React) {
 
     const catalog = state.communityOverview || (() => { try { return getCommunityOverview(); } catch { return null; } })();
 
-    // 首页整屏走 v8（SPEC 5.1–5.5）。旧版三站路径与产品介绍按 SPEC 第 4 节去掉。
     const home = () => h(HomeView, {
       state, controller, busy, modelReady, locked,
       homeInput, shortcut, resumeView,
@@ -191,7 +309,6 @@ export function createExperienceView(React) {
       suggested,
       opportunityCard: state.opportunity
         ? renderOpportunityCard({ h, state, controller, disabled: locked, modelReady, Lego,
-          // 精选全被当前宿主过滤掉时没有 scenario；机会卡自己照常渲染，fallback 留空。
           fallback: scenario ? { id: scenario.id, title: scenarioTitles[scenario.id], benefit: scenarioBenefits[scenario.id], basis: suggested ? '本机线索' : '通用想法', reason: suggested?.reason || '' } : null })
         : null,
       opportunitySettings: renderOpportunitySettings({ h, state, controller, modelReady }),
@@ -201,14 +318,12 @@ export function createExperienceView(React) {
       } : null,
       featured: catalogue,
       onFeatured: id => (typeof controller.showFeatured === 'function' ? controller.showFeatured(id) : controller.startFeatured?.(id)),
-      // 精选的兴趣方向、隐藏某一项、保留的草稿都还在原来的组件里：收进「调整精选」。
       featuredSettings: renderFeaturedView({ h, state, controller, copyText, busy, mode: 'settings' }),
       featuredWarning: state.featuredWarning,
       onCommunity: intent => controller.showCommunity?.(intent),
       onOpenUpdates: id => controller.showUpdates?.(undefined, id),
     });
 
-    // 商店是独立一页：打开时首页不显示，返回时由 controller 还原原来的滚动位置（SPEC 5.6）。
     if (state.updatesOpen && !state.searching && state.view === 'home') {
       return h(UpdatesView, { state, controller, busy: locked, more, onRequestConfirm });
     }
@@ -246,8 +361,7 @@ export function createExperienceView(React) {
       disabled: locked, onPick: option => controller.answerCreation(question.id, option),
     }) : null;
 
-    // Walk the current branch. A refinement creates an intermediate intent
-    // revision, and the latest chronological plan may belong to a sibling.
+    // Walk the current branch to find the immediate ancestor valid plan revision.
     const revisions = new Map(records(state.revisions).map(item => [item.revisionId, item]));
     let prior = revisions.get(state.revisionId);
     for (let i = 0; prior && i < revisions.size; i++) {
@@ -263,71 +377,173 @@ export function createExperienceView(React) {
     const hasDraft = Boolean(text(state.followupText).trim());
     const pendingLookup = previousOutcome || (!state.plan && Boolean(state.followupRetry));
     const editingPlan = hasDraft && !pendingLookup && !isCreating;
-    const activeAnswer = exchange && exchange.action !== 'revise';
-    const delta = !previousOutcome && !isCreating && !activeAnswer && state.planChange;
-    const showDelta = delta && !editingPlan && !updating;
-    const showUndo = previousPlan && !editingPlan && !updating;
-    const changeLabel = editingPlan ? '上次调整' : '本次调整';
-    // Compare the actual saved plan and its ancestor. The model's intention
-    // alone cannot establish that a plugin was added or removed.
-    const added = strings(delta?.added), removed = strings(delta?.removed);
-    // Keep the differing text in view even for a very long shared prefix.
+    const activeAnswer = Boolean(exchange && ['answer', 'clarify'].includes(exchange.action));
+    const qaList = !isCreating ? records(state.planQaHistory) : [];
+    const transitionKind = !isCreating ? text(state.transitionKind) : '';
+    const isRestoredView = ['undone', 'restored', 'switched'].includes(transitionKind);
+
+    // Zero-Jump Contract: .pf8_diff and .pf8_answer stay mounted while typing and never evict each other!
+    const delta = !previousOutcome && !isCreating && !isRestoredView && state.planChange;
+    const showUndo = Boolean(previousPlan && !updating && !editingPlan);
+
+    const overlapsPhrase = (candidateText, existingList) => existingList.some(item =>
+      item === candidateText || (candidateText.length >= 4 && item.includes(candidateText.slice(0, 5))) || (item.length >= 4 && candidateText.includes(item.slice(0, 5))));
+    const added = strings(delta?.added), removed = strings(delta?.removed), kept = strings(delta?.kept);
+    const gapsAdded = strings(delta?.gapsAdded), gapsRemoved = strings(delta?.gapsRemoved);
+    const capsAdded = strings(delta?.capabilitiesAdded).filter(c => !overlapsPhrase(c, gapsAdded));
+    const capsRemoved = strings(delta?.capabilitiesRemoved).filter(c => !overlapsPhrase(c, gapsRemoved));
+    const constraintsAdded = strings(delta?.constraintsAdded);
+    const constraintsRemoved = strings(delta?.constraintsRemoved);
+    const constraintsKept = strings(delta?.constraintsKept);
+
     const before = Array.from(text(delta?.before)), after = Array.from(text(delta?.after));
     let prefix = 0;
     while (prefix < before.length && before[prefix] === after[prefix]) prefix++;
     const offset = Math.max(0, prefix - 35);
     const excerpt = words => words.length <= 110 ? words.join('') :
       (offset ? '…' : '') + words.slice(offset, offset + 110).join('') + (words.length > offset + 110 ? '…' : '');
-    const diff = uncertainGap && !previousOutcome && !updating && !activeAnswer && !editingPlan && (latestChange || delta)
-      ? h('div', { className: 'pf8_diff', role: 'status' }, h('strong', null, '需求已更新，方案待核对'))
-      : showDelta && !uncertainGap ? h('div', { className: 'pf8_diff', role: 'status' },
-      h('strong', null, '方案已更新'),
-      added.length ? h('span', null, '新增 ', added.join('、')) : null,
-      removed.length ? h('span', null, '移除 ', removed.join('、')) : null,
-      delta.before && delta.after && delta.before !== delta.after
-        ? h('div', { className: 'pf8_compare' },
-          h('span', null, h('b', null, '之前'), excerpt(before)),
-          h('span', null, h('b', null, '现在'), excerpt(after))) : null,
-      !added.length && !removed.length && !delta.after
-        ? h('span', null, '沿用原来的插件选择') : null) : null;
-    const waiting = updating ? h('div', { className: 'pf8_turn_status' },
-      h('div', null, h('strong', { role: 'status' }, progress),
-        state.turnStartedAt ? h(WaitTime, { key: state.turnStartedAt, since: state.turnStartedAt }) : null,
-        h('p', null, short(state.followupText, 100))),
-      button('停止', () => controller.cancel(), { className: 'pf8_btn pf8_sm' })) : null;
+
+    const triggerUndo = targetRevId => controller.openTask(state.taskId, targetRevId, {
+      transitionKind: 'undone',
+      stayOnPlanCard: true,
+      transitionMeta: { fromRevisionId: state.revisionId },
+    });
+
+    const mixedQuestionReply = exchange && exchange.action === 'revise' && MIXED_QUESTION_RE.test(text(exchange.question)) && text(exchange.reply)
+      ? sanitizeOwnerProse(exchange.reply)
+      : '';
+
+    const changeBanner = (() => {
+      if (updating) return null;
+      if (isRestoredView && plan) {
+        const fromRevId = text(state.transitionMeta?.fromRevisionId);
+        return h('div', { className: 'pf8_restore_bar', role: 'status' },
+          h('div', { className: 'pf8_restore_main' },
+            h('strong', null, `↩ 已回到${humanVersionLabel}方案`),
+            text(plan?.title) ? h('span', null, `「${text(plan.title)}」`) : null,
+            text(state.transitionMeta?.reply) ? h('small', null, sanitizeOwnerProse(state.transitionMeta.reply)) : null),
+          h('div', { className: 'pf8_restore_acts' },
+            fromRevId && fromRevId !== state.revisionId
+              ? button('撤销恢复', () => controller.openTask(state.taskId, fromRevId, { transitionKind: 'switched', stayOnPlanCard: true }), { className: 'pf8_lk', disabled: followupBusy })
+              : showUndo
+                ? button('撤回上一版', () => triggerUndo(previousPlan.revisionId), { className: 'pf8_lk', disabled: followupBusy })
+                : null));
+      }
+      if (uncertainGap && !previousOutcome && (latestChange || delta)) {
+        return h('div', { className: 'pf8_diff is_pending_verify', role: 'status' },
+          h('div', { className: 'pf8_diff_head' },
+            h('strong', null, '需求已更新，方案待核对'),
+            latestChange ? h('span', { className: 'pf8_diff_trigger' }, `${editingPlan ? '上次调整' : '本次调整'} · ${short(latestChange, 100)}`) : null,
+            showUndo ? button('回到上一版', () => triggerUndo(previousPlan.revisionId), { className: 'pf8_lk', disabled: followupBusy }) : null));
+      }
+      if (delta && !uncertainGap) {
+        const triggerText = text(delta.triggerNote) || latestChange;
+        const hasChips = Boolean(kept.length || added.length || removed.length || gapsAdded.length || gapsRemoved.length || capsAdded.length || capsRemoved.length);
+        const hasConstraintLine = Boolean(constraintsRemoved.length || constraintsAdded.length || constraintsKept.length);
+        return h('div', { className: 'pf8_diff', role: 'status' },
+          h('div', { className: 'pf8_diff_head' },
+            h('div', { className: 'pf8_diff_title_wrap' },
+              h('strong', null, delta.branchedFromHistorical && Number.isInteger(delta.fromPlanVersion)
+                ? `方案已更新（基于第 ${delta.fromPlanVersion} 版调整）`
+                : '方案已更新'),
+              triggerText ? h('span', { className: 'pf8_diff_trigger' }, `${editingPlan ? '上次调整' : '按你的修改'}：「${short(triggerText, 64)}」`) : null),
+            showUndo ? button('撤回这次修改', () => triggerUndo(previousPlan.revisionId), {
+              className: 'pf8_lk pf8_diff_undo', disabled: followupBusy, title: '恢复上一个方案，保留历史。不会撤销已经执行的操作。',
+            }) : null),
+          hasChips ? h('div', { className: 'pf8_diff_chips' },
+            kept.length ? h('span', { className: 'pf8_dchip is_kept' }, `✓ 继续复用 ${kept.join('、')}`) : null,
+            added.length ? h('span', { className: 'pf8_dchip is_added' }, '新增 ', added.join('、')) : null,
+            removed.length ? h('span', { className: 'pf8_dchip is_removed' }, '移除 ', removed.join('、')) : null,
+            gapsAdded.length ? h('span', { className: 'pf8_dchip is_gap_add' }, `+ 待补缺口：${gapsAdded.join('、')}`) : null,
+            gapsRemoved.length ? h('span', { className: 'pf8_dchip is_gap_rem' }, `− 去掉缺口：${gapsRemoved.join('、')}`) : null,
+            capsAdded.length ? h('span', { className: 'pf8_dchip is_cap_add' }, `+ 新增：${capsAdded.join('、')}`) : null,
+            capsRemoved.length ? h('span', { className: 'pf8_dchip is_cap_rem' }, `− 去掉：${capsRemoved.join('、')}`) : null)
+            : (!delta.after ? h('span', { className: 'pf8_fine' }, '沿用原来的插件选择') : null),
+          delta.before && delta.after && delta.before !== delta.after
+            ? h('div', { className: 'pf8_compare' },
+              h('span', null, h('b', null, '之前'), excerpt(before)),
+              h('span', null, h('b', null, '现在'), excerpt(after)))
+            : null,
+          hasConstraintLine ? h('p', { className: 'pf8_diff_constraints' },
+            constraintsRemoved.length ? h('span', { className: 'pf8_dc_rem' }, `已取消限制：${constraintsRemoved.join(' · ')}`) : null,
+            constraintsAdded.length ? h('span', { className: 'pf8_dc_add' }, `新增条件：${constraintsAdded.join(' · ')}`) : null,
+            constraintsKept.length ? h('span', { className: 'pf8_dc_kept' }, `保留条件：${constraintsKept.slice(0, 4).join(' · ')}`) : null)
+            : null,
+          mixedQuestionReply ? h('p', { className: 'pf8_diff_mixed_reply' }, `附答：${mixedQuestionReply}`) : null);
+      }
+      if (previousPlan || (editingPlan && latestChange)) {
+        return h('div', { className: 'pf8_change' },
+          editingPlan
+            ? h('span', null, latestChange ? `上次调整 · ${short(latestChange, 110)}` : '正在输入补充（清空输入后可撤回上一版）')
+            : null,
+          showUndo ? button(pendingLookup || uncertainGap ? '回到上一版' : '撤回这次修改',
+            () => triggerUndo(previousPlan.revisionId), {
+              className: 'pf8_lk', disabled: followupBusy, title: '恢复上一个方案，保留历史。不会撤销已经执行的操作。',
+            }) : null);
+      }
+      return null;
+    })();
+
     const stoppedHere = !updating && inlineStopNotice(state);
+    const activeQaEntries = activeAnswer
+      ? (qaList.length ? qaList : [{ action: exchange.action, question: exchange.question, reply: exchange.reply }])
+      : qaList;
+    const latestQa = activeQaEntries.at(-1) || null;
+    const earlierQa = activeQaEntries.length > 1 ? activeQaEntries.slice(0, -1) : [];
+
+    const qaBubble = !updating && !stoppedHere && latestQa
+      ? h('div', { className: 'pf8_answer', role: 'status' },
+        h('div', { className: 'pf8_answer_head' },
+          h('span', { className: 'pf8_answer_badge' }, latestQa.action === 'clarify' ? '待补充确认 · 方案未改动' : '就地解答 · 方案未改动'),
+          h('span', { className: 'pf8_fine', title: latestQa.question }, `问：「${short(latestQa.question, 96)}」`)),
+        h('p', { className: 'pf8_answer_body' }, sanitizeOwnerProse(latestQa.reply)),
+        earlierQa.length ? h('details', { className: 'pf8_qa_history' },
+          h('summary', null, `查看本版早先问答（${earlierQa.length} 条）`),
+          h('div', { className: 'pf8_qa_history_list' },
+            ...earlierQa.map((item, idx) => h('div', { key: idx, className: 'pf8_qa_history_item' },
+              h('p', { className: 'pf8_fine' }, `问：「${short(item.question, 90)}」`),
+              h('p', null, sanitizeOwnerProse(item.reply)))))) : null)
+      : null;
+
+    const receipt = updating && state.busy === 'recommend' && state.turnReceipt ? state.turnReceipt : null;
+    const waiting = updating ? h('div', { className: 'pf8_turn_status' },
+      h('div', { className: 'pf8_turn_status_main' },
+        h('div', { className: 'pf8_turn_status_line' },
+          h('i', { className: 'pf8_pulse_dot', 'aria-hidden': 'true' }),
+          h('strong', { role: 'status' }, progress),
+          state.turnStartedAt ? h(WaitTime, { key: state.turnStartedAt, since: state.turnStartedAt }) : null),
+        receipt?.goal ? h('div', { className: 'pf8_beat1_receipt' },
+          h('span', null, '已理解新目标：', h('b', null, short(receipt.goal, 110))),
+          receipt.action === 'restore' && Number.isInteger(receipt.basePlanVersion)
+            ? h('small', null, `基底：从第 ${receipt.basePlanVersion} 版${receipt.basePlanTitle ? `「${short(receipt.basePlanTitle, 32)}」` : ''}恢复并调整`)
+            : null) : null,
+        liveEvents.length ? h('ul', { className: 'pf8_beat1_events' },
+          ...liveEvents.map((ev, idx) => h('li', { key: text(ev.seq) || idx }, text(ev.text)))) : null,
+        h('p', { className: 'pf8_turn_quote' }, `本次输入：「${short(state.followupText, 100)}」`)),
+      button('停止', () => controller.cancel(), { className: 'pf8_btn pf8_sm' })) : null;
+
     const retryHint = stoppedHere
       ? h('p', { className: 'pf8_stop_note pf8_fine', role: 'status' }, state.notice,
-          pendingLookup ? ' 可继续查找或回到上一版。' : '')
+        pendingLookup ? ' 可继续查找或回到上一版。' : '')
       : pendingLookup && !updating && !inputDisabled
-      ? h('p', { className: 'pf8_inline_error', role: state.error ? 'alert' : 'status' },
-        state.error?.startsWith('本次插件来源搜索未完成') ? '没能查完，请检查网络后重试。' : state.error || '上次查找未完成，修改已保存。',
-        previousOutcome ? '当前仍是上一版。' : '') : null;
+        ? h('p', { className: 'pf8_inline_error', role: state.error ? 'alert' : 'status' },
+          state.error?.startsWith('本次插件来源搜索未完成') ? '没能查完，请检查网络后重试。' : state.error || '上次查找未完成，修改已保存。',
+          previousOutcome ? ' 当前仍是上一版。' : '') : null;
+
     const followup = !state.taskId || execution || expertHold ? null : h('form', {
       className: 'pf8_turn', 'data-editing': editingPlan || undefined, onSubmit: submitFollowup, ref: turnRef, 'aria-label': '调整当前方案',
     },
+      (!plan || uncertainGap) ? changeBanner : null,
       waiting,
-      diff,
-      !updating && !isCreating && (previousPlan || latestChange) ? h('div', { className: 'pf8_change' },
-        !stoppedHere && !activeAnswer && !pendingLookup && latestChange && (uncertainGap || !showDelta || !delta.after)
-          ? h('span', null, changeLabel + ' · ', short(latestChange, 120)) : null,
-        showUndo ? button(pendingLookup || uncertainGap ? '回到上一版' : activeAnswer ? '撤回上次方案修改' : '撤回这次修改',
-          () => controller.openTask(state.taskId, previousPlan.revisionId), {
-            className: 'pf8_lk', disabled: followupBusy, title: '恢复上一个方案，保留历史。不会撤销已经执行的操作。',
-          }) : null) : null,
-      !updating && !stoppedHere && exchange && (activeAnswer || (!editingPlan && !uncertainGap))
-        ? h('div', { className: 'pf8_answer', role: 'status' },
-          activeAnswer ? h('p', { className: 'pf8_fine', title: exchange.question }, short(exchange.question, 120)) : null,
-          h('p', null, exchange.reply),
-          activeAnswer ? h('span', { className: 'pf8_fine' }, '方案未改动') : null) : null,
       editingPlan && !inputDisabled && state.error
-        ? h('p', { className: 'pf8_inline_error', role: state.error ? 'alert' : 'status' },
+        ? h('p', { className: 'pf8_inline_error', role: 'alert' },
           '本次补充没有生效。', state.error, ' 原方案未变，可以修改后再发。') : retryHint,
       h('div', { className: 'pf8_turn_field', hidden: updating },
         h('textarea', {
+          ref: followupInputRef,
           id: 'pfv_followup_input', 'aria-label': '补充需求', value: text(state.followupText),
           maxLength: 1500, rows: 1, disabled: inputDisabled,
-          placeholder: isCreating ? '补充或调整这份创建方案' : '修改方案，或问问这份方案',
+          placeholder: isCreating ? '补充或调整这份创建方案（Enter 发送，Shift+Enter 换行）' : '有疑问直接问，不满意直接提修改（Enter 发送，Shift+Enter 换行）',
           onChange: event => controller.setFollowup(event.target.value), onKeyDown: shortcut,
         }),
         hasDraft && !inputDisabled ? button('清空', () => controller.setFollowup(''), {
@@ -335,9 +551,10 @@ export function createExperienceView(React) {
         }) : null,
         !hasDraft && pendingLookup && state.followupRetry?.note
           ? button('恢复补充', () => controller.setFollowup(state.followupRetry.note), { className: 'pf8_lk' })
-          : h('button', { type: 'submit', className: 'pf8_btn pf8_sm',
-            disabled: inputDisabled || !modelReady || !hasDraft },
-          retrying ? (state.error ? '重试查找' : '继续查找') : isCreating ? '更新方案' : '发送')),
+          : h('button', {
+            type: 'submit', className: 'pf8_btn pf8_sm pf8_turn_submit',
+            disabled: inputDisabled || !modelReady || !hasDraft,
+          }, retrying ? (state.error ? '重试查找' : '继续查找') : isCreating ? '更新方案' : '发送')),
       !modelReady && state.bootstrapLoaded ? h('p', { className: 'pfv_hint' }, '模型尚未配置，已有记录仍可查看。') : null);
 
     const expert = state.expert?.taskId === state.taskId ? state.expert : null;
@@ -363,19 +580,25 @@ export function createExperienceView(React) {
 
     const history = h('div', { className: 'pfv_messages', 'aria-label': '当前需求的对话记录' }, ...messages.map((message, index) => h('article', { key: message.id || index, className: `pfv_message pfv_message_${message.role}` },
       h('div', { className: 'pfv_message_meta' }, h('span', null, message.role === 'user' ? '你' : '插件专家'), Number.isInteger(message.revisionNumber) ? h('span', null, `版本 ${message.revisionNumber}`) : null), paragraph(message.text))));
-    const evidence = h('div', { className: 'pf8_folds' },
-      disclosure('依据和来源', h(React.Fragment, null, sections.candidateView, sections.searchEvidence, sections.selectedInstallGuide)),
-      disclosure('需求与修改记录', h(React.Fragment, null, history, sections.taskHistory)),
-      disclosure('记录使用结果', sections.feedback));
-    // 来源没查完但方案可用：一条橙色提示说明边界，方案本身照常可看可用。
-    const sourceNotice = health ? h('aside', { className: 'pf8_warn_note', role: 'status' }, h('p', null, health.message),
-      health.incomplete && isCreating ? h('p', { className: 'pf8_fine' }, '开始创建时会重新核对；你的补充会保留。') : null) : null;
+
+    // Only genuine incomplete source failures show a top warning banner; compatibility filters live inside the provenance fold.
+    const showTopSourceNotice = Boolean(effectiveHealth && (isCreating || effectiveHealth.incomplete));
+    const sourceNotice = showTopSourceNotice
+      ? h('aside', { className: 'pf8_warn_note', role: 'status' },
+        h('p', null, effectiveHealth.message),
+        effectiveHealth.incomplete && isCreating ? h('p', { className: 'pf8_fine' }, '开始创建时会重新核对；你的补充会保留。') : null)
+      : null;
+    const quietFoldedHealthNote = effectiveHealth && !showTopSourceNotice
+      ? h('p', { className: 'pf8_fine pf8_folded_health' }, effectiveHealth.message)
+      : null;
+
     const workspacePicker = sections.workspacePicker ? h('div', { className: 'pfv_workspace_picker' }, sections.workspacePicker) : null;
     const canAct = !followupBusy && !previousOutcome && !hasDraft && Boolean(state.taskId) && modelReady;
     const workspacePending = state.workspacePhase != null && state.workspacePhase !== 'ready';
     const workspaceStatus = workspacePending ? h('p', { className: 'pfv_hint', role: 'status' }, '正在读取工作区，准备好后即可开始。') : null;
     const completed = records(state.feedback).findLast(entry => entry.type === 'result' && entry.revisionId === state.revisionId)?.outcome === 'complete';
     const showActions = !completed && !reviewExpert && !expertOpening && !executionActive && !execution?.canContinue && execution?.phase !== 'completed';
+
     const capabilityMap = () => {
       if (!plan) return null;
       const selected = records(outcome.candidates).filter(candidate => items(plan.pluginIds).includes(candidate.id));
@@ -387,23 +610,22 @@ export function createExperienceView(React) {
           selected.length ? h('section', { className: 'pfv_capability_item pfv_capability_reuse', 'data-capability-kind': 'reuse' },
             h('span', { className: 'pfv_capability_kind' }, '计划复用'),
             h('ul', { className: 'pfv_reuse_list' }, ...selected.map(candidate => {
-            const responsibilities = unique(records(plan.steps).filter(step => step.owner === candidate.id).map(step => text(step.capability)));
-            return h('li', { key: candidate.id },
-              h('strong', null, text(candidate.name) || candidate.id),
-              text(candidate.install?.version || candidate.version) ? h('span', { className: 'pfv_capability_version' }, text(candidate.install?.version || candidate.version)) : null,
-              responsibilities.length ? paragraph(short(responsibilities.join('、'), 160), { className: 'pfv_capability_purpose' }) : null);
-          }))) : null,
+              const responsibilities = unique(records(plan.steps).filter(step => step.owner === candidate.id).map(step => text(step.capability)));
+              return h('li', { key: candidate.id },
+                h('strong', null, text(candidate.name) || candidate.id),
+                text(candidate.install?.version || candidate.version) ? h('span', { className: 'pfv_capability_version' }, text(candidate.install?.version || candidate.version)) : null,
+                responsibilities.length ? paragraph(short(responsibilities.join('、'), 160), { className: 'pfv_capability_purpose' }) : null);
+            }))) : null,
           gaps.length ? h('section', { className: 'pfv_capability_item pfv_capability_gap', 'data-capability-kind': 'gap' },
             h('span', { className: 'pfv_capability_kind' }, '待补齐'), h('strong', null, '只创建缺失部分'),
-            h('ul', { className: 'pfv_gap_list' }, ...gaps.slice(0, execution ? 2 : gaps.length).map((gap, index) => h('li', { key: index }, text(gap.capability)))),
-            disclosure(execution && gaps.length > 2 ? `查看全部 ${gaps.length} 项缺口与依据` : '查看缺口依据', h('dl', { className: 'pfv_gap_evidence' }, ...gaps.map((gap, index) => h('div', { key: index }, h('dt', null, text(gap.capability)), h('dd', null, text(gap.reason))))))) : null,
+            h('ul', { className: 'pfv_gap_list' }, ...gaps.slice(0, execution ? 2 : gaps.length).map((gap, index) => h('li', { key: index }, sanitizeOwnerProse(text(gap.capability))))),
+            disclosure(execution && gaps.length > 2 ? `查看全部 ${gaps.length} 项缺口与依据` : '查看缺口依据', h('dl', { className: 'pfv_gap_evidence' }, ...gaps.map((gap, index) => h('div', { key: index }, h('dt', null, sanitizeOwnerProse(text(gap.capability))), h('dd', null, sanitizeOwnerProse(text(gap.reason)))))))) : null,
           plan.kind === 'native' ? h('section', { className: 'pfv_capability_item', 'data-capability-kind': 'native' }, h('span', { className: 'pfv_capability_kind' }, '现有能力'), h('strong', null, 'Harness 当前能力'), paragraph('无需额外安装插件。', { className: 'pfv_capability_purpose' })) : null));
     };
 
-    // ——— v8：解法卡 / 正在找 / 没查完 (SPEC 5.8–5.10) ———
     const searchedAt = text(discovery?.searchedAt) || text(outcome?.searchedAt);
-    // 「我的理解」只显示和原话不一样的那句理解；没有就不写。
     const understanding = !startingNew && !execution ? text(outcome.intent?.goal) : '';
+    const activeConstraints = !startingNew && !execution ? strings(outcome.intent?.constraints) : [];
     const showFindCard = startingNew || (!plan && Boolean(busy) && !updating);
     const needsCreation = plan?.kind === 'gap' || plan?.kind === 'hybrid';
 
@@ -413,13 +635,12 @@ export function createExperienceView(React) {
       disabled: Boolean(action.disabled), onClick: action.onClick,
     }, action.label);
 
-    // 点了按钮会发生什么：按当前方案和真实动作写，原生方案不提安装。
     const actionNote = label => {
       if (label === '使用这个方案') return plan?.kind === 'native'
         ? '会在对话里跑一遍，不安装插件，也不改文件。'
-        : '会先核对作者和版本，装好之后在对话里跑一遍。';
+        : '点击后先核对作者版本与目标工作区，确认后再安装并试跑。';
       if (label === '补齐并使用') return hybridInstallCopy(items(plan?.pluginIds).length);
-      if (label === '创建自己的插件') return '会在发现好插件里先写出首版方案，你确认后再开始做。';
+      if (label === '创建自己的插件') return '会在发现好插件里先整理首版方案，你确认后再开始做。';
       if (label === '重试查找') return '会重新读一遍来源，再给一次结论。';
       return '';
     };
@@ -440,16 +661,31 @@ export function createExperienceView(React) {
     const selectedPluginFacts = () => {
       const selected = new Set(items(plan?.pluginIds));
       const chosen = records(outcome?.candidates).filter(c => selected.has(c.id));
-      const names = chosen.map(pluginDescription);
-      const access = chosen.flatMap(c => [
+      const installedKeys = installedPluginMap(state.installedPlugins);
+      const formattedPlugins = chosen.map(c => {
+        const local = candidateInstallation(c, installedKeys);
+        const statusText = local?.ready ? `本机已激活${local.version ? ` (${local.version})` : ''}` : local ? (local.label || '本机已装待核') : '待安装';
+        return formatConfirmationPlugin(c, statusText);
+      });
+      const access = unique(chosen.flatMap(c => [
         ...strings(c.permissions), ...strings(c.requirements?.permissions), ...strings(c.install?.permissions),
         ...strings(c.requirements?.notes),
         ...(c.requirements?.extraApiKey === true || c.requirements?.extraApiKey === 'required' ? ['需要额外 API Key'] : []),
         ...(c.install?.lifecycleScripts?.length ? ['安装脚本 ' + c.install.lifecycleScripts.join('、')] : []),
-      ]);
+      ])).filter(item => !DEFENSIVE_LIMIT_RE.test(item));
       const facts = [];
-      if (names.length) facts.push({ label: '用到插件', value: names.join('、') });
-      if (access.length) facts.push({ label: '使用前提', value: unique(access).join('；') });
+      const activeGoal = text(outcome?.intent?.goal) || text(request);
+      if (activeGoal) facts.push({ label: '确认目标', value: short(activeGoal, 140) });
+      if (activeConstraints.length) facts.push({ label: '生效约束', value: activeConstraints.join(' · ') });
+      if (formattedPlugins.length) {
+        facts.push({
+          label: '用到插件',
+          value: formattedPlugins.map(item => item.summary).join('；'),
+          detail: formattedPlugins.map(item => item.detail).filter(Boolean).join('\n'),
+          detailLabel: '查看精确安装来源与校验哈希',
+        });
+      }
+      if (access.length) facts.push({ label: '使用前提', value: access.join('；') });
       if (state.creation?.answers?.length) facts.push({ label: '已补充', value: state.creation.answers.map(answer => text(answer.answer)).join('；') });
       if (latestChange) facts.push({ label: '这次补充', value: latestChange });
       return facts;
@@ -460,16 +696,16 @@ export function createExperienceView(React) {
       if (plan.kind === 'hybrid') return {
         label: '补齐并使用', primary: true, disabled: !canAct || workspacePending,
         onClick: () => !workspacePending && confirmOrRun({
-          title: '先装现成插件，再补缺口？',
+          title: '先装现成插件，再补齐缺失部分？',
           body: hybridInstallCopy(items(plan?.pluginIds).length),
           facts: [
             ...selectedPluginFacts(),
-            records(plan?.gaps).length ? { label: '待补能力', value: records(plan.gaps).map(g => text(g.capability)).filter(Boolean).join('、') } : null,
+            records(plan?.gaps).length ? { label: '待补缺口', value: records(plan.gaps).map(g => sanitizeOwnerProse(text(g.capability))).filter(Boolean).join('、') } : null,
             planSavings?.confirmFact ? { label: '预计节省', value: planSavings.confirmFact } : null,
           ].filter(Boolean),
           showWorkspacePicker: true,
-          confirmLabel: '确认补齐并使用',
-          cancelLabel: '先看看',
+          confirmLabel: '确认补齐并开始',
+          cancelLabel: '先不执行',
         }, () => (typeof controller.completeHybridPlan === 'function' ? controller.completeHybridPlan() : controller.startCreation())),
       };
       if (needsCreation) return { label: '创建自己的插件', primary: true, disabled: !canAct, onClick: () => controller.startCreation() };
@@ -484,10 +720,34 @@ export function createExperienceView(React) {
           ].filter(Boolean),
           showWorkspacePicker: true,
           confirmLabel: plan?.kind === 'native' ? '确认执行' : '确认安装并使用',
-          cancelLabel: plan?.kind === 'native' ? '返回方案' : '先不装',
+          cancelLabel: '先不执行',
         }, () => controller.runCurrentPlan()),
       };
     };
+
+    const ownerInfo = owner => {
+      if (owner === 'dsh') return { label: 'DSH 自带', tone: 'neutral' };
+      if (owner === 'create' || owner === 'gap') return { label: '创造模式补齐', tone: 'build' };
+      if (owner === 'human') return { label: '你来确认', tone: 'neutral' };
+      const cand = records(outcome.candidates).find(item => item.id === owner);
+      return { label: text(cand?.name) || text(owner), tone: 'have' };
+    };
+
+    const versionControl = !isCreating && planRevisions.length > 0
+      ? (planRevisions.length > 1
+        ? h('label', { className: 'pf8_ver_switcher' },
+          h('span', { className: 'pf8_sr' }, '切换方案版本'),
+          h('select', {
+            className: 'pf8_ver_select',
+            'aria-label': '切换方案版本',
+            disabled: followupBusy,
+            value: activeOutcomeRevId || '',
+            onChange: event => controller.openTask?.(state.taskId, event.target.value, { transitionKind: 'switched', stayOnPlanCard: true }),
+          },
+          ...planRevisions.map(rev => h('option', { key: rev.revisionId, value: rev.revisionId },
+            `第 ${rev.planVersion} 版 · ${short(rev.title, 20)}`))))
+        : h('span', { className: 'pf8_ver_pill' }, humanVersionLabel))
+      : null;
 
     const solutionCard = () => {
       const primaryChoice = revisiting ? {
@@ -497,55 +757,78 @@ export function createExperienceView(React) {
           return controller.submitFollowup();
         },
       } : primaryAction();
+      primaryActionRef.current = primaryChoice;
+
       const secondary = !revisiting && !nativeOnly && (!needsCreation || uncertainGap)
         ? { label: '创建自己的插件', onClick: () => controller.startCreation(), disabled: !canAct }
         : null;
-      const actions = showActions && (!nativeOnly || plan.kind === 'native') ? [primaryChoice, secondary].filter(Boolean) : [];
-      return planSurface.solution({
-        request, understanding, plan, candidates: outcome.candidates, discovery, searchedAt, actions,
-        installedPlugins: state.installedPlugins, followup,
-        savings: showActions ? planSavings : null,
-        note: revisiting && actions.length ? '已回到旧方案。可以继续提问或修改，使用前需重新查找。' : actions.length && actionNote(primaryChoice.label) ? actionNote(primaryChoice.label) : '',
-      });
-    };
+      const hasSavedExecution = !execution && records(state.executions).some(item => item.provenance === 'local' && item.sessionId && item.revisionId === state.revisionId);
+      const resumeExecAction = hasSavedExecution && typeof controller.resumeExecution === 'function'
+        ? { label: '查看该版执行记录 ›', quiet: true, onClick: () => controller.resumeExecution(), disabled: followupBusy }
+        : null;
+      const actions = showActions && (!nativeOnly || plan.kind === 'native')
+        ? [primaryChoice, secondary, resumeExecAction].filter(Boolean)
+        : (resumeExecAction ? [resumeExecAction] : []);
 
-    const ownerLabel = owner => owner === 'dsh' ? 'DSH' : owner === 'create' ? '待补齐的能力' : owner === 'human' ? '需要你提供' : records(outcome.candidates).find(item => item.id === owner)?.name || text(owner);
+      const steps = records(plan?.steps);
+      const workflowSteps = steps.slice(0, 4).map(step => {
+        const cap = sanitizeOwnerProse(text(step.capability));
+        const act = sanitizeOwnerProse(text(step.action));
+        const info = ownerInfo(step.owner);
+        const line = act && act !== cap ? `${cap}：${short(act, 72)}` : (cap || short(act, 72));
+        return { text: line, ownerLabel: info.label, ownerTone: info.tone };
+      }).filter(s => s.text);
 
-    // Detail sections below the card are read-only.
-    const afterCard = () => {
-      if (!plan || execution) return null;
-      const limits = prerequisites(plan, outcome.candidates);
-      const steps = records(plan.steps);
+      const caveats = realTaskCaveats(plan, outcome.candidates);
+      const allLimits = prerequisites(plan, outcome.candidates).map(sanitizeOwnerProse);
       const capabilities = capabilityMap();
-      return h(React.Fragment, null,
-        capabilities ? h('details', { className: 'pf8_disclosure pf8_caps' },
-          h('summary', { className: 'pf8_lk' }, '方案里的插件和版本'),
-          h('div', { className: 'pf8_disclosure_body' }, capabilities)) : null,
-        steps.length ? h('section', { className: 'pf8_after', 'aria-label': '开始后会这样' },
-          h('h2', null, '开始后会这样'),
-          h('ol', { className: 'pf8_steps' }, ...steps.map((step, index) => h('li', { key: index },
-            h('div', null,
-              h('b', null, text(step.capability)),
-              text(step.action) ? h('span', { className: 'pf8_step_say' }, `，${short(step.action, 200)}`) : null,
-              h('small', null, `这一步由 ${ownerLabel(step.owner)} 负责`),
-              text(step.input) || text(step.output)
-                ? h('small', null, [
-                  text(step.input) ? `要用的：${short(step.input, 90)}` : '',
-                  text(step.output) ? `做完会有：${short(step.output, 90)}` : '',
-                ].filter(Boolean).join('；'))
-                : null))))) : null,
-        limits.length ? h('section', { className: 'pf8_after', 'aria-label': '开始前要知道' },
-          h('h2', null, limits.length > 1 ? '开始前知道这两点' : '开始前知道这一点'),
-          h('div', { className: 'pf8_know' }, ...limits.slice(0, 2).map((limit, index) => h('p', { key: index }, limit))),
-          limits.length > 2 ? h('details', { className: 'pf8_disclosure' },
-            h('summary', { className: 'pf8_lk' }, `还有 ${limits.length - 2} 条细节`),
-            h('div', { className: 'pf8_disclosure_body' }, list(limits.slice(2)))) : null) : null,
-        disclosure('完整方案和每一步的输入产出', h(React.Fragment, null,
-          paragraph(plan.title), paragraph(plan.rationale),
+
+      const provenanceExtras = h(React.Fragment, null,
+        quietFoldedHealthNote,
+        capabilities,
+        steps.length ? disclosure('完整方案和每一步的输入产出', h(React.Fragment, null,
+          paragraph(plan.title), paragraph(sanitizeOwnerProse(plan.rationale)),
           ...steps.map((step, index) => h('section', { key: index },
-            h('h4', null, text(step.capability)), paragraph(step.action),
-            h('dl', { className: 'pfv_io' }, h('dt', null, '输入'), h('dd', null, text(step.input)), h('dt', null, '产出'), h('dd', null, text(step.output))))))),
-        previousOutcome ? h('p', { className: 'pf8_fine pf8_prev_note' }, '这是上一次保存的结果，更新后会显示新方案。') : null);
+            h('h4', null, sanitizeOwnerProse(text(step.capability))),
+            paragraph(sanitizeOwnerProse(step.action)),
+            h('dl', { className: 'pfv_io' },
+              h('dt', null, '输入'), h('dd', null, text(step.input)),
+              h('dt', null, '产出'), h('dd', null, text(step.output))))))) : null,
+        allLimits.length > 2 ? disclosure(`全部前提与注意事项（${allLimits.length} 条）`, list(allLimits)) : null,
+        sections.candidateView,
+        sections.searchEvidence,
+        sections.selectedInstallGuide);
+
+      const dockNote = revisiting && actions.length
+        ? '已回到旧方案。可以继续提问或修改，使用前需重新查找。'
+        : hasDraft && !updating && !pendingLookup
+          ? '输入框中有未发送的内容，发送或清空后可执行当前方案。'
+          : actions.length && actionNote(primaryChoice.label)
+            ? `开始后会这样：${actionNote(primaryChoice.label)}`
+            : '';
+
+      return planSurface.solution({
+        request,
+        understanding,
+        constraints: activeConstraints,
+        versionControl,
+        changeBanner,
+        qaBubble,
+        stalePreview: updating,
+        staleLabel: previousOutcome ? '' : staleVersionBadge,
+        workflowSteps,
+        caveats,
+        provenanceExtras,
+        plan,
+        candidates: outcome.candidates,
+        discovery,
+        searchedAt,
+        actions,
+        installedPlugins: state.installedPlugins,
+        followup,
+        savings: showActions ? planSavings : null,
+        note: dockNote,
+      });
     };
 
     const searchingCard = () => planSurface.searching({
@@ -563,9 +846,8 @@ export function createExperienceView(React) {
         actions.length ? h('div', { className: 'pf8_acts' }, ...actions.map(v8Action)) : null);
     };
 
-    // 没查完：来源逐条说清读到/没读到；有方案时放进「先看读到的」，不把它当结论。
     const incompleteCard = () => planSurface.incomplete({
-      request, health, discovery, followup,
+      request, health: effectiveHealth, discovery, followup,
       actions: updating || previousOutcome || hasDraft ? [] : [
         retryAction(),
         plan && !nativeOnly ? { label: '创建自己的插件', onClick: () => controller.startCreation(), disabled: !canAct } : null,
@@ -581,10 +863,17 @@ export function createExperienceView(React) {
       if (plan) return h(React.Fragment, null,
         showActions ? workspacePicker : null,
         showActions ? workspaceStatus : null,
-        solutionCard(), afterCard());
+        solutionCard());
       if (showFindCard) return searchingCard();
       return emptyCard();
     };
+
+    const evidenceFolds = h('div', { className: 'pf8_folds' },
+      !plan || execution || isCreating || uncertainGap
+        ? disclosure('依据和来源', h(React.Fragment, null, sections.candidateView, sections.searchEvidence, sections.selectedInstallGuide))
+        : null,
+      disclosure('需求与修改记录', h(React.Fragment, null, history, sections.taskHistory)),
+      disclosure('记录使用结果', sections.feedback));
 
     const creationSummaryRows = () => [
       ['首版做什么', blueprint.scope], ['怎样使用', blueprint.workflow], ['得到什么', blueprint.outputs],
@@ -608,8 +897,8 @@ export function createExperienceView(React) {
           createSavings?.confirmFact ? { label: '预计节省', value: createSavings.confirmFact } : null,
         ].filter(Boolean),
         showWorkspacePicker: true,
-        confirmLabel: reuseReady ? '确认使用' : maintainReuse ? '确认补齐并使用' : '确认开始创建',
-        cancelLabel: '再改改',
+        confirmLabel: reuseReady ? '确认使用' : maintainReuse ? '确认补齐并开始' : '确认开始创建',
+        cancelLabel: '先不执行',
       }, () => controller.createInWorkspace()),
       disabled: !canAct || workspacePending || Boolean(question),
     });
@@ -700,7 +989,7 @@ export function createExperienceView(React) {
         return h(React.Fragment, null,
           execBar({ kicker: '来源待核对', title: '这次没查完，先不给你结论', actions }),
           execDetailsFold(h(React.Fragment, null,
-            h('p', { className: 'pf8_why' }, text(health?.message) || '部分来源没有读回来，只凭已经读到的内容下结论，容易让你装错。'),
+            h('p', { className: 'pf8_why' }, text(effectiveHealth?.message) || '部分来源没有读回来，只凭已经读到的内容下结论，容易让你装错。'),
             plan ? planSurface.solution({ request, understanding: '', plan, candidates: outcome.candidates, discovery, searchedAt, actions: [], note: '', showSignature: false, compact: true, embedded: true }) : null)));
       }
       if (plan) {
@@ -736,10 +1025,12 @@ export function createExperienceView(React) {
         : reviewExpert
           ? h('section', { className: 'pf8_planwrap', 'aria-label': '待核对的调整' }, expertPlanCard,
             plan ? disclosure('查看上次的方案', solutionCard()) : null)
-        : isCreating
-          ? blueprintView()
-          : h('section', { className: 'pf8_planwrap', 'aria-label': '当前方案' },
-            planCardArea());
+          : isCreating
+            ? blueprintView()
+            : h('section', { className: 'pf8_planwrap', 'aria-label': '当前方案' },
+              planCardArea());
+
+    const showPrevBanner = Boolean(previousOutcome && !startingNew && !execution && !isCreating && plan);
 
     return h('div', { className: 'pf_v8 pf8_findpage' },
       h('div', { className: 'pf8_wrap pf8_narrow' },
@@ -750,10 +1041,15 @@ export function createExperienceView(React) {
             h('button', { type: 'button', className: 'pf8_lk', disabled: locked, onClick: () => controller.showHome() }, '返回首页'),
             h('span', { className: 'pf8_topmeta', title: text(state.executionWorkspaceLabel) || '当前工作区' }, text(state.executionWorkspaceLabel) || '当前工作区'),
             more || null)),
-        previousOutcome ? h('p', { className: 'pf8_prev' }, '上一版方案', h('span', { className: 'pf8_tag' }, revisionLabel)) : null,
+        showPrevBanner ? h('p', { className: 'pf8_prev' },
+          '当前显示：上一版方案',
+          h('span', { className: 'pf8_tag' }, humanVersionLabel),
+          Number.isInteger(planVersion) && Number.isInteger(revision) && planVersion !== revision
+            ? h('span', { className: 'pf8_sr' }, `版本 ${revision}`)
+            : null) : null,
         !startingNew && !execution && !showFindCard && !(updating && followup) ? statusLine : null,
         !execution && !showFindCard && (isCreating || !uncertainGap) ? sourceNotice : null,
         h('div', { className: 'pf8_body', 'aria-busy': Boolean(followupBusy) }, body),
-        startingNew ? null : evidence));
+        startingNew ? null : evidenceFolds));
   };
 }

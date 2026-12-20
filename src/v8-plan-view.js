@@ -1,8 +1,9 @@
-// v8 解法卡、正在找、没查完、澄清提问（SPEC 5.8–5.10 和第 4 节那两行）。
-// 只做排版：数据全部由 experience-view 从现有 state 里取，这里不推断状态、不编数字。
-// 屏幕上出现的每个数字都对应一个现有字段；取不到就不显示那一块。
+// v8 单主角活体方案卡、正在找、没查完、澄清提问。
+// 方案（Plan）是唯一主角：目标眉栏 -> 方案结论与结构化差异 -> 积木组成/步骤/前提 -> 卡底追问与执行决策坞 -> 单一折叠出处。
+// 屏幕上出现的每个数字都对应现有字段；取不到就不显示那一块，零硬编码色值。
 
 import { installedPluginMap, candidateInstallation } from './community-catalog.js';
+import { featuredCatalog } from './featured-catalog.js';
 import { createLego, createIsoStack } from './v8-lego.js';
 
 const text = value => (typeof value === 'string' ? value : '');
@@ -10,6 +11,26 @@ const items = value => (Array.isArray(value) ? value : []);
 const records = value => items(value).filter(item => item && typeof item === 'object' && !Array.isArray(item));
 const safeCount = value => (Number.isSafeInteger(value) && value >= 0 ? value : 0);
 const countText = value => safeCount(value).toLocaleString('en-US');
+
+/** 清理模型偶发泄漏进中文说明的内部 owner 枚举词（如「交由 create 集成」），绝不改动严格 step.owner 字段。 */
+export function sanitizeOwnerProse(value) {
+  const raw = text(value);
+  if (!raw) return '';
+  return raw
+    .replace(/(?:交由|交给|由)\s*`?create`?\s*(?:集成|负责|补齐|实现|完成|开发|处理)/giu, '由创造模式补齐')
+    .replace(/`?owner\s*[:=]\s*create`?/giu, '由创造模式补齐')
+    .replace(/\bcreate\s*(?:集成|补齐|模块|步骤)/giu, '创造模式补齐')
+    .replace(/补齐补齐/gu, '补齐');
+}
+
+function friendlyPluginLabel(pkgOrName) {
+  const raw = text(pkgOrName).trim();
+  if (!raw) return '';
+  const hit = featuredCatalog.find(entry => items(entry.components).length === 1 && entry.components[0] === raw);
+  if (!hit) return raw;
+  const shortTitle = text(hit.subtitle).split(' · ')[0] || text(hit.title);
+  return shortTitle && shortTitle !== raw ? `${shortTitle} (${raw})` : raw;
+}
 
 /** 颜色之外的状态说明。积木只表达一种颜色，旁边必须有这句话。 */
 export const BLOCK_STATE = Object.freeze({
@@ -89,9 +110,7 @@ export function communityReadState(discovery, searchedAt) {
   let fresh = 0, stale = 0, unclear = 0;
   for (const source of community) {
     const status = text(source.status);
-    // 缓存和过期回退都是更早读到的那一份，只能当快照。
     if (status === 'cached' || status === 'stale') { stale += 1; continue; }
-    // 这一轮明确没读到；它不提供任何旧数据，也不影响别的来源算不算当天。
     if (status === 'failed') continue;
     const fetched = localDay(source.fetchedAt);
     const catalog = localDay(source.catalogUpdatedAt);
@@ -125,23 +144,31 @@ export function planBlocks({ plan, candidates, request, installedPlugins = [] })
     return blocks;
   }
   for (const candidate of records(candidates).filter(item => selected.has(item.id))) {
-    // 「它在这里干什么」只取这条插件在这个方案里负责的能力，取不到就留空。
     const capability = steps.filter(step => text(step.owner) === candidate.id).map(step => text(step.capability)).filter(Boolean);
     const local = candidateInstallation(candidate, installedKeys);
+    const rawName = text(candidate.name) || text(candidate.id);
+    const friendly = featuredCatalog.find(entry => items(entry.components).length === 1 && entry.components[0] === (text(candidate.install?.packageName) || rawName));
     blocks.push({
       kind: 'have',
-      installed: local?.ready === true, local,
-      name: text(candidate.name) || text(candidate.id),
-      note: capability.length ? capability.join('、') : text(candidate.capability),
+      installed: local?.ready === true,
+      local,
+      name: rawName,
+      friendlyTitle: friendly ? (text(friendly.subtitle).split(' · ')[0] || text(friendly.title)) : '',
+      note: sanitizeOwnerProse(capability.length ? capability.join('、') : text(candidate.capability) || text(candidate.summary)),
       version: text(candidate.install?.version) || text(candidate.version),
     });
   }
   if (plan?.kind === 'hybrid') {
-    for (const gap of records(plan.gaps)) {
-      blocks.push({ kind: 'build', name: text(gap.capability), note: text(gap.reason) });
-    }
+    const gaps = records(plan.gaps);
+    gaps.forEach((gap, idx) => {
+      blocks.push({
+        kind: 'build',
+        name: sanitizeOwnerProse(text(gap.capability)),
+        note: sanitizeOwnerProse(text(gap.reason)),
+        gapIndex: gaps.length > 1 ? `${idx + 1}/${gaps.length}` : '',
+      });
+    });
   }
-  // gap 的缺口列表在契约里是空的：这时只画一块，用这件事的短标题起名。
   if (!blocks.length && plan?.kind === 'gap') {
     blocks.push({ kind: 'build', name: planShortTitle(request) || '这一块要一起做', note: '' });
   }
@@ -166,7 +193,7 @@ export function planSourceRows(discovery) {
 
 /**
  * 「补齐并使用」下面那句：现成的块数按 plan.pluginIds 真实条数写。
- * 要补的那部分可能不止一块，所以不写它的块数。
+ * 要补的那部分可能不止一块，所以不写死单数。
  */
 export function hybridInstallCopy(count) {
   const n = Number.isSafeInteger(count) && count > 0 ? count : 0;
@@ -199,35 +226,41 @@ export function createPlanSurface(React) {
 
   const actionButton = action => h('button', {
     key: action.label, type: 'button',
-    className: action.primary ? 'pf8_btn pf8_ink pf8_big pfv_primary' : 'pf8_btn pf8_big',
+    className: action.primary ? 'pf8_btn pf8_ink pf8_big pfv_primary' : action.quiet ? 'pf8_lk pf8_act_quiet' : 'pf8_btn pf8_big',
     disabled: Boolean(action.disabled),
     onClick: action.onClick,
   }, action.label);
 
-  const savingsStrip = savings => {
+  const savingsStrip = (savings, { gapCount = 0, compactInline = false } = {}) => {
     if (!savings || typeof savings !== 'object') return null;
     const mathItems = items(savings.mathItems).filter(item => text(item));
-    return h('div', { className: `pf8_save_strip${savings.kind === 'create' ? ' is_create' : ''}` },
+    const rawDesc = text(savings.desc);
+    const fixedDesc = gapCount >= 2 ? rawDesc.replace(/补最后一块薄能力/gu, `只补缺失的 ${gapCount} 块能力`) : rawDesc;
+    return h('div', { className: `pf8_save_strip${savings.kind === 'create' ? ' is_create' : ''}${compactInline ? ' is_compact' : ''}` },
       h('div', { className: 'pf8_save_top' },
         h('span', { className: 'pf8_save_headline' },
           h(Lego, { kinds: ['done'], label: '' }),
           h('span', null, text(savings.headline))),
-        text(savings.badge) ? h('span', { className: 'pf8_save_badge' }, text(savings.badge)) : null),
-      text(savings.desc) ? h('p', { className: 'pf8_save_desc' }, text(savings.desc)) : null,
-      mathItems.length
-        ? h('details', { className: 'pf8_save_details' },
-          h('summary', null, text(savings.mathTitle) || '怎么算的？'),
-          h('div', { className: 'pf8_save_math' },
-            h('ul', null, ...mathItems.map((line, index) => h('li', { key: index }, line)))))
-        : null);
+        text(savings.badge) ? h('span', { className: 'pf8_save_badge' }, text(savings.badge)) : null,
+        mathItems.length
+          ? h('details', { className: 'pf8_save_details' },
+            h('summary', null, text(savings.mathTitle) || '怎么算的？'),
+            h('div', { className: 'pf8_save_math' },
+              fixedDesc ? h('p', { className: 'pf8_save_desc' }, fixedDesc) : null,
+              h('ul', null, ...mathItems.map((line, index) => h('li', { key: index }, line)))))
+          : null),
+      !compactInline && fixedDesc ? h('p', { className: 'pf8_save_desc' }, fixedDesc) : null);
   };
 
-  /** 5.8 解法卡：一张卡能单独截图讲清楚。 */
+  /** 5.8 单主角解法卡：[A 目标与版本] -> [B 结论与结构化差异] -> [C 积木组成/步骤/前提] -> [D 问答/修改/确认坞] -> [单一折叠出处] */
   const solution = ({
     request, understanding, quoteLabel = '你说：', plan, candidates, actions = [], discovery, followup = null,
     searchedAt, note = '', tag = '', savings = null, installedPlugins = [], showSignature = true, compact = false, embedded = false,
+    constraints = [], versionControl = null, changeBanner = null, qaBubble = null,
+    stalePreview = false, staleLabel = '', workflowSteps = [], caveats = [], provenanceExtras = null,
   }) => {
     const blocks = planBlocks({ plan, candidates, request, installedPlugins });
+    const gapBlocksCount = blocks.filter(b => b.kind === 'build').length;
     const count = sourceReadTotal(discovery);
     const read = records(candidates).length;
     const selected = new Set(items(plan?.pluginIds));
@@ -238,29 +271,29 @@ export function createPlanSurface(React) {
       ? `从社区目录的 ${countText(count)} 个里筛出 ${countText(read)} 个候选。`
       : count ? `为这件事翻了社区目录里的 ${countText(count)} 个。`
         : read ? `筛出 ${countText(read)} 个候选。` : '';
+    const hybridHeadline = gapBlocksCount >= 2 ? `复用现成插件，再补齐 ${gapBlocksCount} 项缺失能力` : '现成的拼起来，再补一块';
     const types = {
       native: ['不用装，DSH 自己就会', []],
       single: ['一块现成的就够', ['have']],
       combo: ['几块现成的拼起来', blocks.map(() => 'have')],
-      hybrid: ['现成的拼起来，再补一块', [...blocks.map(block => block.kind)]],
+      hybrid: [hybridHeadline, [...blocks.map(block => block.kind)]],
       gap: ['没有现成的，我陪你做', ['build']],
     }[plan?.kind] || ['', []];
-    const showEvolution = !compact && !embedded && (plan?.kind === 'gap' || plan?.kind === 'hybrid');
-    const blueprintRows = showEvolution ? [
-      ['目标', planShortTitle(request, 40) || text(plan?.title)],
-      ['要补的能力', records(plan?.gaps).map(gap => text(gap.capability)).filter(Boolean).join('、') || (plan?.kind === 'gap' ? planShortTitle(request, 32) : '')],
-      ['落地形态', records(plan?.steps).slice(0, 3).map(step => text(step.capability)).filter(Boolean).join(' → ') || text(plan?.rationale)],
-    ].filter(([, value]) => value) : [];
+
     const blockChildren = [];
     blocks.forEach((block, index) => {
       if (index > 0) blockChildren.push(h('span', { key: `conn-${index}`, className: 'pf8_conn', 'aria-hidden': 'true' }, '+'));
-      const stateLabel = block.local?.label || BLOCK_STATE[block.kind] || '';
+      const baseState = block.local?.label || BLOCK_STATE[block.kind] || '';
+      const stateLabel = block.kind === 'build' && block.gapIndex ? `待补缺口 ${block.gapIndex}` : baseState;
       const brickKind = block.kind === 'have' && block.local?.ready ? 'done' : block.kind === 'native' ? 'ghost' : block.kind;
       blockChildren.push(h('div', { key: `${block.kind}-${index}`, className: `pf8_blk ${block.kind}${block.local?.ready ? ' pf8_blk_installed' : ''}` },
         h('div', { className: 'pf8_blk_top' },
           h(Lego, { kinds: [brickKind], className: 'pf8_blk_iso', label: '' }),
           h('span', { className: 'pf8_bstat' }, stateLabel)),
         h('code', null, text(block.name)),
+        block.friendlyTitle && block.friendlyTitle !== text(block.name)
+          ? h('small', { className: 'pf8_blk_alias' }, block.friendlyTitle)
+          : null,
         block.note ? h('span', null, text(block.note)) : null,
         block.local ? h('span', { className: 'pf8_blk_ver' }, '本机 ' + (block.local.version || '版本待核')) : null,
         block.kind === 'have' ? h('span', { className: 'pf8_blk_ver' }, '方案 ' + (block.version || '版本待核')) : null));
@@ -271,48 +304,127 @@ export function createPlanSurface(React) {
       ? { className: 'pf8_tentative' }
       : { className: `pf8_card${compact ? ' pf8_card_mini' : ''}`, 'aria-label': '解法卡', id: 'pf8_card' };
 
-    const heroHead = !compact && !embedded
-      ? h('div', { className: 'pf8_plan_hero' },
-        h('div', { className: 'pf8_plan_hero_l' },
-          h('h1', { className: 'pf8_verdict' }, text(plan?.title) || types[0] || '这份方案'),
-          followup ? (blocks.length ? h('p', { className: 'pf8_plan_parts' }, blocks.map(block => text(block.name)).filter(Boolean).join(' + ')) : null)
-            : text(plan?.rationale) ? h('p', { className: 'pf8_why' }, text(plan.rationale)) : null),
-        h('div', { className: 'pf8_plan_iso_box', 'aria-hidden': 'true' },
-          h(IsoStack, { blocks, planKind: plan?.kind, loop: true })))
-      : h(React.Fragment, null,
+    if (compact || embedded) {
+      return h(cardTag, cardProps,
+        text(request) ? h('p', { className: 'pf8_q' }, quoteLabel, h('b', null, `「${text(request)}」`)) : null,
+        text(understanding) && understanding !== request
+          ? h('p', { className: 'pf8_q pf8_under' }, '我的理解：', h('b', null, text(understanding)))
+          : null,
         h('h1', { className: 'pf8_verdict' },
           types[1].length ? h(Lego, { kinds: types[1], label: types[0] }) : null,
           text(plan?.title) || types[0] || '这份方案'),
-        text(plan?.rationale) ? h('p', { className: 'pf8_why' }, text(plan.rationale)) : null);
+        text(plan?.rationale) ? h('p', { className: 'pf8_why' }, sanitizeOwnerProse(plan.rationale)) : null,
+        blocks.length ? h('div', { className: 'pf8_fit_wrap' }, h('div', { className: 'pf8_fit' }, ...blockChildren)) : null,
+        showSignature ? h('div', { className: 'pf8_sign' },
+          brick('mark', '发现好插件'),
+          h('span', null, signatureText(searchedAt, discovery))) : null);
+    }
+
+    const sanitizedRationale = sanitizeOwnerProse(plan?.rationale);
+    const activeConstraints = items(constraints).map(c => text(c).trim()).filter(Boolean);
+    const hasGoalHeader = Boolean(text(request) || text(understanding) || activeConstraints.length || versionControl);
+    const goalHeader = hasGoalHeader
+      ? h('header', { className: 'pf8_goal_bar' },
+        h('div', { className: 'pf8_goal_main' },
+          text(understanding) && understanding !== request
+            ? h(React.Fragment, null,
+              text(request) ? h('p', { className: 'pf8_q pf8_goal_origin' }, quoteLabel, h('b', null, `「${text(request)}」`)) : null,
+              h('p', { className: 'pf8_q pf8_under pf8_goal_active' }, h('span', { className: 'pf8_goal_kicker' }, '当前目标'), h('b', null, text(understanding))))
+            : text(request)
+              ? h('p', { className: 'pf8_q pf8_goal_active' }, h('span', { className: 'pf8_goal_kicker' }, quoteLabel.replace(/：$/, '') || '当前目标'), h('b', null, `「${text(request)}」`))
+              : null,
+          activeConstraints.length
+            ? h('div', { className: 'pf8_goal_chips', 'aria-label': '当前生效约束' },
+              ...activeConstraints.slice(0, 5).map(item => h('span', { key: item, className: 'pf8_cchip' }, item)))
+            : null),
+        versionControl ? h('div', { className: 'pf8_goal_ver' }, versionControl) : null)
+      : null;
+
+    const partSummary = blocks.length
+      ? blocks.map(block => friendlyPluginLabel(block.name)).filter(Boolean).join(' + ')
+      : '';
+    const heroSubtitle = followup
+      ? (types[0] ? `${types[0]}${partSummary ? ` · ${partSummary}` : ''}` : partSummary)
+      : (sanitizedRationale || partSummary);
+
+    const heroHead = h('div', { className: 'pf8_plan_hero' },
+      h('div', { className: 'pf8_plan_hero_l' },
+        h('h1', { className: 'pf8_verdict' }, text(plan?.title) || types[0] || '这份方案'),
+        heroSubtitle ? h('p', { className: followup ? 'pf8_plan_parts' : 'pf8_why' }, heroSubtitle) : null),
+      h('div', { className: 'pf8_plan_iso_box', 'aria-hidden': 'true' },
+        h(IsoStack, { blocks, planKind: plan?.kind, compact: true, loop: false })));
+
+    const conciseWorkflow = items(workflowSteps).length
+      ? h('div', { className: 'pf8_how_box', 'aria-label': '怎么做' },
+        h('span', { className: 'pf8_sec_kicker' }, '怎么做'),
+        h('ol', { className: 'pf8_how_list' },
+          ...items(workflowSteps).slice(0, 4).map((step, idx) => h('li', { key: idx },
+            h('span', { className: 'pf8_how_main' }, step.text),
+            step.ownerLabel ? h('em', { className: `pf8_how_owner is_${step.ownerTone || 'neutral'}` }, step.ownerLabel) : null))))
+      : null;
+
+    const conciseCaveats = items(caveats).length
+      ? h('div', { className: 'pf8_caveat_box', 'aria-label': '需留意' },
+        h('span', { className: 'pf8_sec_kicker' }, '需留意'),
+        h('ul', { className: 'pf8_caveat_list' },
+          ...items(caveats).slice(0, 2).map((line, idx) => h('li', { key: idx }, sanitizeOwnerProse(line)))))
+      : null;
+
+    const protagonistBody = h('div', { className: `pf8_protagonist${stalePreview ? ' is_stale_preview is-stale-preview' : ''}` },
+      stalePreview && staleLabel ? h('div', { className: 'pf8_stale_pill', role: 'status' }, staleLabel) : null,
+      goalHeader,
+      heroHead,
+      changeBanner,
+      blocks.length ? h('div', { className: 'pf8_fit_wrap' }, h('div', { className: 'pf8_fit' }, ...blockChildren)) : null,
+      conciseWorkflow,
+      conciseCaveats);
+
+    const visibleActions = actions.filter(action => action && text(action.label));
+    const actionDock = (visibleActions.length || text(note) || savings || tag)
+      ? h('div', { className: 'pf8_dock_footer' },
+        visibleActions.length || savings
+          ? h('div', { className: 'pf8_acts_row' },
+            visibleActions.length ? h('div', { className: 'pf8_acts' }, ...visibleActions.map(actionButton)) : null,
+            savings ? savingsStrip(savings, { gapCount: gapBlocksCount, compactInline: true }) : null)
+          : null,
+        text(note) ? h('p', { className: 'pf8_next' }, text(note)) : null,
+        tag ? h('p', { className: 'pf8_fine' }, h('span', { className: 'pf8_tag' }, tag)) : null)
+      : null;
+
+    const funnelInlineText = funnel.length >= 2
+      ? funnel.map(s => `${s.label} ${s.value}`).join(' → ')
+      : numberLine;
+    const provSummaryParts = [];
+    if (funnelInlineText) provSummaryParts.push(funnelInlineText);
+    if (rejected.length) provSummaryParts.push(`其他候选（${rejected.length}）`);
+    const hasProvenanceFold = Boolean(rejected.length || showFunnel || (followup && sanitizedRationale) || provenanceExtras);
+
+    const provenanceFold = hasProvenanceFold
+      ? h('details', { className: 'pf8_disclosure pf8_rejected pf8_prov_fold' },
+        h('summary', null, provSummaryParts.length ? `${provSummaryParts.join(' · ')} · ` : null, '依据和来源'),
+        h('div', { className: 'pf8_disclosure_body pf8_prov_body' },
+          followup && sanitizedRationale ? h('p', { className: 'pf8_why pf8_plan_reason' }, sanitizedRationale) : null,
+          showFunnel ? h('div', { className: 'pf8_funnel', role: 'group', 'aria-label': '筛选漏斗' },
+            ...funnel.flatMap((step, index) => [
+              index > 0 ? h('span', { key: `sep-${step.id}`, className: 'pf8_fsep', 'aria-hidden': 'true' }, '→') : null,
+              h('span', { key: step.id, className: 'pf8_fstep', 'data-kind': step.kind }, step.label, ' ', h('b', null, step.value)),
+            ].filter(Boolean)))
+            : numberLine ? h('p', { className: 'pf8_count' }, numberLine) : null,
+          rejected.length ? h('div', { className: 'pf8_rej_block' },
+            h('p', { className: 'pf8_fine' }, `未选中的其他候选（${rejected.length}）`),
+            h('ul', { className: 'pf8_rej' }, ...rejected.map((candidate, index) => h('li', { key: text(candidate.id) || index },
+              h('span', { className: 'pf8_rej_sym', 'aria-hidden': 'true' }, '⊘'),
+              h('code', null, text(candidate.name) || text(candidate.id)),
+              h('span', null, text(candidate.summary)))))) : null,
+          provenanceExtras))
+      : null;
 
     return h(cardTag, cardProps,
-      text(request) ? h('p', { className: 'pf8_q' }, quoteLabel, h('b', null, `「${text(request)}」`)) : null,
-      text(understanding) && understanding !== request
-        ? h('p', { className: 'pf8_q pf8_under' }, '我的理解：', h('b', null, text(understanding)))
-        : null,
-      heroHead,
+      protagonistBody,
+      qaBubble,
       followup,
-      actions.length ? h('div', { className: 'pf8_acts' }, ...actions.filter(action => action && text(action.label)).map(actionButton)) : null,
-      text(note) ? h('p', { className: 'pf8_next' }, text(note)) : null,
-      followup && !compact && !embedded && text(plan?.rationale)
-        ? h('p', { className: 'pf8_why pf8_plan_reason' }, text(plan.rationale)) : null,
-      blocks.length ? h('div', { className: 'pf8_fit_wrap' }, h('div', { className: 'pf8_fit' }, ...blockChildren)) : null,
-      blueprintRows.length ? h('dl', { className: 'pf8_blueprint' },
-        ...blueprintRows.map(([label, value]) => h('div', { key: label, className: 'pf8_bp_row' }, h('dt', null, label), h('dd', null, value)))) : null,
-      showFunnel ? h('div', { className: 'pf8_funnel', role: 'group', 'aria-label': '筛选漏斗' },
-        ...funnel.flatMap((step, index) => [
-          index > 0 ? h('span', { key: `sep-${step.id}`, className: 'pf8_fsep', 'aria-hidden': 'true' }, '→') : null,
-          h('span', { key: step.id, className: 'pf8_fstep', 'data-kind': step.kind }, step.label, ' ', h('b', null, step.value)),
-        ].filter(Boolean)))
-        : numberLine ? h('p', { className: 'pf8_count' }, numberLine) : null,
-      !compact && !embedded && savings ? savingsStrip(savings) : null,
-      tag ? h('p', { className: 'pf8_fine' }, h('span', { className: 'pf8_tag' }, tag)) : null,
-      rejected.length ? h('details', { className: 'pf8_disclosure pf8_rejected' },
-        h('summary', null, '查看其他候选（' + rejected.length + '）'),
-        h('ul', { className: 'pf8_rej' }, ...rejected.map((candidate, index) => h('li', { key: text(candidate.id) || index },
-          h('span', { className: 'pf8_rej_sym', 'aria-hidden': 'true' }, '⊘'),
-          h('code', null, text(candidate.name) || text(candidate.id)),
-          h('span', null, text(candidate.summary)))))) : null,
+      actionDock,
+      provenanceFold,
       showSignature ? h('div', { className: 'pf8_sign' },
         brick('mark', '发现好插件'),
         h('span', null, signatureText(searchedAt, discovery))) : null);

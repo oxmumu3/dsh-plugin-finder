@@ -36,15 +36,17 @@ export function createHistoryView(React) {
         rows.length
           ? h('ul', { className: 'pf8_histlist' }, ...rows.map(item => {
             const status = historyState(item);
+            const rowTitle = text(item.latestPlanTitle) || text(item.title) || text(item.request).slice(0, 80) || '未命名任务';
+            const targetRev = item.latestPlanRevisionId ?? item.latestRevisionId ?? item.revisionId;
             return h('li', { key: item.taskId },
               h('button', {
                 type: 'button', className: 'pf8_histrow', disabled: busy,
-                'aria-label': `回看「${text(item.title) || '未命名任务'}」`,
-                onClick: () => controller.openTask?.(item.taskId, item.latestRevisionId ?? item.revisionId),
+                'aria-label': `回看「${rowTitle}」`,
+                onClick: () => controller.openTask?.(item.taskId, targetRev),
               },
               h('span', { className: 'pf8_histlego' }, h(Lego, { kinds: [status.lego], label: status.say })),
               h('span', { className: 'pf8_histbody' },
-                h('b', null, text(item.title) || text(item.request).slice(0, 80) || '未命名任务'),
+                h('b', null, rowTitle),
                 h('small', null, `${status.say}，${localTime(item.updatedAt)}`))));
           }))
           : h('div', { className: 'pf8_histempty' },

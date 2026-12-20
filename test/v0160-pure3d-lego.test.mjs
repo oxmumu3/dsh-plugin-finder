@@ -159,6 +159,6 @@ test('v0.16.0 PlanSurface renders looping IsoStack in header and 3D bricks in pf
 
   const all = nodes(sol);
   assert.equal(all.filter(n => hasClass(n, 'pf8_plan_iso_box')).length, 1);
-  assert.equal(all.filter(n => hasClass(n, 'iso-loop-top')).length, 1);
+  assert.equal(all.filter(n => hasClass(n, 'iso-loop-top')).length, 0);
   assert.equal(all.filter(n => n.type === 'svg' && hasClass(n, 'pf8_blk_iso')).length, 3);
 });

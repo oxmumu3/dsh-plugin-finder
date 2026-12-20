@@ -714,15 +714,16 @@ test('saved and newly completed changes show verifiable results above the decisi
   const planChange = { fromTitle: '原方案', fromRevisionId: 'r1', added: ['协作助手'],
     removed: ['日历'], before: '一个人记账', after: '按人汇总' };
   const {view} = render(fixture({planChange}));
+  const card = byLabel(view, '解法卡');
   const form = byLabel(view, '调整当前方案');
-  assert.match(content(form),/新增.*协作助手.*移除.*日历/);
-  assert.match(content(form),/一个人记账.*按人汇总/);
+  assert.match(content(card),/新增.*协作助手.*移除.*日历/);
+  assert.match(content(card),/一个人记账.*按人汇总/);
   assert.equal(button(view,'使用这个方案').props.disabled,false);
   assert.ok(nodes(view).indexOf(form)<nodes(view).indexOf(button(view,'使用这个方案')));
   assert.equal(nodes(view).filter(n=>n.type==='textarea').length,1);
   const asked = render(fixture({planChange,planExchange:{action:'answer',question:'有何限制？',reply:'仍需验证。'}})).view;
-  assert.match(content(asked),/仍需验证。.*方案未改动/);
-  assert.doesNotMatch(content(byLabel(asked, '调整当前方案')),/新增.*协作助手/);
+  assert.match(content(asked),/方案未改动.*仍需验证。/);
+  assert.match(content(byLabel(asked, '解法卡')),/新增.*协作助手/);
 });
 
 test('history alone can resume or leave an unfinished change without its cached plan',()=>{
@@ -742,7 +743,7 @@ test('history alone can resume or leave an unfinished change without its cached 
 test('a change after a long shared prefix remains visible',()=>{
   const shared='每位成员记录每日开销，'.repeat(24);
   const {view}=render(fixture({planChange:{before:shared+'按月导出',after:shared+'按周导出'}}));
-  assert.match(content(byLabel(view,'调整当前方案')),/按月导出.*按周导出/);
+  assert.match(content(byLabel(view,'解法卡')),/按月导出.*按周导出/);
 });
 
 test('a partial search with no matches never claims plugin removal or successful replacement',()=>{

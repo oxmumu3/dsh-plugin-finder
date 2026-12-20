@@ -1160,6 +1160,26 @@ var pluginDescription = (item) => {
   const version = source.version && !spec.endsWith("@" + source.version) ? " \xB7 " + source.version : "";
   return [...new Set([item.name, spec + version, source.commit, source.registry, item.communitySourceUrl || item.sourceUrl || item.repository].filter(Boolean))].join(" \xB7 ");
 };
+var formatConfirmationPlugin = (item, installedStatus = "") => {
+  const source = item?.install || {};
+  const displayName3 = String(item?.title || item?.name || source.packageName || item?.id || "\u672A\u547D\u540D\u63D2\u4EF6").trim();
+  const pkgName = String(source.packageName || item?.name || item?.id || "").trim();
+  const version = String(source.version || item?.version || "").trim();
+  const head = [
+    displayName3,
+    pkgName && pkgName !== displayName3 ? `(${pkgName})` : "",
+    version ? `v${version.replace(/^v/i, "")}` : "\u7248\u672C\u5F85\u6838",
+    installedStatus || ""
+  ].filter(Boolean).join(" \xB7 ");
+  const spec = String(source.spec || pkgName || item?.id || "").trim();
+  const detailParts = [
+    spec ? `\u5B89\u88C5\u6807\u8BC6\uFF1A${spec}${version && !spec.endsWith("@" + version) ? "@" + version : ""}` : "",
+    source.commit ? `\u6E90\u7801\u63D0\u4EA4\uFF1A${source.commit}` : "",
+    source.registry ? `\u6CE8\u518C\u8868\uFF1A${source.registry}` : "",
+    item?.communitySourceUrl || item?.sourceUrl || item?.repository ? `\u4ED3\u5E93\u6765\u6E90\uFF1A${item.communitySourceUrl || item.sourceUrl || item.repository}` : ""
+  ].filter(Boolean);
+  return { summary: head, detail: detailParts.join(" \xB7 ") };
+};
 var scopeLabel = (workflow) => executionCandidates(workflow, "use").map(pluginDescription).join("\u3001") || "\u4E0D\u5B89\u88C5\u63D2\u4EF6";
 function changedInstallation(before, after) {
   if (before.workspaceId !== after.workspaceId) return "\u5DE5\u4F5C\u533A\u53D1\u751F\u4E86\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u6267\u884C\u4F4D\u7F6E\u3002";
@@ -3172,10 +3192,10 @@ var ISO_PALETTE = Object.freeze({
     right: "color-mix(in srgb, var(--have) 26%, var(--card))"
   },
   build: {
-    s: "var(--build)",
-    top: "color-mix(in srgb, var(--build) 16%, var(--card))",
-    left: "color-mix(in srgb, var(--build) 28%, var(--card))",
-    right: "color-mix(in srgb, var(--build) 18%, var(--card))",
+    s: "color-mix(in srgb, var(--build) 86%, var(--ink))",
+    top: "color-mix(in srgb, var(--build) 20%, var(--card))",
+    left: "color-mix(in srgb, var(--build) 34%, var(--card))",
+    right: "color-mix(in srgb, var(--build) 24%, var(--card))",
     dashed: true
   },
   slot: {
@@ -3655,7 +3675,7 @@ var PLAN_STATES = {
   native: { lego: "ghost", dot: "is-native", say: "\u7ED9\u4E86\u89E3\u6CD5\uFF1A\u4E0D\u7528\u88C5" },
   single: { lego: "have", dot: "is-have", say: "\u7ED9\u4E86\u89E3\u6CD5\uFF1A\u88C5\u4E00\u4E2A" },
   combo: { lego: "have", dot: "is-have", say: "\u7ED9\u4E86\u89E3\u6CD5\uFF1A\u62FC\u51E0\u4E2A" },
-  hybrid: { lego: "build", dot: "is-build", say: "\u7ED9\u4E86\u89E3\u6CD5\uFF1A\u62FC\u51E0\u4E2A" },
+  hybrid: { lego: "build", dot: "is-build", say: "\u7ED9\u4E86\u89E3\u6CD5\uFF1A\u590D\u7528\u5E76\u8865\u7F3A" },
   gap: { lego: "build", dot: "is-build", say: "\u7ED9\u4E86\u89E3\u6CD5\uFF1A\u8981\u81EA\u5DF1\u505A" }
 };
 var historyState = (record2) => {
@@ -3665,7 +3685,8 @@ var historyState = (record2) => {
     if (feedback.outcome === "partial") return { lego: "build", dot: "is-build", say: "\u505A\u5230\u4E00\u534A\uFF0C\u8FD8\u80FD\u63A5\u7740\u505A" };
     if (feedback.outcome === "blocked") return { lego: "slot", dot: "is-native", say: "\u4E0A\u6B21\u6CA1\u505A\u6210" };
   }
-  const plan = PLAN_STATES[text8(record2?.planKind)];
+  const effectiveKind = text8(record2?.latestPlanKind) || text8(record2?.planKind);
+  const plan = PLAN_STATES[effectiveKind];
   if (plan) return plan;
   if (text8(record2?.stage) === "understand") return { lego: "slot", dot: "is-native", say: "\u8FD8\u6CA1\u7ED9\u65B9\u6848" };
   return { lego: "slot", dot: "is-native", say: "\u8FD8\u6CA1\u67E5\u5B8C" };
@@ -3756,10 +3777,11 @@ function createHomeView(React2) {
       h("span", null, "\u7D2F\u8BA1\u5DF2\u7701\u7EA6 ", h("b", null, formatWanTokens(savedTotal)), " Token"),
       h("span", { className: "pf8_eyebrow_more", "aria-hidden": "true" }, "\u203A")
     ) : null;
+    const pendingBrickKind = accepted ? "done" : ["single", "combo"].includes(text8(state.plan?.kind)) ? "have" : text8(state.plan?.kind) === "native" ? "ghost" : "build";
     const hero = pending ? h(
       "h1",
       { className: "pf8_line", id: "pfv_home_title" },
-      h(Lego, { kinds: [accepted ? "done" : "build"], label: accepted ? "\u5DF2\u7ECF\u505A\u6210\u4E86" : "\u4E0A\u6B21\u7684\u4EFB\u52A1" }),
+      h(Lego, { kinds: [pendingBrickKind], label: accepted ? "\u5DF2\u7ECF\u505A\u6210\u4E86" : "\u4E0A\u6B21\u7684\u4EFB\u52A1" }),
       short(text8(pending.title).replace(/[。.!！?？]+$/, ""), 60),
       accepted ? " \u5DF2\u7ECF\u505A\u6210\u4E86\u3002" : review ? " \u672C\u6B21\u8FD0\u884C\u5DF2\u7ED3\u675F\u3002" : hasSession ? "\u3002" : " \u8FD8\u6CA1\u505A\u5B8C\u3002",
       pending.action ? h("button", { type: "button", className: "pf8_lk", onClick: pending.action }, review ? hasSession ? "\u67E5\u770B\u6210\u679C" : "\u56DE\u770B\u65B9\u6848" : state.creation && !hasSession ? "\u7EE7\u7EED\u4E0A\u6B21\u65B9\u6848" : "\u63A5\u7740\u505A") : null
@@ -3767,9 +3789,9 @@ function createHomeView(React2) {
     const historyRows = history.slice(0, 4).map((record2, index) => {
       const kind = historyState(record2);
       const when = searchTime(record2.updatedAt || record2.createdAt);
-      const label = text8(record2.title) || text8(record2.request) || "\u8FD9\u4EF6\u4E8B";
+      const label = text8(record2.latestPlanTitle) || text8(record2.title) || text8(record2.request) || "\u8FD9\u4EF6\u4E8B";
       const taskId = text8(record2.taskId);
-      const revisionId = text8(record2.latestRevisionId) || text8(record2.revisionId);
+      const revisionId = text8(record2.latestPlanRevisionId) || text8(record2.latestRevisionId) || text8(record2.revisionId);
       const canOpen = Boolean(taskId && typeof controller.openTask === "function");
       const rowBody = [
         h(
@@ -4151,6 +4173,8 @@ function createHistoryView(React2) {
         ),
         rows.length ? h("ul", { className: "pf8_histlist" }, ...rows.map((item) => {
           const status = historyState(item);
+          const rowTitle = text9(item.latestPlanTitle) || text9(item.title) || text9(item.request).slice(0, 80) || "\u672A\u547D\u540D\u4EFB\u52A1";
+          const targetRev = item.latestPlanRevisionId ?? item.latestRevisionId ?? item.revisionId;
           return h(
             "li",
             { key: item.taskId },
@@ -4160,14 +4184,14 @@ function createHistoryView(React2) {
                 type: "button",
                 className: "pf8_histrow",
                 disabled: busy,
-                "aria-label": `\u56DE\u770B\u300C${text9(item.title) || "\u672A\u547D\u540D\u4EFB\u52A1"}\u300D`,
-                onClick: () => controller.openTask?.(item.taskId, item.latestRevisionId ?? item.revisionId)
+                "aria-label": `\u56DE\u770B\u300C${rowTitle}\u300D`,
+                onClick: () => controller.openTask?.(item.taskId, targetRev)
               },
               h("span", { className: "pf8_histlego" }, h(Lego, { kinds: [status.lego], label: status.say })),
               h(
                 "span",
                 { className: "pf8_histbody" },
-                h("b", null, text9(item.title) || text9(item.request).slice(0, 80) || "\u672A\u547D\u540D\u4EFB\u52A1"),
+                h("b", null, rowTitle),
                 h("small", null, `${status.say}\uFF0C${localTime(item.updatedAt)}`)
               )
             )
@@ -5052,6 +5076,19 @@ var items7 = (value) => Array.isArray(value) ? value : [];
 var records2 = (value) => items7(value).filter((item) => item && typeof item === "object" && !Array.isArray(item));
 var safeCount = (value) => Number.isSafeInteger(value) && value >= 0 ? value : 0;
 var countText2 = (value) => safeCount(value).toLocaleString("en-US");
+function sanitizeOwnerProse(value) {
+  const raw = text12(value);
+  if (!raw) return "";
+  return raw.replace(/(?:交由|交给|由)\s*`?create`?\s*(?:集成|负责|补齐|实现|完成|开发|处理)/giu, "\u7531\u521B\u9020\u6A21\u5F0F\u8865\u9F50").replace(/`?owner\s*[:=]\s*create`?/giu, "\u7531\u521B\u9020\u6A21\u5F0F\u8865\u9F50").replace(/\bcreate\s*(?:集成|补齐|模块|步骤)/giu, "\u521B\u9020\u6A21\u5F0F\u8865\u9F50").replace(/补齐补齐/gu, "\u8865\u9F50");
+}
+function friendlyPluginLabel(pkgOrName) {
+  const raw = text12(pkgOrName).trim();
+  if (!raw) return "";
+  const hit = featuredCatalog.find((entry) => items7(entry.components).length === 1 && entry.components[0] === raw);
+  if (!hit) return raw;
+  const shortTitle = text12(hit.subtitle).split(" \xB7 ")[0] || text12(hit.title);
+  return shortTitle && shortTitle !== raw ? `${shortTitle} (${raw})` : raw;
+}
 var BLOCK_STATE = Object.freeze({
   have: "\u73B0\u6210\u7684\uFF0C\u4F7F\u7528\u524D\u6838\u5BF9",
   build: "\u8FD8\u6CA1\u6709\uFF0C\u8981\u4E00\u8D77\u505A",
@@ -5148,19 +5185,28 @@ function planBlocks({ plan, candidates, request, installedPlugins = [] }) {
   for (const candidate of records2(candidates).filter((item) => selected.has(item.id))) {
     const capability = steps.filter((step) => text12(step.owner) === candidate.id).map((step) => text12(step.capability)).filter(Boolean);
     const local = candidateInstallation(candidate, installedKeys);
+    const rawName = text12(candidate.name) || text12(candidate.id);
+    const friendly = featuredCatalog.find((entry) => items7(entry.components).length === 1 && entry.components[0] === (text12(candidate.install?.packageName) || rawName));
     blocks.push({
       kind: "have",
       installed: local?.ready === true,
       local,
-      name: text12(candidate.name) || text12(candidate.id),
-      note: capability.length ? capability.join("\u3001") : text12(candidate.capability),
+      name: rawName,
+      friendlyTitle: friendly ? text12(friendly.subtitle).split(" \xB7 ")[0] || text12(friendly.title) : "",
+      note: sanitizeOwnerProse(capability.length ? capability.join("\u3001") : text12(candidate.capability) || text12(candidate.summary)),
       version: text12(candidate.install?.version) || text12(candidate.version)
     });
   }
   if (plan?.kind === "hybrid") {
-    for (const gap of records2(plan.gaps)) {
-      blocks.push({ kind: "build", name: text12(gap.capability), note: text12(gap.reason) });
-    }
+    const gaps = records2(plan.gaps);
+    gaps.forEach((gap, idx) => {
+      blocks.push({
+        kind: "build",
+        name: sanitizeOwnerProse(text12(gap.capability)),
+        note: sanitizeOwnerProse(text12(gap.reason)),
+        gapIndex: gaps.length > 1 ? `${idx + 1}/${gaps.length}` : ""
+      });
+    });
   }
   if (!blocks.length && plan?.kind === "gap") {
     blocks.push({ kind: "build", name: planShortTitle(request) || "\u8FD9\u4E00\u5757\u8981\u4E00\u8D77\u505A", note: "" });
@@ -5206,16 +5252,18 @@ function createPlanSurface(React2) {
   const actionButton = (action) => h("button", {
     key: action.label,
     type: "button",
-    className: action.primary ? "pf8_btn pf8_ink pf8_big pfv_primary" : "pf8_btn pf8_big",
+    className: action.primary ? "pf8_btn pf8_ink pf8_big pfv_primary" : action.quiet ? "pf8_lk pf8_act_quiet" : "pf8_btn pf8_big",
     disabled: Boolean(action.disabled),
     onClick: action.onClick
   }, action.label);
-  const savingsStrip = (savings) => {
+  const savingsStrip = (savings, { gapCount = 0, compactInline = false } = {}) => {
     if (!savings || typeof savings !== "object") return null;
     const mathItems = items7(savings.mathItems).filter((item) => text12(item));
+    const rawDesc = text12(savings.desc);
+    const fixedDesc = gapCount >= 2 ? rawDesc.replace(/补最后一块薄能力/gu, `\u53EA\u8865\u7F3A\u5931\u7684 ${gapCount} \u5757\u80FD\u529B`) : rawDesc;
     return h(
       "div",
-      { className: `pf8_save_strip${savings.kind === "create" ? " is_create" : ""}` },
+      { className: `pf8_save_strip${savings.kind === "create" ? " is_create" : ""}${compactInline ? " is_compact" : ""}` },
       h(
         "div",
         { className: "pf8_save_top" },
@@ -5225,19 +5273,20 @@ function createPlanSurface(React2) {
           h(Lego, { kinds: ["done"], label: "" }),
           h("span", null, text12(savings.headline))
         ),
-        text12(savings.badge) ? h("span", { className: "pf8_save_badge" }, text12(savings.badge)) : null
+        text12(savings.badge) ? h("span", { className: "pf8_save_badge" }, text12(savings.badge)) : null,
+        mathItems.length ? h(
+          "details",
+          { className: "pf8_save_details" },
+          h("summary", null, text12(savings.mathTitle) || "\u600E\u4E48\u7B97\u7684\uFF1F"),
+          h(
+            "div",
+            { className: "pf8_save_math" },
+            fixedDesc ? h("p", { className: "pf8_save_desc" }, fixedDesc) : null,
+            h("ul", null, ...mathItems.map((line, index) => h("li", { key: index }, line)))
+          )
+        ) : null
       ),
-      text12(savings.desc) ? h("p", { className: "pf8_save_desc" }, text12(savings.desc)) : null,
-      mathItems.length ? h(
-        "details",
-        { className: "pf8_save_details" },
-        h("summary", null, text12(savings.mathTitle) || "\u600E\u4E48\u7B97\u7684\uFF1F"),
-        h(
-          "div",
-          { className: "pf8_save_math" },
-          h("ul", null, ...mathItems.map((line, index) => h("li", { key: index }, line)))
-        )
-      ) : null
+      !compactInline && fixedDesc ? h("p", { className: "pf8_save_desc" }, fixedDesc) : null
     );
   };
   const solution = ({
@@ -5256,9 +5305,19 @@ function createPlanSurface(React2) {
     installedPlugins = [],
     showSignature = true,
     compact = false,
-    embedded = false
+    embedded = false,
+    constraints = [],
+    versionControl = null,
+    changeBanner = null,
+    qaBubble = null,
+    stalePreview = false,
+    staleLabel = "",
+    workflowSteps = [],
+    caveats = [],
+    provenanceExtras = null
   }) => {
     const blocks = planBlocks({ plan, candidates, request, installedPlugins });
+    const gapBlocksCount = blocks.filter((b) => b.kind === "build").length;
     const count2 = sourceReadTotal(discovery);
     const read = records2(candidates).length;
     const selected = new Set(items7(plan?.pluginIds));
@@ -5266,23 +5325,19 @@ function createPlanSurface(React2) {
     const funnel = sourceFunnelSteps({ discovery, candidates, plan });
     const showFunnel = !compact && !embedded && funnel.length >= 2;
     const numberLine = count2 && read ? `\u4ECE\u793E\u533A\u76EE\u5F55\u7684 ${countText2(count2)} \u4E2A\u91CC\u7B5B\u51FA ${countText2(read)} \u4E2A\u5019\u9009\u3002` : count2 ? `\u4E3A\u8FD9\u4EF6\u4E8B\u7FFB\u4E86\u793E\u533A\u76EE\u5F55\u91CC\u7684 ${countText2(count2)} \u4E2A\u3002` : read ? `\u7B5B\u51FA ${countText2(read)} \u4E2A\u5019\u9009\u3002` : "";
+    const hybridHeadline = gapBlocksCount >= 2 ? `\u590D\u7528\u73B0\u6210\u63D2\u4EF6\uFF0C\u518D\u8865\u9F50 ${gapBlocksCount} \u9879\u7F3A\u5931\u80FD\u529B` : "\u73B0\u6210\u7684\u62FC\u8D77\u6765\uFF0C\u518D\u8865\u4E00\u5757";
     const types = {
       native: ["\u4E0D\u7528\u88C5\uFF0CDSH \u81EA\u5DF1\u5C31\u4F1A", []],
       single: ["\u4E00\u5757\u73B0\u6210\u7684\u5C31\u591F", ["have"]],
       combo: ["\u51E0\u5757\u73B0\u6210\u7684\u62FC\u8D77\u6765", blocks.map(() => "have")],
-      hybrid: ["\u73B0\u6210\u7684\u62FC\u8D77\u6765\uFF0C\u518D\u8865\u4E00\u5757", [...blocks.map((block) => block.kind)]],
+      hybrid: [hybridHeadline, [...blocks.map((block) => block.kind)]],
       gap: ["\u6CA1\u6709\u73B0\u6210\u7684\uFF0C\u6211\u966A\u4F60\u505A", ["build"]]
     }[plan?.kind] || ["", []];
-    const showEvolution = !compact && !embedded && (plan?.kind === "gap" || plan?.kind === "hybrid");
-    const blueprintRows = showEvolution ? [
-      ["\u76EE\u6807", planShortTitle(request, 40) || text12(plan?.title)],
-      ["\u8981\u8865\u7684\u80FD\u529B", records2(plan?.gaps).map((gap) => text12(gap.capability)).filter(Boolean).join("\u3001") || (plan?.kind === "gap" ? planShortTitle(request, 32) : "")],
-      ["\u843D\u5730\u5F62\u6001", records2(plan?.steps).slice(0, 3).map((step) => text12(step.capability)).filter(Boolean).join(" \u2192 ") || text12(plan?.rationale)]
-    ].filter(([, value]) => value) : [];
     const blockChildren = [];
     blocks.forEach((block, index) => {
       if (index > 0) blockChildren.push(h("span", { key: `conn-${index}`, className: "pf8_conn", "aria-hidden": "true" }, "+"));
-      const stateLabel = block.local?.label || BLOCK_STATE[block.kind] || "";
+      const baseState = block.local?.label || BLOCK_STATE[block.kind] || "";
+      const stateLabel = block.kind === "build" && block.gapIndex ? `\u5F85\u8865\u7F3A\u53E3 ${block.gapIndex}` : baseState;
       const brickKind = block.kind === "have" && block.local?.ready ? "done" : block.kind === "native" ? "ghost" : block.kind;
       blockChildren.push(h(
         "div",
@@ -5294,6 +5349,7 @@ function createPlanSurface(React2) {
           h("span", { className: "pf8_bstat" }, stateLabel)
         ),
         h("code", null, text12(block.name)),
+        block.friendlyTitle && block.friendlyTitle !== text12(block.name) ? h("small", { className: "pf8_blk_alias" }, block.friendlyTitle) : null,
         block.note ? h("span", null, text12(block.note)) : null,
         block.local ? h("span", { className: "pf8_blk_ver" }, "\u672C\u673A " + (block.local.version || "\u7248\u672C\u5F85\u6838")) : null,
         block.kind === "have" ? h("span", { className: "pf8_blk_ver" }, "\u65B9\u6848 " + (block.version || "\u7248\u672C\u5F85\u6838")) : null
@@ -5301,69 +5357,161 @@ function createPlanSurface(React2) {
     });
     const cardTag = embedded ? "div" : "article";
     const cardProps = embedded ? { className: "pf8_tentative" } : { className: `pf8_card${compact ? " pf8_card_mini" : ""}`, "aria-label": "\u89E3\u6CD5\u5361", id: "pf8_card" };
-    const heroHead = !compact && !embedded ? h(
+    if (compact || embedded) {
+      return h(
+        cardTag,
+        cardProps,
+        text12(request) ? h("p", { className: "pf8_q" }, quoteLabel, h("b", null, `\u300C${text12(request)}\u300D`)) : null,
+        text12(understanding) && understanding !== request ? h("p", { className: "pf8_q pf8_under" }, "\u6211\u7684\u7406\u89E3\uFF1A", h("b", null, text12(understanding))) : null,
+        h(
+          "h1",
+          { className: "pf8_verdict" },
+          types[1].length ? h(Lego, { kinds: types[1], label: types[0] }) : null,
+          text12(plan?.title) || types[0] || "\u8FD9\u4EFD\u65B9\u6848"
+        ),
+        text12(plan?.rationale) ? h("p", { className: "pf8_why" }, sanitizeOwnerProse(plan.rationale)) : null,
+        blocks.length ? h("div", { className: "pf8_fit_wrap" }, h("div", { className: "pf8_fit" }, ...blockChildren)) : null,
+        showSignature ? h(
+          "div",
+          { className: "pf8_sign" },
+          brick("mark", "\u53D1\u73B0\u597D\u63D2\u4EF6"),
+          h("span", null, signatureText(searchedAt, discovery))
+        ) : null
+      );
+    }
+    const sanitizedRationale = sanitizeOwnerProse(plan?.rationale);
+    const activeConstraints = items7(constraints).map((c) => text12(c).trim()).filter(Boolean);
+    const hasGoalHeader = Boolean(text12(request) || text12(understanding) || activeConstraints.length || versionControl);
+    const goalHeader = hasGoalHeader ? h(
+      "header",
+      { className: "pf8_goal_bar" },
+      h(
+        "div",
+        { className: "pf8_goal_main" },
+        text12(understanding) && understanding !== request ? h(
+          React2.Fragment,
+          null,
+          text12(request) ? h("p", { className: "pf8_q pf8_goal_origin" }, quoteLabel, h("b", null, `\u300C${text12(request)}\u300D`)) : null,
+          h("p", { className: "pf8_q pf8_under pf8_goal_active" }, h("span", { className: "pf8_goal_kicker" }, "\u5F53\u524D\u76EE\u6807"), h("b", null, text12(understanding)))
+        ) : text12(request) ? h("p", { className: "pf8_q pf8_goal_active" }, h("span", { className: "pf8_goal_kicker" }, quoteLabel.replace(/：$/, "") || "\u5F53\u524D\u76EE\u6807"), h("b", null, `\u300C${text12(request)}\u300D`)) : null,
+        activeConstraints.length ? h(
+          "div",
+          { className: "pf8_goal_chips", "aria-label": "\u5F53\u524D\u751F\u6548\u7EA6\u675F" },
+          ...activeConstraints.slice(0, 5).map((item) => h("span", { key: item, className: "pf8_cchip" }, item))
+        ) : null
+      ),
+      versionControl ? h("div", { className: "pf8_goal_ver" }, versionControl) : null
+    ) : null;
+    const partSummary = blocks.length ? blocks.map((block) => friendlyPluginLabel(block.name)).filter(Boolean).join(" + ") : "";
+    const heroSubtitle = followup ? types[0] ? `${types[0]}${partSummary ? ` \xB7 ${partSummary}` : ""}` : partSummary : sanitizedRationale || partSummary;
+    const heroHead = h(
       "div",
       { className: "pf8_plan_hero" },
       h(
         "div",
         { className: "pf8_plan_hero_l" },
         h("h1", { className: "pf8_verdict" }, text12(plan?.title) || types[0] || "\u8FD9\u4EFD\u65B9\u6848"),
-        followup ? blocks.length ? h("p", { className: "pf8_plan_parts" }, blocks.map((block) => text12(block.name)).filter(Boolean).join(" + ")) : null : text12(plan?.rationale) ? h("p", { className: "pf8_why" }, text12(plan.rationale)) : null
+        heroSubtitle ? h("p", { className: followup ? "pf8_plan_parts" : "pf8_why" }, heroSubtitle) : null
       ),
       h(
         "div",
         { className: "pf8_plan_iso_box", "aria-hidden": "true" },
-        h(IsoStack, { blocks, planKind: plan?.kind, loop: true })
+        h(IsoStack, { blocks, planKind: plan?.kind, compact: true, loop: false })
       )
-    ) : h(
-      React2.Fragment,
-      null,
-      h(
-        "h1",
-        { className: "pf8_verdict" },
-        types[1].length ? h(Lego, { kinds: types[1], label: types[0] }) : null,
-        text12(plan?.title) || types[0] || "\u8FD9\u4EFD\u65B9\u6848"
-      ),
-      text12(plan?.rationale) ? h("p", { className: "pf8_why" }, text12(plan.rationale)) : null
     );
+    const conciseWorkflow = items7(workflowSteps).length ? h(
+      "div",
+      { className: "pf8_how_box", "aria-label": "\u600E\u4E48\u505A" },
+      h("span", { className: "pf8_sec_kicker" }, "\u600E\u4E48\u505A"),
+      h(
+        "ol",
+        { className: "pf8_how_list" },
+        ...items7(workflowSteps).slice(0, 4).map((step, idx) => h(
+          "li",
+          { key: idx },
+          h("span", { className: "pf8_how_main" }, step.text),
+          step.ownerLabel ? h("em", { className: `pf8_how_owner is_${step.ownerTone || "neutral"}` }, step.ownerLabel) : null
+        ))
+      )
+    ) : null;
+    const conciseCaveats = items7(caveats).length ? h(
+      "div",
+      { className: "pf8_caveat_box", "aria-label": "\u9700\u7559\u610F" },
+      h("span", { className: "pf8_sec_kicker" }, "\u9700\u7559\u610F"),
+      h(
+        "ul",
+        { className: "pf8_caveat_list" },
+        ...items7(caveats).slice(0, 2).map((line, idx) => h("li", { key: idx }, sanitizeOwnerProse(line)))
+      )
+    ) : null;
+    const protagonistBody = h(
+      "div",
+      { className: `pf8_protagonist${stalePreview ? " is_stale_preview is-stale-preview" : ""}` },
+      stalePreview && staleLabel ? h("div", { className: "pf8_stale_pill", role: "status" }, staleLabel) : null,
+      goalHeader,
+      heroHead,
+      changeBanner,
+      blocks.length ? h("div", { className: "pf8_fit_wrap" }, h("div", { className: "pf8_fit" }, ...blockChildren)) : null,
+      conciseWorkflow,
+      conciseCaveats
+    );
+    const visibleActions = actions.filter((action) => action && text12(action.label));
+    const actionDock = visibleActions.length || text12(note) || savings || tag ? h(
+      "div",
+      { className: "pf8_dock_footer" },
+      visibleActions.length || savings ? h(
+        "div",
+        { className: "pf8_acts_row" },
+        visibleActions.length ? h("div", { className: "pf8_acts" }, ...visibleActions.map(actionButton)) : null,
+        savings ? savingsStrip(savings, { gapCount: gapBlocksCount, compactInline: true }) : null
+      ) : null,
+      text12(note) ? h("p", { className: "pf8_next" }, text12(note)) : null,
+      tag ? h("p", { className: "pf8_fine" }, h("span", { className: "pf8_tag" }, tag)) : null
+    ) : null;
+    const funnelInlineText = funnel.length >= 2 ? funnel.map((s) => `${s.label} ${s.value}`).join(" \u2192 ") : numberLine;
+    const provSummaryParts = [];
+    if (funnelInlineText) provSummaryParts.push(funnelInlineText);
+    if (rejected.length) provSummaryParts.push(`\u5176\u4ED6\u5019\u9009\uFF08${rejected.length}\uFF09`);
+    const hasProvenanceFold = Boolean(rejected.length || showFunnel || followup && sanitizedRationale || provenanceExtras);
+    const provenanceFold = hasProvenanceFold ? h(
+      "details",
+      { className: "pf8_disclosure pf8_rejected pf8_prov_fold" },
+      h("summary", null, provSummaryParts.length ? `${provSummaryParts.join(" \xB7 ")} \xB7 ` : null, "\u4F9D\u636E\u548C\u6765\u6E90"),
+      h(
+        "div",
+        { className: "pf8_disclosure_body pf8_prov_body" },
+        followup && sanitizedRationale ? h("p", { className: "pf8_why pf8_plan_reason" }, sanitizedRationale) : null,
+        showFunnel ? h(
+          "div",
+          { className: "pf8_funnel", role: "group", "aria-label": "\u7B5B\u9009\u6F0F\u6597" },
+          ...funnel.flatMap((step, index) => [
+            index > 0 ? h("span", { key: `sep-${step.id}`, className: "pf8_fsep", "aria-hidden": "true" }, "\u2192") : null,
+            h("span", { key: step.id, className: "pf8_fstep", "data-kind": step.kind }, step.label, " ", h("b", null, step.value))
+          ].filter(Boolean))
+        ) : numberLine ? h("p", { className: "pf8_count" }, numberLine) : null,
+        rejected.length ? h(
+          "div",
+          { className: "pf8_rej_block" },
+          h("p", { className: "pf8_fine" }, `\u672A\u9009\u4E2D\u7684\u5176\u4ED6\u5019\u9009\uFF08${rejected.length}\uFF09`),
+          h("ul", { className: "pf8_rej" }, ...rejected.map((candidate, index) => h(
+            "li",
+            { key: text12(candidate.id) || index },
+            h("span", { className: "pf8_rej_sym", "aria-hidden": "true" }, "\u2298"),
+            h("code", null, text12(candidate.name) || text12(candidate.id)),
+            h("span", null, text12(candidate.summary))
+          )))
+        ) : null,
+        provenanceExtras
+      )
+    ) : null;
     return h(
       cardTag,
       cardProps,
-      text12(request) ? h("p", { className: "pf8_q" }, quoteLabel, h("b", null, `\u300C${text12(request)}\u300D`)) : null,
-      text12(understanding) && understanding !== request ? h("p", { className: "pf8_q pf8_under" }, "\u6211\u7684\u7406\u89E3\uFF1A", h("b", null, text12(understanding))) : null,
-      heroHead,
+      protagonistBody,
+      qaBubble,
       followup,
-      actions.length ? h("div", { className: "pf8_acts" }, ...actions.filter((action) => action && text12(action.label)).map(actionButton)) : null,
-      text12(note) ? h("p", { className: "pf8_next" }, text12(note)) : null,
-      followup && !compact && !embedded && text12(plan?.rationale) ? h("p", { className: "pf8_why pf8_plan_reason" }, text12(plan.rationale)) : null,
-      blocks.length ? h("div", { className: "pf8_fit_wrap" }, h("div", { className: "pf8_fit" }, ...blockChildren)) : null,
-      blueprintRows.length ? h(
-        "dl",
-        { className: "pf8_blueprint" },
-        ...blueprintRows.map(([label, value]) => h("div", { key: label, className: "pf8_bp_row" }, h("dt", null, label), h("dd", null, value)))
-      ) : null,
-      showFunnel ? h(
-        "div",
-        { className: "pf8_funnel", role: "group", "aria-label": "\u7B5B\u9009\u6F0F\u6597" },
-        ...funnel.flatMap((step, index) => [
-          index > 0 ? h("span", { key: `sep-${step.id}`, className: "pf8_fsep", "aria-hidden": "true" }, "\u2192") : null,
-          h("span", { key: step.id, className: "pf8_fstep", "data-kind": step.kind }, step.label, " ", h("b", null, step.value))
-        ].filter(Boolean))
-      ) : numberLine ? h("p", { className: "pf8_count" }, numberLine) : null,
-      !compact && !embedded && savings ? savingsStrip(savings) : null,
-      tag ? h("p", { className: "pf8_fine" }, h("span", { className: "pf8_tag" }, tag)) : null,
-      rejected.length ? h(
-        "details",
-        { className: "pf8_disclosure pf8_rejected" },
-        h("summary", null, "\u67E5\u770B\u5176\u4ED6\u5019\u9009\uFF08" + rejected.length + "\uFF09"),
-        h("ul", { className: "pf8_rej" }, ...rejected.map((candidate, index) => h(
-          "li",
-          { key: text12(candidate.id) || index },
-          h("span", { className: "pf8_rej_sym", "aria-hidden": "true" }, "\u2298"),
-          h("code", null, text12(candidate.name) || text12(candidate.id)),
-          h("span", null, text12(candidate.summary))
-        )))
-      ) : null,
+      actionDock,
+      provenanceFold,
       showSignature ? h(
         "div",
         { className: "pf8_sign" },
@@ -5533,6 +5681,8 @@ var items8 = (value) => Array.isArray(value) ? value : [];
 var strings2 = (value) => items8(value).filter((item) => typeof item === "string" && item.trim());
 var records3 = (value) => items8(value).filter((item) => item && typeof item === "object");
 var unique = (values) => [...new Set(values.filter(Boolean))];
+var DEFENSIVE_LIMIT_RE = /候选来自本次来源搜索及作者资料|收录、清单核对均不代表已安装|组合的输入输出衔接尚未实跑验证|账号、输入输出和首次使用前提来自作者资料|只读检索结果来自作者自述|建议方案需在工作区(?:实际)?核验/u;
+var MIXED_QUESTION_RE = /[?？]|(?:怎么|如何|为什么|为何|能不能|可以吗|是否|区别|收费|价格|多少钱|哪个好)/u;
 var blueprintGroups = [
   { title: "\u9996\u7248\u8981\u5B8C\u6210\u4EC0\u4E48", fields: [["name", "\u540D\u79F0"], ["purpose", "\u76EE\u6807"], ["scope", "\u9996\u7248\u8303\u56F4"]] },
   { title: "\u600E\u6837\u4F7F\u7528\uFF0C\u5F97\u5230\u4EC0\u4E48", fields: [["workflow", "\u4F7F\u7528\u8FC7\u7A0B"], ["inputs", "\u8F93\u5165\u6750\u6599"], ["outputs", "\u4EA7\u51FA\u7ED3\u679C"], ["ui", "\u754C\u9762\u4E0E\u4EA4\u4E92"]] },
@@ -5571,8 +5721,11 @@ function prerequisites(plan, candidates) {
   }
   return unique(values);
 }
+function realTaskCaveats(plan, candidates) {
+  return prerequisites(plan, candidates).map((item) => sanitizeOwnerProse(item).trim()).filter((item) => item && !DEFENSIVE_LIMIT_RE.test(item));
+}
 function inlineStopNotice(state) {
-  return state.view === "find" && Boolean(text13(state.followupText).trim()) && /^(正在停止…|已停止，输入已保留。|输入已保留。未确认停止)/u.test(state.notice);
+  return state.view === "find" && Boolean(text13(state.followupText).trim()) && /^(正在停止…|已停止，输入已保留。|输入已保留。未确认停止|修改在停止前已完成)/u.test(state.notice);
 }
 function createExperienceView(React2) {
   const h = React2.createElement;
@@ -5588,15 +5741,15 @@ function createExperienceView(React2) {
   const list3 = (values) => values.length ? h("ul", { className: "pfv_list" }, ...values.map((value, index) => h("li", { key: index }, value))) : null;
   const short2 = (value, limit = 210) => text13(value).length > limit ? `${text13(value).slice(0, limit).trim()}\u2026` : text13(value);
   const WaitTime = ({ since }) => {
-    const [elapsed, setElapsed] = React2.useState(() => Math.floor((Date.now() - since) / 1e3));
+    const [elapsed, setElapsed] = React2.useState(() => Math.max(0, Math.floor((Date.now() - since) / 1e3)));
     React2.useEffect(() => {
-      const timer = setInterval(() => setElapsed(Math.floor((Date.now() - since) / 1e3)), 1e3);
+      const timer = setInterval(() => setElapsed(Math.max(0, Math.floor((Date.now() - since) / 1e3))), 1e3);
       return () => clearInterval(timer);
     }, [since]);
-    return elapsed >= 5 ? h("span", { className: "pf8_fine" }, " \xB7 \u5DF2\u7B49\u5F85 " + elapsed + " \u79D2") : null;
+    return elapsed >= 2 ? h("span", { className: "pf8_fine pf8_wait_sec" }, ` \xB7 \u5DF2\u7B49\u5F85 ${elapsed} \u79D2`) : null;
   };
   const shortcut = (event) => {
-    if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && !event.nativeEvent?.isComposing && !event.isComposing) {
+    if (event.key === "Enter" && !event.shiftKey && !event.altKey && !event.nativeEvent?.isComposing && !event.isComposing) {
       event.preventDefault();
       event.currentTarget.form?.requestSubmit();
     }
@@ -5604,40 +5757,133 @@ function createExperienceView(React2) {
   return function ExperienceView({ state, controller, busy = false, modelReady = false, copyText, sections = {}, more = null, onRequestConfirm, onOpenLedger = null }) {
     const homeInput = React2.useRef(null);
     const turnRef = React2.useRef(null);
+    const followupInputRef = React2.useRef(null);
+    const primaryActionRef = React2.useRef(null);
+    const handledConfirmRef = React2.useRef(state.pendingConfirmRequest || 0);
+    const userScrolledDuringWaitRef = React2.useRef(false);
+    const prevTurnIdentityRef = React2.useRef("");
     const startingNew = Boolean(state.searching);
     const isCreating = !startingNew && ["create", "creation-guide"].includes(state.view);
     const previousOutcome = !startingNew && !state.plan && Boolean(state.pendingOutcome?.plan);
-    const outcome = startingNew ? { plan: null, candidates: [], revisionNumber: null } : previousOutcome ? state.pendingOutcome : state;
+    const outcome = startingNew ? { plan: null, candidates: [], revisionNumber: null, planVersion: null } : previousOutcome ? state.pendingOutcome : state;
     const plan = outcome.plan;
     const creation = startingNew ? null : state.creation;
     const form = state.creationForm;
     const blueprint = form?.blueprint || creation?.blueprint || {};
     const discovery = startingNew ? null : previousOutcome ? outcome.discovery : state.discovery;
     const health = experienceSourceHealth(discovery);
-    const uncertainGap = needsSearchRetry(plan, discovery, health);
+    const isBenignIncompatibleOnly = Boolean(health && /^另有 \d+ 个候选已判为和当前宿主不兼容/u.test(text13(health.message)) && !["failed", "partial", "incomplete"].includes(text13(discovery?.status)) && ![...records3(discovery?.sources), ...records3(discovery?.sourceCoverage)].some((s) => ["failed", "stale", "partial"].includes(text13(s.status))));
+    const effectiveHealth = health && isBenignIncompatibleOnly ? { ...health, incomplete: false } : health;
+    const uncertainGap = needsSearchRetry(plan, discovery, effectiveHealth);
+    const planRevisions = (() => {
+      const explicit = records3(state.planRevisions);
+      if (explicit.length) return explicit;
+      let seq = 0;
+      return records3(state.revisions).filter((item) => item.stage === "plan").map((item) => ({
+        revisionId: item.revisionId,
+        planVersion: ++seq,
+        revisionNumber: item.revisionNumber,
+        parentRevisionId: item.parentRevisionId ?? null,
+        title: text13(item.title) || "\u63A8\u8350\u65B9\u6848",
+        needsSearchRetry: Boolean(item.needsSearchRetry),
+        createdAt: text13(item.createdAt)
+      }));
+    })();
+    const activeOutcomeRevId = previousOutcome ? text13(outcome.revisionId) || text13(state.lastValidPlanRevisionId) : text13(state.revisionId);
+    const matchedPlanRev = planRevisions.find((item) => item.revisionId === activeOutcomeRevId);
+    const planVersion = Number.isInteger(outcome.planVersion) ? outcome.planVersion : matchedPlanRev?.planVersion ?? null;
     const revision = isCreating ? state.revisionNumber : outcome.revisionNumber;
-    const revisionLabel = Number.isInteger(revision) ? `\u7248\u672C ${revision}` : "\u7248\u672C\u672A\u8BB0\u5F55";
+    const humanVersionLabel = Number.isInteger(planVersion) ? `\u7B2C ${planVersion} \u7248` : Number.isInteger(revision) ? `\u7248\u672C ${revision}` : "\u5F53\u524D\u7248\u672C";
+    const staleVersionBadge = `\u5F53\u524D\u663E\u793A\uFF1A${humanVersionLabel}\uFF08\u65B0\u8BF7\u6C42\u5904\u7406\u4E2D\u2026\uFF09`;
     const execution = !startingNew ? state.execution : null;
     const executionActive = ["preparing", "running"].includes(execution?.phase) || execution?.phase === "waiting" && ["waiting-user", "cancelling"].includes(execution?.rawPhase);
     const locked = busy || executionActive;
-    const taskInputBusy = locked && state.busy !== "bootstrap";
     const followupBusy = locked || state.followupPending;
     const updating = !isCreating && Boolean(state.followupPending || (previousOutcome || uncertainGap) && state.busy === "recommend");
+    React2.useEffect?.(() => {
+      const root = turnRef.current?.closest?.(".pf_root");
+      if (!root) return void 0;
+      if (updating) {
+        userScrolledDuringWaitRef.current = false;
+        const onUserScroll = () => {
+          userScrolledDuringWaitRef.current = true;
+        };
+        root.addEventListener?.("wheel", onUserScroll, { passive: true });
+        root.addEventListener?.("touchmove", onUserScroll, { passive: true });
+        return () => {
+          root.removeEventListener?.("wheel", onUserScroll);
+          root.removeEventListener?.("touchmove", onUserScroll);
+        };
+      }
+      const saveScroll = () => {
+        if (state.view === "find" && state.taskId) {
+          controller.rememberPlanScroll?.(state.taskId, state.revisionId, root.scrollTop);
+        }
+      };
+      root.addEventListener?.("scroll", saveScroll, { passive: true });
+      return () => root.removeEventListener?.("scroll", saveScroll);
+    }, [updating, state.view, state.taskId, state.revisionId]);
     React2.useLayoutEffect?.(() => {
       const form2 = turnRef.current;
-      const root = form2?.closest(".pf_root");
+      const root = form2?.closest?.(".pf_root");
       if (!root?.clientHeight || isCreating || execution || state.view !== "find") return;
+      const turnIdentity = `${state.taskId || ""}:${previousOutcome ? activeOutcomeRevId : state.revisionId || ""}:${updating ? "wait" : "idle"}:${state.planExchange?.question || ""}:${state.transitionKind || ""}:${state.error || ""}`;
+      const sameTurnRemount = prevTurnIdentityRef.current === "" && !updating;
+      if (sameTurnRemount && typeof controller.readPlanScroll === "function") {
+        const savedTop = controller.readPlanScroll(state.taskId, state.revisionId);
+        if (typeof savedTop === "number" && savedTop >= 0) {
+          root.scrollTop = savedTop;
+          prevTurnIdentityRef.current = turnIdentity;
+          return;
+        }
+      }
+      if (prevTurnIdentityRef.current === turnIdentity) return;
+      const wasWaiting = prevTurnIdentityRef.current.includes(":wait:");
+      prevTurnIdentityRef.current = turnIdentity;
+      if (updating && wasWaiting) return;
+      if (!updating && wasWaiting && userScrolledDuringWaitRef.current) {
+        userScrolledDuringWaitRef.current = false;
+        return;
+      }
       const frame = root.getBoundingClientRect();
-      const bounds = form2.getBoundingClientRect();
-      const target = form2.querySelector(".pf8_turn_status, .pf8_inline_error, .pf8_stop_note") || form2.querySelector(".pf8_answer, .pf8_diff") || form2;
-      const top = target.getBoundingClientRect().top;
-      const bottom = bounds.bottom + (updating ? 12 : 76);
-      if (top >= frame.top + 8 && bottom <= frame.bottom) return;
       const card = form2.closest("article");
-      const starts = [card, card?.querySelector(".pf8_verdict")].filter(Boolean);
-      const start = starts.map((el) => el.getBoundingClientRect().top).find((y) => bottom - y <= frame.height - 24);
-      root.scrollTop += (start ?? top) - frame.top - 12;
-    }, [state.view, state.taskId, state.revisionId, state.planExchange, updating, state.error, state.catalogOpen]);
+      if (!updating && card) {
+        const cardRect = card.getBoundingClientRect();
+        const naturalBottomFromTop = cardRect.bottom - frame.top + root.scrollTop;
+        if (!state.planExchange || state.planExchange.action === "revise" || state.planExchange.action === "restore") {
+          if (naturalBottomFromTop <= frame.height + 36) {
+            root.scrollTop = 0;
+            return;
+          }
+          const safeTopOffset = frame.width <= 1120 ? 48 : 16;
+          root.scrollTop = Math.max(0, root.scrollTop + (cardRect.top - frame.top) - safeTopOffset);
+          return;
+        }
+      }
+      const target = form2.querySelector(".pf8_turn_status, .pf8_inline_error, .pf8_stop_note") || card?.querySelector(".pf8_answer") || form2;
+      const top = target.getBoundingClientRect().top;
+      const bottom = form2.getBoundingClientRect().bottom + (updating ? 16 : 68);
+      const safeTop = frame.top + (frame.width <= 1120 ? 48 : 12);
+      if (top >= safeTop && bottom <= frame.bottom - 8) return;
+      if (bottom - top <= frame.height - 60) {
+        root.scrollTop = Math.max(0, root.scrollTop + bottom - frame.bottom + 20);
+      } else {
+        root.scrollTop = Math.max(0, root.scrollTop + top - safeTop);
+      }
+    }, [state.view, state.taskId, state.revisionId, state.planExchange, state.transitionKind, updating, state.error, state.catalogOpen]);
+    React2.useEffect?.(() => {
+      if (!state.focusFollowupNonce || updating || isCreating || execution || state.view !== "find") return;
+      followupInputRef.current?.focus?.({ preventScroll: true });
+    }, [state.focusFollowupNonce, updating, isCreating, execution, state.view]);
+    React2.useEffect?.(() => {
+      const nonce = state.pendingConfirmRequest || 0;
+      if (nonce <= handledConfirmRef.current) return;
+      handledConfirmRef.current = nonce;
+      const act = primaryActionRef.current;
+      if (act && !act.disabled && typeof act.onClick === "function") {
+        act.onClick();
+      }
+    }, [state.pendingConfirmRequest]);
     const savedAnswers = records3(creation?.answers);
     const question = records3(creation?.questions).find((item) => !savedAnswers.some((answer) => answer.id === item.id && text13(answer.answer).trim()));
     const currentAnswer = question ? records3(form?.answers).find((answer) => answer.id === question.id) : null;
@@ -5646,7 +5892,7 @@ function createExperienceView(React2) {
     const messages2 = conversation.length ? conversation : request ? [{ id: "original-request", role: "user", text: request }] : [];
     const progress = {
       analyze: "\u6B63\u5728\u7406\u89E3\u4F60\u7684\u76EE\u6807\u548C\u7EA6\u675F",
-      refine: "\u6B63\u5728\u7406\u89E3\u8FD9\u6B21\u8865\u5145",
+      refine: "\u5DF2\u6536\u5230\uFF0C\u6B63\u5728\u7406\u89E3\u662F\u89E3\u7B54\u7591\u95EE\u8FD8\u662F\u8C03\u6574\u65B9\u6848\u2026",
       recommend: "\u6B63\u5728\u67E5\u627E\u6765\u6E90\u5E76\u6574\u7406\u65B9\u6848",
       "creation-start": "\u6B63\u5728\u6574\u7406\u8981\u521B\u5EFA\u7684\u63D2\u4EF6",
       "creation-update": "\u6B63\u5728\u66F4\u65B0\u63D2\u4EF6\u65B9\u6848",
@@ -5654,8 +5900,7 @@ function createExperienceView(React2) {
       reset: "\u6B63\u5728\u4FDD\u7559\u539F\u4EFB\u52A1\u5E76\u5F00\u59CB\u65B0\u9700\u6C42"
     }[state.busy] || (state.searching ? "\u6B63\u5728\u67E5\u627E\u53EF\u884C\u8DEF\u5F84" : state.followupPending ? "\u6B63\u5728\u66F4\u65B0\u8FD9\u4EFD\u65B9\u6848" : "\u6B63\u5728\u5904\u7406");
     const waited = state.searchingSince && state.clock ? Math.max(0, Math.round((state.clock - state.searchingSince) / 1e3)) : 0;
-    const liveEvents = busy && Array.isArray(state.searchProgress?.events) ? state.searchProgress.events.filter((item) => item && typeof item.text === "string" && item.text).slice(-4) : [];
-    const clockSuffix = waited >= 30 ? ` \u5DF2\u7B49\u5F85 ${waited} \u79D2\uFF0C\u6BD4\u5E73\u65F6\u4E45\uFF1B\u53EF\u4EE5\u7EE7\u7EED\u7B49\uFF0C\u6216\u70B9\u4E0A\u9762\u7684\u300C\u505C\u6B62\u300D\u3002` : waited >= 3 ? ` \u5DF2\u7528\u65F6 ${waited} \u79D2\u3002` : "";
+    const liveEvents = (busy || state.followupPending) && Array.isArray(state.searchProgress?.events) ? state.searchProgress.events.filter((item) => item && typeof item.text === "string" && item.text).slice(-3) : [];
     const expertOpening = state.expertPhase === "opening";
     const submitFollowup = (event) => {
       event.preventDefault();
@@ -5704,7 +5949,6 @@ function createExperienceView(React2) {
         disabled: locked,
         modelReady,
         Lego,
-        // 精选全被当前宿主过滤掉时没有 scenario；机会卡自己照常渲染，fallback 留空。
         fallback: scenario ? { id: scenario.id, title: scenarioTitles[scenario.id], benefit: scenarioBenefits[scenario.id], basis: suggested ? "\u672C\u673A\u7EBF\u7D22" : "\u901A\u7528\u60F3\u6CD5", reason: suggested?.reason || "" } : null
       }) : null,
       opportunitySettings: renderOpportunitySettings({ h, state, controller, modelReady }),
@@ -5718,7 +5962,6 @@ function createExperienceView(React2) {
       } : null,
       featured: catalogue,
       onFeatured: (id) => typeof controller.showFeatured === "function" ? controller.showFeatured(id) : controller.startFeatured?.(id),
-      // 精选的兴趣方向、隐藏某一项、保留的草稿都还在原来的组件里：收进「调整精选」。
       featuredSettings: renderFeaturedView({ h, state, controller, copyText, busy, mode: "settings" }),
       featuredWarning: state.featuredWarning,
       onCommunity: (intent) => controller.showCommunity?.(intent),
@@ -5787,44 +6030,191 @@ function createExperienceView(React2) {
     const hasDraft = Boolean(text13(state.followupText).trim());
     const pendingLookup = previousOutcome || !state.plan && Boolean(state.followupRetry);
     const editingPlan = hasDraft && !pendingLookup && !isCreating;
-    const activeAnswer = exchange && exchange.action !== "revise";
-    const delta = !previousOutcome && !isCreating && !activeAnswer && state.planChange;
-    const showDelta = delta && !editingPlan && !updating;
-    const showUndo = previousPlan && !editingPlan && !updating;
-    const changeLabel = editingPlan ? "\u4E0A\u6B21\u8C03\u6574" : "\u672C\u6B21\u8C03\u6574";
-    const added = strings2(delta?.added), removed = strings2(delta?.removed);
+    const activeAnswer = Boolean(exchange && ["answer", "clarify"].includes(exchange.action));
+    const qaList = !isCreating ? records3(state.planQaHistory) : [];
+    const transitionKind = !isCreating ? text13(state.transitionKind) : "";
+    const isRestoredView = ["undone", "restored", "switched"].includes(transitionKind);
+    const delta = !previousOutcome && !isCreating && !isRestoredView && state.planChange;
+    const showUndo = Boolean(previousPlan && !updating && !editingPlan);
+    const overlapsPhrase = (candidateText, existingList) => existingList.some((item) => item === candidateText || candidateText.length >= 4 && item.includes(candidateText.slice(0, 5)) || item.length >= 4 && candidateText.includes(item.slice(0, 5)));
+    const added = strings2(delta?.added), removed = strings2(delta?.removed), kept = strings2(delta?.kept);
+    const gapsAdded = strings2(delta?.gapsAdded), gapsRemoved = strings2(delta?.gapsRemoved);
+    const capsAdded = strings2(delta?.capabilitiesAdded).filter((c) => !overlapsPhrase(c, gapsAdded));
+    const capsRemoved = strings2(delta?.capabilitiesRemoved).filter((c) => !overlapsPhrase(c, gapsRemoved));
+    const constraintsAdded = strings2(delta?.constraintsAdded);
+    const constraintsRemoved = strings2(delta?.constraintsRemoved);
+    const constraintsKept = strings2(delta?.constraintsKept);
     const before = Array.from(text13(delta?.before)), after = Array.from(text13(delta?.after));
     let prefix = 0;
     while (prefix < before.length && before[prefix] === after[prefix]) prefix++;
     const offset = Math.max(0, prefix - 35);
     const excerpt = (words) => words.length <= 110 ? words.join("") : (offset ? "\u2026" : "") + words.slice(offset, offset + 110).join("") + (words.length > offset + 110 ? "\u2026" : "");
-    const diff = uncertainGap && !previousOutcome && !updating && !activeAnswer && !editingPlan && (latestChange || delta) ? h("div", { className: "pf8_diff", role: "status" }, h("strong", null, "\u9700\u6C42\u5DF2\u66F4\u65B0\uFF0C\u65B9\u6848\u5F85\u6838\u5BF9")) : showDelta && !uncertainGap ? h(
+    const triggerUndo = (targetRevId) => controller.openTask(state.taskId, targetRevId, {
+      transitionKind: "undone",
+      stayOnPlanCard: true,
+      transitionMeta: { fromRevisionId: state.revisionId }
+    });
+    const mixedQuestionReply = exchange && exchange.action === "revise" && MIXED_QUESTION_RE.test(text13(exchange.question)) && text13(exchange.reply) ? sanitizeOwnerProse(exchange.reply) : "";
+    const changeBanner = (() => {
+      if (updating) return null;
+      if (isRestoredView && plan) {
+        const fromRevId = text13(state.transitionMeta?.fromRevisionId);
+        return h(
+          "div",
+          { className: "pf8_restore_bar", role: "status" },
+          h(
+            "div",
+            { className: "pf8_restore_main" },
+            h("strong", null, `\u21A9 \u5DF2\u56DE\u5230${humanVersionLabel}\u65B9\u6848`),
+            text13(plan?.title) ? h("span", null, `\u300C${text13(plan.title)}\u300D`) : null,
+            text13(state.transitionMeta?.reply) ? h("small", null, sanitizeOwnerProse(state.transitionMeta.reply)) : null
+          ),
+          h(
+            "div",
+            { className: "pf8_restore_acts" },
+            fromRevId && fromRevId !== state.revisionId ? button2("\u64A4\u9500\u6062\u590D", () => controller.openTask(state.taskId, fromRevId, { transitionKind: "switched", stayOnPlanCard: true }), { className: "pf8_lk", disabled: followupBusy }) : showUndo ? button2("\u64A4\u56DE\u4E0A\u4E00\u7248", () => triggerUndo(previousPlan.revisionId), { className: "pf8_lk", disabled: followupBusy }) : null
+          )
+        );
+      }
+      if (uncertainGap && !previousOutcome && (latestChange || delta)) {
+        return h(
+          "div",
+          { className: "pf8_diff is_pending_verify", role: "status" },
+          h(
+            "div",
+            { className: "pf8_diff_head" },
+            h("strong", null, "\u9700\u6C42\u5DF2\u66F4\u65B0\uFF0C\u65B9\u6848\u5F85\u6838\u5BF9"),
+            latestChange ? h("span", { className: "pf8_diff_trigger" }, `${editingPlan ? "\u4E0A\u6B21\u8C03\u6574" : "\u672C\u6B21\u8C03\u6574"} \xB7 ${short2(latestChange, 100)}`) : null,
+            showUndo ? button2("\u56DE\u5230\u4E0A\u4E00\u7248", () => triggerUndo(previousPlan.revisionId), { className: "pf8_lk", disabled: followupBusy }) : null
+          )
+        );
+      }
+      if (delta && !uncertainGap) {
+        const triggerText = text13(delta.triggerNote) || latestChange;
+        const hasChips = Boolean(kept.length || added.length || removed.length || gapsAdded.length || gapsRemoved.length || capsAdded.length || capsRemoved.length);
+        const hasConstraintLine = Boolean(constraintsRemoved.length || constraintsAdded.length || constraintsKept.length);
+        return h(
+          "div",
+          { className: "pf8_diff", role: "status" },
+          h(
+            "div",
+            { className: "pf8_diff_head" },
+            h(
+              "div",
+              { className: "pf8_diff_title_wrap" },
+              h("strong", null, delta.branchedFromHistorical && Number.isInteger(delta.fromPlanVersion) ? `\u65B9\u6848\u5DF2\u66F4\u65B0\uFF08\u57FA\u4E8E\u7B2C ${delta.fromPlanVersion} \u7248\u8C03\u6574\uFF09` : "\u65B9\u6848\u5DF2\u66F4\u65B0"),
+              triggerText ? h("span", { className: "pf8_diff_trigger" }, `${editingPlan ? "\u4E0A\u6B21\u8C03\u6574" : "\u6309\u4F60\u7684\u4FEE\u6539"}\uFF1A\u300C${short2(triggerText, 64)}\u300D`) : null
+            ),
+            showUndo ? button2("\u64A4\u56DE\u8FD9\u6B21\u4FEE\u6539", () => triggerUndo(previousPlan.revisionId), {
+              className: "pf8_lk pf8_diff_undo",
+              disabled: followupBusy,
+              title: "\u6062\u590D\u4E0A\u4E00\u4E2A\u65B9\u6848\uFF0C\u4FDD\u7559\u5386\u53F2\u3002\u4E0D\u4F1A\u64A4\u9500\u5DF2\u7ECF\u6267\u884C\u7684\u64CD\u4F5C\u3002"
+            }) : null
+          ),
+          hasChips ? h(
+            "div",
+            { className: "pf8_diff_chips" },
+            kept.length ? h("span", { className: "pf8_dchip is_kept" }, `\u2713 \u7EE7\u7EED\u590D\u7528 ${kept.join("\u3001")}`) : null,
+            added.length ? h("span", { className: "pf8_dchip is_added" }, "\u65B0\u589E ", added.join("\u3001")) : null,
+            removed.length ? h("span", { className: "pf8_dchip is_removed" }, "\u79FB\u9664 ", removed.join("\u3001")) : null,
+            gapsAdded.length ? h("span", { className: "pf8_dchip is_gap_add" }, `+ \u5F85\u8865\u7F3A\u53E3\uFF1A${gapsAdded.join("\u3001")}`) : null,
+            gapsRemoved.length ? h("span", { className: "pf8_dchip is_gap_rem" }, `\u2212 \u53BB\u6389\u7F3A\u53E3\uFF1A${gapsRemoved.join("\u3001")}`) : null,
+            capsAdded.length ? h("span", { className: "pf8_dchip is_cap_add" }, `+ \u65B0\u589E\uFF1A${capsAdded.join("\u3001")}`) : null,
+            capsRemoved.length ? h("span", { className: "pf8_dchip is_cap_rem" }, `\u2212 \u53BB\u6389\uFF1A${capsRemoved.join("\u3001")}`) : null
+          ) : !delta.after ? h("span", { className: "pf8_fine" }, "\u6CBF\u7528\u539F\u6765\u7684\u63D2\u4EF6\u9009\u62E9") : null,
+          delta.before && delta.after && delta.before !== delta.after ? h(
+            "div",
+            { className: "pf8_compare" },
+            h("span", null, h("b", null, "\u4E4B\u524D"), excerpt(before)),
+            h("span", null, h("b", null, "\u73B0\u5728"), excerpt(after))
+          ) : null,
+          hasConstraintLine ? h(
+            "p",
+            { className: "pf8_diff_constraints" },
+            constraintsRemoved.length ? h("span", { className: "pf8_dc_rem" }, `\u5DF2\u53D6\u6D88\u9650\u5236\uFF1A${constraintsRemoved.join(" \xB7 ")}`) : null,
+            constraintsAdded.length ? h("span", { className: "pf8_dc_add" }, `\u65B0\u589E\u6761\u4EF6\uFF1A${constraintsAdded.join(" \xB7 ")}`) : null,
+            constraintsKept.length ? h("span", { className: "pf8_dc_kept" }, `\u4FDD\u7559\u6761\u4EF6\uFF1A${constraintsKept.slice(0, 4).join(" \xB7 ")}`) : null
+          ) : null,
+          mixedQuestionReply ? h("p", { className: "pf8_diff_mixed_reply" }, `\u9644\u7B54\uFF1A${mixedQuestionReply}`) : null
+        );
+      }
+      if (previousPlan || editingPlan && latestChange) {
+        return h(
+          "div",
+          { className: "pf8_change" },
+          editingPlan ? h("span", null, latestChange ? `\u4E0A\u6B21\u8C03\u6574 \xB7 ${short2(latestChange, 110)}` : "\u6B63\u5728\u8F93\u5165\u8865\u5145\uFF08\u6E05\u7A7A\u8F93\u5165\u540E\u53EF\u64A4\u56DE\u4E0A\u4E00\u7248\uFF09") : null,
+          showUndo ? button2(
+            pendingLookup || uncertainGap ? "\u56DE\u5230\u4E0A\u4E00\u7248" : "\u64A4\u56DE\u8FD9\u6B21\u4FEE\u6539",
+            () => triggerUndo(previousPlan.revisionId),
+            {
+              className: "pf8_lk",
+              disabled: followupBusy,
+              title: "\u6062\u590D\u4E0A\u4E00\u4E2A\u65B9\u6848\uFF0C\u4FDD\u7559\u5386\u53F2\u3002\u4E0D\u4F1A\u64A4\u9500\u5DF2\u7ECF\u6267\u884C\u7684\u64CD\u4F5C\u3002"
+            }
+          ) : null
+        );
+      }
+      return null;
+    })();
+    const stoppedHere = !updating && inlineStopNotice(state);
+    const activeQaEntries = activeAnswer ? qaList.length ? qaList : [{ action: exchange.action, question: exchange.question, reply: exchange.reply }] : qaList;
+    const latestQa = activeQaEntries.at(-1) || null;
+    const earlierQa = activeQaEntries.length > 1 ? activeQaEntries.slice(0, -1) : [];
+    const qaBubble = !updating && !stoppedHere && latestQa ? h(
       "div",
-      { className: "pf8_diff", role: "status" },
-      h("strong", null, "\u65B9\u6848\u5DF2\u66F4\u65B0"),
-      added.length ? h("span", null, "\u65B0\u589E ", added.join("\u3001")) : null,
-      removed.length ? h("span", null, "\u79FB\u9664 ", removed.join("\u3001")) : null,
-      delta.before && delta.after && delta.before !== delta.after ? h(
+      { className: "pf8_answer", role: "status" },
+      h(
         "div",
-        { className: "pf8_compare" },
-        h("span", null, h("b", null, "\u4E4B\u524D"), excerpt(before)),
-        h("span", null, h("b", null, "\u73B0\u5728"), excerpt(after))
-      ) : null,
-      !added.length && !removed.length && !delta.after ? h("span", null, "\u6CBF\u7528\u539F\u6765\u7684\u63D2\u4EF6\u9009\u62E9") : null
+        { className: "pf8_answer_head" },
+        h("span", { className: "pf8_answer_badge" }, latestQa.action === "clarify" ? "\u5F85\u8865\u5145\u786E\u8BA4 \xB7 \u65B9\u6848\u672A\u6539\u52A8" : "\u5C31\u5730\u89E3\u7B54 \xB7 \u65B9\u6848\u672A\u6539\u52A8"),
+        h("span", { className: "pf8_fine", title: latestQa.question }, `\u95EE\uFF1A\u300C${short2(latestQa.question, 96)}\u300D`)
+      ),
+      h("p", { className: "pf8_answer_body" }, sanitizeOwnerProse(latestQa.reply)),
+      earlierQa.length ? h(
+        "details",
+        { className: "pf8_qa_history" },
+        h("summary", null, `\u67E5\u770B\u672C\u7248\u65E9\u5148\u95EE\u7B54\uFF08${earlierQa.length} \u6761\uFF09`),
+        h(
+          "div",
+          { className: "pf8_qa_history_list" },
+          ...earlierQa.map((item, idx) => h(
+            "div",
+            { key: idx, className: "pf8_qa_history_item" },
+            h("p", { className: "pf8_fine" }, `\u95EE\uFF1A\u300C${short2(item.question, 90)}\u300D`),
+            h("p", null, sanitizeOwnerProse(item.reply))
+          ))
+        )
+      ) : null
     ) : null;
+    const receipt = updating && state.busy === "recommend" && state.turnReceipt ? state.turnReceipt : null;
     const waiting = updating ? h(
       "div",
       { className: "pf8_turn_status" },
       h(
         "div",
-        null,
-        h("strong", { role: "status" }, progress),
-        state.turnStartedAt ? h(WaitTime, { key: state.turnStartedAt, since: state.turnStartedAt }) : null,
-        h("p", null, short2(state.followupText, 100))
+        { className: "pf8_turn_status_main" },
+        h(
+          "div",
+          { className: "pf8_turn_status_line" },
+          h("i", { className: "pf8_pulse_dot", "aria-hidden": "true" }),
+          h("strong", { role: "status" }, progress),
+          state.turnStartedAt ? h(WaitTime, { key: state.turnStartedAt, since: state.turnStartedAt }) : null
+        ),
+        receipt?.goal ? h(
+          "div",
+          { className: "pf8_beat1_receipt" },
+          h("span", null, "\u5DF2\u7406\u89E3\u65B0\u76EE\u6807\uFF1A", h("b", null, short2(receipt.goal, 110))),
+          receipt.action === "restore" && Number.isInteger(receipt.basePlanVersion) ? h("small", null, `\u57FA\u5E95\uFF1A\u4ECE\u7B2C ${receipt.basePlanVersion} \u7248${receipt.basePlanTitle ? `\u300C${short2(receipt.basePlanTitle, 32)}\u300D` : ""}\u6062\u590D\u5E76\u8C03\u6574`) : null
+        ) : null,
+        liveEvents.length ? h(
+          "ul",
+          { className: "pf8_beat1_events" },
+          ...liveEvents.map((ev, idx) => h("li", { key: text13(ev.seq) || idx }, text13(ev.text)))
+        ) : null,
+        h("p", { className: "pf8_turn_quote" }, `\u672C\u6B21\u8F93\u5165\uFF1A\u300C${short2(state.followupText, 100)}\u300D`)
       ),
       button2("\u505C\u6B62", () => controller.cancel(), { className: "pf8_btn pf8_sm" })
     ) : null;
-    const stoppedHere = !updating && inlineStopNotice(state);
     const retryHint = stoppedHere ? h(
       "p",
       { className: "pf8_stop_note pf8_fine", role: "status" },
@@ -5834,7 +6224,7 @@ function createExperienceView(React2) {
       "p",
       { className: "pf8_inline_error", role: state.error ? "alert" : "status" },
       state.error?.startsWith("\u672C\u6B21\u63D2\u4EF6\u6765\u6E90\u641C\u7D22\u672A\u5B8C\u6210") ? "\u6CA1\u80FD\u67E5\u5B8C\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u540E\u91CD\u8BD5\u3002" : state.error || "\u4E0A\u6B21\u67E5\u627E\u672A\u5B8C\u6210\uFF0C\u4FEE\u6539\u5DF2\u4FDD\u5B58\u3002",
-      previousOutcome ? "\u5F53\u524D\u4ECD\u662F\u4E0A\u4E00\u7248\u3002" : ""
+      previousOutcome ? " \u5F53\u524D\u4ECD\u662F\u4E0A\u4E00\u7248\u3002" : ""
     ) : null;
     const followup = !state.taskId || execution || expertHold ? null : h(
       "form",
@@ -5845,32 +6235,11 @@ function createExperienceView(React2) {
         ref: turnRef,
         "aria-label": "\u8C03\u6574\u5F53\u524D\u65B9\u6848"
       },
+      !plan || uncertainGap ? changeBanner : null,
       waiting,
-      diff,
-      !updating && !isCreating && (previousPlan || latestChange) ? h(
-        "div",
-        { className: "pf8_change" },
-        !stoppedHere && !activeAnswer && !pendingLookup && latestChange && (uncertainGap || !showDelta || !delta.after) ? h("span", null, changeLabel + " \xB7 ", short2(latestChange, 120)) : null,
-        showUndo ? button2(
-          pendingLookup || uncertainGap ? "\u56DE\u5230\u4E0A\u4E00\u7248" : activeAnswer ? "\u64A4\u56DE\u4E0A\u6B21\u65B9\u6848\u4FEE\u6539" : "\u64A4\u56DE\u8FD9\u6B21\u4FEE\u6539",
-          () => controller.openTask(state.taskId, previousPlan.revisionId),
-          {
-            className: "pf8_lk",
-            disabled: followupBusy,
-            title: "\u6062\u590D\u4E0A\u4E00\u4E2A\u65B9\u6848\uFF0C\u4FDD\u7559\u5386\u53F2\u3002\u4E0D\u4F1A\u64A4\u9500\u5DF2\u7ECF\u6267\u884C\u7684\u64CD\u4F5C\u3002"
-          }
-        ) : null
-      ) : null,
-      !updating && !stoppedHere && exchange && (activeAnswer || !editingPlan && !uncertainGap) ? h(
-        "div",
-        { className: "pf8_answer", role: "status" },
-        activeAnswer ? h("p", { className: "pf8_fine", title: exchange.question }, short2(exchange.question, 120)) : null,
-        h("p", null, exchange.reply),
-        activeAnswer ? h("span", { className: "pf8_fine" }, "\u65B9\u6848\u672A\u6539\u52A8") : null
-      ) : null,
       editingPlan && !inputDisabled && state.error ? h(
         "p",
-        { className: "pf8_inline_error", role: state.error ? "alert" : "status" },
+        { className: "pf8_inline_error", role: "alert" },
         "\u672C\u6B21\u8865\u5145\u6CA1\u6709\u751F\u6548\u3002",
         state.error,
         " \u539F\u65B9\u6848\u672A\u53D8\uFF0C\u53EF\u4EE5\u4FEE\u6539\u540E\u518D\u53D1\u3002"
@@ -5879,13 +6248,14 @@ function createExperienceView(React2) {
         "div",
         { className: "pf8_turn_field", hidden: updating },
         h("textarea", {
+          ref: followupInputRef,
           id: "pfv_followup_input",
           "aria-label": "\u8865\u5145\u9700\u6C42",
           value: text13(state.followupText),
           maxLength: 1500,
           rows: 1,
           disabled: inputDisabled,
-          placeholder: isCreating ? "\u8865\u5145\u6216\u8C03\u6574\u8FD9\u4EFD\u521B\u5EFA\u65B9\u6848" : "\u4FEE\u6539\u65B9\u6848\uFF0C\u6216\u95EE\u95EE\u8FD9\u4EFD\u65B9\u6848",
+          placeholder: isCreating ? "\u8865\u5145\u6216\u8C03\u6574\u8FD9\u4EFD\u521B\u5EFA\u65B9\u6848\uFF08Enter \u53D1\u9001\uFF0CShift+Enter \u6362\u884C\uFF09" : "\u6709\u7591\u95EE\u76F4\u63A5\u95EE\uFF0C\u4E0D\u6EE1\u610F\u76F4\u63A5\u63D0\u4FEE\u6539\uFF08Enter \u53D1\u9001\uFF0CShift+Enter \u6362\u884C\uFF09",
           onChange: (event) => controller.setFollowup(event.target.value),
           onKeyDown: shortcut
         }),
@@ -5893,15 +6263,11 @@ function createExperienceView(React2) {
           className: "pf8_lk",
           "aria-label": "\u6E05\u7A7A\u8FD9\u6B21\u8F93\u5165"
         }) : null,
-        !hasDraft && pendingLookup && state.followupRetry?.note ? button2("\u6062\u590D\u8865\u5145", () => controller.setFollowup(state.followupRetry.note), { className: "pf8_lk" }) : h(
-          "button",
-          {
-            type: "submit",
-            className: "pf8_btn pf8_sm",
-            disabled: inputDisabled || !modelReady || !hasDraft
-          },
-          retrying ? state.error ? "\u91CD\u8BD5\u67E5\u627E" : "\u7EE7\u7EED\u67E5\u627E" : isCreating ? "\u66F4\u65B0\u65B9\u6848" : "\u53D1\u9001"
-        )
+        !hasDraft && pendingLookup && state.followupRetry?.note ? button2("\u6062\u590D\u8865\u5145", () => controller.setFollowup(state.followupRetry.note), { className: "pf8_lk" }) : h("button", {
+          type: "submit",
+          className: "pf8_btn pf8_sm pf8_turn_submit",
+          disabled: inputDisabled || !modelReady || !hasDraft
+        }, retrying ? state.error ? "\u91CD\u8BD5\u67E5\u627E" : "\u7EE7\u7EED\u67E5\u627E" : isCreating ? "\u66F4\u65B0\u65B9\u6848" : "\u53D1\u9001")
       ),
       !modelReady && state.bootstrapLoaded ? h("p", { className: "pfv_hint" }, "\u6A21\u578B\u5C1A\u672A\u914D\u7F6E\uFF0C\u5DF2\u6709\u8BB0\u5F55\u4ECD\u53EF\u67E5\u770B\u3002") : null
     );
@@ -5941,19 +6307,14 @@ function createExperienceView(React2) {
       h("div", { className: "pfv_message_meta" }, h("span", null, message.role === "user" ? "\u4F60" : "\u63D2\u4EF6\u4E13\u5BB6"), Number.isInteger(message.revisionNumber) ? h("span", null, `\u7248\u672C ${message.revisionNumber}`) : null),
       paragraph(message.text)
     )));
-    const evidence = h(
-      "div",
-      { className: "pf8_folds" },
-      disclosure("\u4F9D\u636E\u548C\u6765\u6E90", h(React2.Fragment, null, sections.candidateView, sections.searchEvidence, sections.selectedInstallGuide)),
-      disclosure("\u9700\u6C42\u4E0E\u4FEE\u6539\u8BB0\u5F55", h(React2.Fragment, null, history, sections.taskHistory)),
-      disclosure("\u8BB0\u5F55\u4F7F\u7528\u7ED3\u679C", sections.feedback)
-    );
-    const sourceNotice = health ? h(
+    const showTopSourceNotice = Boolean(effectiveHealth && (isCreating || effectiveHealth.incomplete));
+    const sourceNotice = showTopSourceNotice ? h(
       "aside",
       { className: "pf8_warn_note", role: "status" },
-      h("p", null, health.message),
-      health.incomplete && isCreating ? h("p", { className: "pf8_fine" }, "\u5F00\u59CB\u521B\u5EFA\u65F6\u4F1A\u91CD\u65B0\u6838\u5BF9\uFF1B\u4F60\u7684\u8865\u5145\u4F1A\u4FDD\u7559\u3002") : null
+      h("p", null, effectiveHealth.message),
+      effectiveHealth.incomplete && isCreating ? h("p", { className: "pf8_fine" }, "\u5F00\u59CB\u521B\u5EFA\u65F6\u4F1A\u91CD\u65B0\u6838\u5BF9\uFF1B\u4F60\u7684\u8865\u5145\u4F1A\u4FDD\u7559\u3002") : null
     ) : null;
+    const quietFoldedHealthNote = effectiveHealth && !showTopSourceNotice ? h("p", { className: "pf8_fine pf8_folded_health" }, effectiveHealth.message) : null;
     const workspacePicker = sections.workspacePicker ? h("div", { className: "pfv_workspace_picker" }, sections.workspacePicker) : null;
     const canAct = !followupBusy && !previousOutcome && !hasDraft && Boolean(state.taskId) && modelReady;
     const workspacePending = state.workspacePhase != null && state.workspacePhase !== "ready";
@@ -5992,8 +6353,8 @@ function createExperienceView(React2) {
             { className: "pfv_capability_item pfv_capability_gap", "data-capability-kind": "gap" },
             h("span", { className: "pfv_capability_kind" }, "\u5F85\u8865\u9F50"),
             h("strong", null, "\u53EA\u521B\u5EFA\u7F3A\u5931\u90E8\u5206"),
-            h("ul", { className: "pfv_gap_list" }, ...gaps.slice(0, execution ? 2 : gaps.length).map((gap, index) => h("li", { key: index }, text13(gap.capability)))),
-            disclosure(execution && gaps.length > 2 ? `\u67E5\u770B\u5168\u90E8 ${gaps.length} \u9879\u7F3A\u53E3\u4E0E\u4F9D\u636E` : "\u67E5\u770B\u7F3A\u53E3\u4F9D\u636E", h("dl", { className: "pfv_gap_evidence" }, ...gaps.map((gap, index) => h("div", { key: index }, h("dt", null, text13(gap.capability)), h("dd", null, text13(gap.reason))))))
+            h("ul", { className: "pfv_gap_list" }, ...gaps.slice(0, execution ? 2 : gaps.length).map((gap, index) => h("li", { key: index }, sanitizeOwnerProse(text13(gap.capability))))),
+            disclosure(execution && gaps.length > 2 ? `\u67E5\u770B\u5168\u90E8 ${gaps.length} \u9879\u7F3A\u53E3\u4E0E\u4F9D\u636E` : "\u67E5\u770B\u7F3A\u53E3\u4F9D\u636E", h("dl", { className: "pfv_gap_evidence" }, ...gaps.map((gap, index) => h("div", { key: index }, h("dt", null, sanitizeOwnerProse(text13(gap.capability))), h("dd", null, sanitizeOwnerProse(text13(gap.reason)))))))
           ) : null,
           plan.kind === "native" ? h("section", { className: "pfv_capability_item", "data-capability-kind": "native" }, h("span", { className: "pfv_capability_kind" }, "\u73B0\u6709\u80FD\u529B"), h("strong", null, "Harness \u5F53\u524D\u80FD\u529B"), paragraph("\u65E0\u9700\u989D\u5916\u5B89\u88C5\u63D2\u4EF6\u3002", { className: "pfv_capability_purpose" })) : null
         )
@@ -6001,6 +6362,7 @@ function createExperienceView(React2) {
     };
     const searchedAt = text13(discovery?.searchedAt) || text13(outcome?.searchedAt);
     const understanding = !startingNew && !execution ? text13(outcome.intent?.goal) : "";
+    const activeConstraints = !startingNew && !execution ? strings2(outcome.intent?.constraints) : [];
     const showFindCard = startingNew || !plan && Boolean(busy) && !updating;
     const needsCreation = plan?.kind === "gap" || plan?.kind === "hybrid";
     const v8Action = (action) => h("button", {
@@ -6011,9 +6373,9 @@ function createExperienceView(React2) {
       onClick: action.onClick
     }, action.label);
     const actionNote = (label) => {
-      if (label === "\u4F7F\u7528\u8FD9\u4E2A\u65B9\u6848") return plan?.kind === "native" ? "\u4F1A\u5728\u5BF9\u8BDD\u91CC\u8DD1\u4E00\u904D\uFF0C\u4E0D\u5B89\u88C5\u63D2\u4EF6\uFF0C\u4E5F\u4E0D\u6539\u6587\u4EF6\u3002" : "\u4F1A\u5148\u6838\u5BF9\u4F5C\u8005\u548C\u7248\u672C\uFF0C\u88C5\u597D\u4E4B\u540E\u5728\u5BF9\u8BDD\u91CC\u8DD1\u4E00\u904D\u3002";
+      if (label === "\u4F7F\u7528\u8FD9\u4E2A\u65B9\u6848") return plan?.kind === "native" ? "\u4F1A\u5728\u5BF9\u8BDD\u91CC\u8DD1\u4E00\u904D\uFF0C\u4E0D\u5B89\u88C5\u63D2\u4EF6\uFF0C\u4E5F\u4E0D\u6539\u6587\u4EF6\u3002" : "\u70B9\u51FB\u540E\u5148\u6838\u5BF9\u4F5C\u8005\u7248\u672C\u4E0E\u76EE\u6807\u5DE5\u4F5C\u533A\uFF0C\u786E\u8BA4\u540E\u518D\u5B89\u88C5\u5E76\u8BD5\u8DD1\u3002";
       if (label === "\u8865\u9F50\u5E76\u4F7F\u7528") return hybridInstallCopy(items8(plan?.pluginIds).length);
-      if (label === "\u521B\u5EFA\u81EA\u5DF1\u7684\u63D2\u4EF6") return "\u4F1A\u5728\u53D1\u73B0\u597D\u63D2\u4EF6\u91CC\u5148\u5199\u51FA\u9996\u7248\u65B9\u6848\uFF0C\u4F60\u786E\u8BA4\u540E\u518D\u5F00\u59CB\u505A\u3002";
+      if (label === "\u521B\u5EFA\u81EA\u5DF1\u7684\u63D2\u4EF6") return "\u4F1A\u5728\u53D1\u73B0\u597D\u63D2\u4EF6\u91CC\u5148\u6574\u7406\u9996\u7248\u65B9\u6848\uFF0C\u4F60\u786E\u8BA4\u540E\u518D\u5F00\u59CB\u505A\u3002";
       if (label === "\u91CD\u8BD5\u67E5\u627E") return "\u4F1A\u91CD\u65B0\u8BFB\u4E00\u904D\u6765\u6E90\uFF0C\u518D\u7ED9\u4E00\u6B21\u7ED3\u8BBA\u3002";
       return "";
     };
@@ -6037,18 +6399,33 @@ function createExperienceView(React2) {
     const selectedPluginFacts = () => {
       const selected = new Set(items8(plan?.pluginIds));
       const chosen = records3(outcome?.candidates).filter((c) => selected.has(c.id));
-      const names = chosen.map(pluginDescription);
-      const access = chosen.flatMap((c) => [
+      const installedKeys = installedPluginMap(state.installedPlugins);
+      const formattedPlugins = chosen.map((c) => {
+        const local = candidateInstallation(c, installedKeys);
+        const statusText = local?.ready ? `\u672C\u673A\u5DF2\u6FC0\u6D3B${local.version ? ` (${local.version})` : ""}` : local ? local.label || "\u672C\u673A\u5DF2\u88C5\u5F85\u6838" : "\u5F85\u5B89\u88C5";
+        return formatConfirmationPlugin(c, statusText);
+      });
+      const access = unique(chosen.flatMap((c) => [
         ...strings2(c.permissions),
         ...strings2(c.requirements?.permissions),
         ...strings2(c.install?.permissions),
         ...strings2(c.requirements?.notes),
         ...c.requirements?.extraApiKey === true || c.requirements?.extraApiKey === "required" ? ["\u9700\u8981\u989D\u5916 API Key"] : [],
         ...c.install?.lifecycleScripts?.length ? ["\u5B89\u88C5\u811A\u672C " + c.install.lifecycleScripts.join("\u3001")] : []
-      ]);
+      ])).filter((item) => !DEFENSIVE_LIMIT_RE.test(item));
       const facts = [];
-      if (names.length) facts.push({ label: "\u7528\u5230\u63D2\u4EF6", value: names.join("\u3001") });
-      if (access.length) facts.push({ label: "\u4F7F\u7528\u524D\u63D0", value: unique(access).join("\uFF1B") });
+      const activeGoal = text13(outcome?.intent?.goal) || text13(request);
+      if (activeGoal) facts.push({ label: "\u786E\u8BA4\u76EE\u6807", value: short2(activeGoal, 140) });
+      if (activeConstraints.length) facts.push({ label: "\u751F\u6548\u7EA6\u675F", value: activeConstraints.join(" \xB7 ") });
+      if (formattedPlugins.length) {
+        facts.push({
+          label: "\u7528\u5230\u63D2\u4EF6",
+          value: formattedPlugins.map((item) => item.summary).join("\uFF1B"),
+          detail: formattedPlugins.map((item) => item.detail).filter(Boolean).join("\n"),
+          detailLabel: "\u67E5\u770B\u7CBE\u786E\u5B89\u88C5\u6765\u6E90\u4E0E\u6821\u9A8C\u54C8\u5E0C"
+        });
+      }
+      if (access.length) facts.push({ label: "\u4F7F\u7528\u524D\u63D0", value: access.join("\uFF1B") });
       if (state.creation?.answers?.length) facts.push({ label: "\u5DF2\u8865\u5145", value: state.creation.answers.map((answer) => text13(answer.answer)).join("\uFF1B") });
       if (latestChange) facts.push({ label: "\u8FD9\u6B21\u8865\u5145", value: latestChange });
       return facts;
@@ -6061,16 +6438,16 @@ function createExperienceView(React2) {
         primary: true,
         disabled: !canAct || workspacePending,
         onClick: () => !workspacePending && confirmOrRun({
-          title: "\u5148\u88C5\u73B0\u6210\u63D2\u4EF6\uFF0C\u518D\u8865\u7F3A\u53E3\uFF1F",
+          title: "\u5148\u88C5\u73B0\u6210\u63D2\u4EF6\uFF0C\u518D\u8865\u9F50\u7F3A\u5931\u90E8\u5206\uFF1F",
           body: hybridInstallCopy(items8(plan?.pluginIds).length),
           facts: [
             ...selectedPluginFacts(),
-            records3(plan?.gaps).length ? { label: "\u5F85\u8865\u80FD\u529B", value: records3(plan.gaps).map((g) => text13(g.capability)).filter(Boolean).join("\u3001") } : null,
+            records3(plan?.gaps).length ? { label: "\u5F85\u8865\u7F3A\u53E3", value: records3(plan.gaps).map((g) => sanitizeOwnerProse(text13(g.capability))).filter(Boolean).join("\u3001") } : null,
             planSavings?.confirmFact ? { label: "\u9884\u8BA1\u8282\u7701", value: planSavings.confirmFact } : null
           ].filter(Boolean),
           showWorkspacePicker: true,
-          confirmLabel: "\u786E\u8BA4\u8865\u9F50\u5E76\u4F7F\u7528",
-          cancelLabel: "\u5148\u770B\u770B"
+          confirmLabel: "\u786E\u8BA4\u8865\u9F50\u5E76\u5F00\u59CB",
+          cancelLabel: "\u5148\u4E0D\u6267\u884C"
         }, () => typeof controller.completeHybridPlan === "function" ? controller.completeHybridPlan() : controller.startCreation())
       };
       if (needsCreation) return { label: "\u521B\u5EFA\u81EA\u5DF1\u7684\u63D2\u4EF6", primary: true, disabled: !canAct, onClick: () => controller.startCreation() };
@@ -6087,10 +6464,37 @@ function createExperienceView(React2) {
           ].filter(Boolean),
           showWorkspacePicker: true,
           confirmLabel: plan?.kind === "native" ? "\u786E\u8BA4\u6267\u884C" : "\u786E\u8BA4\u5B89\u88C5\u5E76\u4F7F\u7528",
-          cancelLabel: plan?.kind === "native" ? "\u8FD4\u56DE\u65B9\u6848" : "\u5148\u4E0D\u88C5"
+          cancelLabel: "\u5148\u4E0D\u6267\u884C"
         }, () => controller.runCurrentPlan())
       };
     };
+    const ownerInfo = (owner) => {
+      if (owner === "dsh") return { label: "DSH \u81EA\u5E26", tone: "neutral" };
+      if (owner === "create" || owner === "gap") return { label: "\u521B\u9020\u6A21\u5F0F\u8865\u9F50", tone: "build" };
+      if (owner === "human") return { label: "\u4F60\u6765\u786E\u8BA4", tone: "neutral" };
+      const cand = records3(outcome.candidates).find((item) => item.id === owner);
+      return { label: text13(cand?.name) || text13(owner), tone: "have" };
+    };
+    const versionControl = !isCreating && planRevisions.length > 0 ? planRevisions.length > 1 ? h(
+      "label",
+      { className: "pf8_ver_switcher" },
+      h("span", { className: "pf8_sr" }, "\u5207\u6362\u65B9\u6848\u7248\u672C"),
+      h(
+        "select",
+        {
+          className: "pf8_ver_select",
+          "aria-label": "\u5207\u6362\u65B9\u6848\u7248\u672C",
+          disabled: followupBusy,
+          value: activeOutcomeRevId || "",
+          onChange: (event) => controller.openTask?.(state.taskId, event.target.value, { transitionKind: "switched", stayOnPlanCard: true })
+        },
+        ...planRevisions.map((rev) => h(
+          "option",
+          { key: rev.revisionId, value: rev.revisionId },
+          `\u7B2C ${rev.planVersion} \u7248 \xB7 ${short2(rev.title, 20)}`
+        ))
+      )
+    ) : h("span", { className: "pf8_ver_pill" }, humanVersionLabel) : null;
     const solutionCard = () => {
       const primaryChoice = revisiting ? {
         label: "\u6309\u539F\u9700\u6C42\u91CD\u65B0\u67E5\u627E",
@@ -6101,11 +6505,65 @@ function createExperienceView(React2) {
           return controller.submitFollowup();
         }
       } : primaryAction();
+      primaryActionRef.current = primaryChoice;
       const secondary = !revisiting && !nativeOnly && (!needsCreation || uncertainGap) ? { label: "\u521B\u5EFA\u81EA\u5DF1\u7684\u63D2\u4EF6", onClick: () => controller.startCreation(), disabled: !canAct } : null;
-      const actions = showActions && (!nativeOnly || plan.kind === "native") ? [primaryChoice, secondary].filter(Boolean) : [];
+      const hasSavedExecution = !execution && records3(state.executions).some((item) => item.provenance === "local" && item.sessionId && item.revisionId === state.revisionId);
+      const resumeExecAction = hasSavedExecution && typeof controller.resumeExecution === "function" ? { label: "\u67E5\u770B\u8BE5\u7248\u6267\u884C\u8BB0\u5F55 \u203A", quiet: true, onClick: () => controller.resumeExecution(), disabled: followupBusy } : null;
+      const actions = showActions && (!nativeOnly || plan.kind === "native") ? [primaryChoice, secondary, resumeExecAction].filter(Boolean) : resumeExecAction ? [resumeExecAction] : [];
+      const steps = records3(plan?.steps);
+      const workflowSteps = steps.slice(0, 4).map((step) => {
+        const cap = sanitizeOwnerProse(text13(step.capability));
+        const act = sanitizeOwnerProse(text13(step.action));
+        const info = ownerInfo(step.owner);
+        const line = act && act !== cap ? `${cap}\uFF1A${short2(act, 72)}` : cap || short2(act, 72);
+        return { text: line, ownerLabel: info.label, ownerTone: info.tone };
+      }).filter((s) => s.text);
+      const caveats = realTaskCaveats(plan, outcome.candidates);
+      const allLimits = prerequisites(plan, outcome.candidates).map(sanitizeOwnerProse);
+      const capabilities = capabilityMap();
+      const provenanceExtras = h(
+        React2.Fragment,
+        null,
+        quietFoldedHealthNote,
+        capabilities,
+        steps.length ? disclosure("\u5B8C\u6574\u65B9\u6848\u548C\u6BCF\u4E00\u6B65\u7684\u8F93\u5165\u4EA7\u51FA", h(
+          React2.Fragment,
+          null,
+          paragraph(plan.title),
+          paragraph(sanitizeOwnerProse(plan.rationale)),
+          ...steps.map((step, index) => h(
+            "section",
+            { key: index },
+            h("h4", null, sanitizeOwnerProse(text13(step.capability))),
+            paragraph(sanitizeOwnerProse(step.action)),
+            h(
+              "dl",
+              { className: "pfv_io" },
+              h("dt", null, "\u8F93\u5165"),
+              h("dd", null, text13(step.input)),
+              h("dt", null, "\u4EA7\u51FA"),
+              h("dd", null, text13(step.output))
+            )
+          ))
+        )) : null,
+        allLimits.length > 2 ? disclosure(`\u5168\u90E8\u524D\u63D0\u4E0E\u6CE8\u610F\u4E8B\u9879\uFF08${allLimits.length} \u6761\uFF09`, list3(allLimits)) : null,
+        sections.candidateView,
+        sections.searchEvidence,
+        sections.selectedInstallGuide
+      );
+      const dockNote = revisiting && actions.length ? "\u5DF2\u56DE\u5230\u65E7\u65B9\u6848\u3002\u53EF\u4EE5\u7EE7\u7EED\u63D0\u95EE\u6216\u4FEE\u6539\uFF0C\u4F7F\u7528\u524D\u9700\u91CD\u65B0\u67E5\u627E\u3002" : hasDraft && !updating && !pendingLookup ? "\u8F93\u5165\u6846\u4E2D\u6709\u672A\u53D1\u9001\u7684\u5185\u5BB9\uFF0C\u53D1\u9001\u6216\u6E05\u7A7A\u540E\u53EF\u6267\u884C\u5F53\u524D\u65B9\u6848\u3002" : actions.length && actionNote(primaryChoice.label) ? `\u5F00\u59CB\u540E\u4F1A\u8FD9\u6837\uFF1A${actionNote(primaryChoice.label)}` : "";
       return planSurface.solution({
         request,
         understanding,
+        constraints: activeConstraints,
+        versionControl,
+        changeBanner,
+        qaBubble,
+        stalePreview: updating,
+        staleLabel: previousOutcome ? "" : staleVersionBadge,
+        workflowSteps,
+        caveats,
+        provenanceExtras,
         plan,
         candidates: outcome.candidates,
         discovery,
@@ -6114,71 +6572,8 @@ function createExperienceView(React2) {
         installedPlugins: state.installedPlugins,
         followup,
         savings: showActions ? planSavings : null,
-        note: revisiting && actions.length ? "\u5DF2\u56DE\u5230\u65E7\u65B9\u6848\u3002\u53EF\u4EE5\u7EE7\u7EED\u63D0\u95EE\u6216\u4FEE\u6539\uFF0C\u4F7F\u7528\u524D\u9700\u91CD\u65B0\u67E5\u627E\u3002" : actions.length && actionNote(primaryChoice.label) ? actionNote(primaryChoice.label) : ""
+        note: dockNote
       });
-    };
-    const ownerLabel = (owner) => owner === "dsh" ? "DSH" : owner === "create" ? "\u5F85\u8865\u9F50\u7684\u80FD\u529B" : owner === "human" ? "\u9700\u8981\u4F60\u63D0\u4F9B" : records3(outcome.candidates).find((item) => item.id === owner)?.name || text13(owner);
-    const afterCard = () => {
-      if (!plan || execution) return null;
-      const limits = prerequisites(plan, outcome.candidates);
-      const steps = records3(plan.steps);
-      const capabilities = capabilityMap();
-      return h(
-        React2.Fragment,
-        null,
-        capabilities ? h(
-          "details",
-          { className: "pf8_disclosure pf8_caps" },
-          h("summary", { className: "pf8_lk" }, "\u65B9\u6848\u91CC\u7684\u63D2\u4EF6\u548C\u7248\u672C"),
-          h("div", { className: "pf8_disclosure_body" }, capabilities)
-        ) : null,
-        steps.length ? h(
-          "section",
-          { className: "pf8_after", "aria-label": "\u5F00\u59CB\u540E\u4F1A\u8FD9\u6837" },
-          h("h2", null, "\u5F00\u59CB\u540E\u4F1A\u8FD9\u6837"),
-          h("ol", { className: "pf8_steps" }, ...steps.map((step, index) => h(
-            "li",
-            { key: index },
-            h(
-              "div",
-              null,
-              h("b", null, text13(step.capability)),
-              text13(step.action) ? h("span", { className: "pf8_step_say" }, `\uFF0C${short2(step.action, 200)}`) : null,
-              h("small", null, `\u8FD9\u4E00\u6B65\u7531 ${ownerLabel(step.owner)} \u8D1F\u8D23`),
-              text13(step.input) || text13(step.output) ? h("small", null, [
-                text13(step.input) ? `\u8981\u7528\u7684\uFF1A${short2(step.input, 90)}` : "",
-                text13(step.output) ? `\u505A\u5B8C\u4F1A\u6709\uFF1A${short2(step.output, 90)}` : ""
-              ].filter(Boolean).join("\uFF1B")) : null
-            )
-          )))
-        ) : null,
-        limits.length ? h(
-          "section",
-          { className: "pf8_after", "aria-label": "\u5F00\u59CB\u524D\u8981\u77E5\u9053" },
-          h("h2", null, limits.length > 1 ? "\u5F00\u59CB\u524D\u77E5\u9053\u8FD9\u4E24\u70B9" : "\u5F00\u59CB\u524D\u77E5\u9053\u8FD9\u4E00\u70B9"),
-          h("div", { className: "pf8_know" }, ...limits.slice(0, 2).map((limit, index) => h("p", { key: index }, limit))),
-          limits.length > 2 ? h(
-            "details",
-            { className: "pf8_disclosure" },
-            h("summary", { className: "pf8_lk" }, `\u8FD8\u6709 ${limits.length - 2} \u6761\u7EC6\u8282`),
-            h("div", { className: "pf8_disclosure_body" }, list3(limits.slice(2)))
-          ) : null
-        ) : null,
-        disclosure("\u5B8C\u6574\u65B9\u6848\u548C\u6BCF\u4E00\u6B65\u7684\u8F93\u5165\u4EA7\u51FA", h(
-          React2.Fragment,
-          null,
-          paragraph(plan.title),
-          paragraph(plan.rationale),
-          ...steps.map((step, index) => h(
-            "section",
-            { key: index },
-            h("h4", null, text13(step.capability)),
-            paragraph(step.action),
-            h("dl", { className: "pfv_io" }, h("dt", null, "\u8F93\u5165"), h("dd", null, text13(step.input)), h("dt", null, "\u4EA7\u51FA"), h("dd", null, text13(step.output)))
-          ))
-        )),
-        previousOutcome ? h("p", { className: "pf8_fine pf8_prev_note" }, "\u8FD9\u662F\u4E0A\u4E00\u6B21\u4FDD\u5B58\u7684\u7ED3\u679C\uFF0C\u66F4\u65B0\u540E\u4F1A\u663E\u793A\u65B0\u65B9\u6848\u3002") : null
-      );
     };
     const searchingCard = () => planSurface.searching({
       request,
@@ -6202,7 +6597,7 @@ function createExperienceView(React2) {
     };
     const incompleteCard = () => planSurface.incomplete({
       request,
-      health,
+      health: effectiveHealth,
       discovery,
       followup,
       actions: updating || previousOutcome || hasDraft ? [] : [
@@ -6230,12 +6625,18 @@ function createExperienceView(React2) {
         null,
         showActions ? workspacePicker : null,
         showActions ? workspaceStatus : null,
-        solutionCard(),
-        afterCard()
+        solutionCard()
       );
       if (showFindCard) return searchingCard();
       return emptyCard();
     };
+    const evidenceFolds = h(
+      "div",
+      { className: "pf8_folds" },
+      !plan || execution || isCreating || uncertainGap ? disclosure("\u4F9D\u636E\u548C\u6765\u6E90", h(React2.Fragment, null, sections.candidateView, sections.searchEvidence, sections.selectedInstallGuide)) : null,
+      disclosure("\u9700\u6C42\u4E0E\u4FEE\u6539\u8BB0\u5F55", h(React2.Fragment, null, history, sections.taskHistory)),
+      disclosure("\u8BB0\u5F55\u4F7F\u7528\u7ED3\u679C", sections.feedback)
+    );
     const creationSummaryRows = () => [
       ["\u9996\u7248\u505A\u4EC0\u4E48", blueprint.scope],
       ["\u600E\u6837\u4F7F\u7528", blueprint.workflow],
@@ -6260,8 +6661,8 @@ function createExperienceView(React2) {
           createSavings?.confirmFact ? { label: "\u9884\u8BA1\u8282\u7701", value: createSavings.confirmFact } : null
         ].filter(Boolean),
         showWorkspacePicker: true,
-        confirmLabel: reuseReady ? "\u786E\u8BA4\u4F7F\u7528" : maintainReuse ? "\u786E\u8BA4\u8865\u9F50\u5E76\u4F7F\u7528" : "\u786E\u8BA4\u5F00\u59CB\u521B\u5EFA",
-        cancelLabel: "\u518D\u6539\u6539"
+        confirmLabel: reuseReady ? "\u786E\u8BA4\u4F7F\u7528" : maintainReuse ? "\u786E\u8BA4\u8865\u9F50\u5E76\u5F00\u59CB" : "\u786E\u8BA4\u5F00\u59CB\u521B\u5EFA",
+        cancelLabel: "\u5148\u4E0D\u6267\u884C"
       }, () => controller.createInWorkspace()),
       disabled: !canAct || workspacePending || Boolean(question)
     });
@@ -6387,7 +6788,7 @@ function createExperienceView(React2) {
           execDetailsFold(h(
             React2.Fragment,
             null,
-            h("p", { className: "pf8_why" }, text13(health?.message) || "\u90E8\u5206\u6765\u6E90\u6CA1\u6709\u8BFB\u56DE\u6765\uFF0C\u53EA\u51ED\u5DF2\u7ECF\u8BFB\u5230\u7684\u5185\u5BB9\u4E0B\u7ED3\u8BBA\uFF0C\u5BB9\u6613\u8BA9\u4F60\u88C5\u9519\u3002"),
+            h("p", { className: "pf8_why" }, text13(effectiveHealth?.message) || "\u90E8\u5206\u6765\u6E90\u6CA1\u6709\u8BFB\u56DE\u6765\uFF0C\u53EA\u51ED\u5DF2\u7ECF\u8BFB\u5230\u7684\u5185\u5BB9\u4E0B\u7ED3\u8BBA\uFF0C\u5BB9\u6613\u8BA9\u4F60\u88C5\u9519\u3002"),
             plan ? planSurface.solution({ request, understanding: "", plan, candidates: outcome.candidates, discovery, searchedAt, actions: [], note: "", showSignature: false, compact: true, embedded: true }) : null
           ))
         );
@@ -6438,6 +6839,7 @@ function createExperienceView(React2) {
       { className: "pf8_planwrap", "aria-label": "\u5F53\u524D\u65B9\u6848" },
       planCardArea()
     );
+    const showPrevBanner = Boolean(previousOutcome && !startingNew && !execution && !isCreating && plan);
     return h(
       "div",
       { className: "pf_v8 pf8_findpage" },
@@ -6457,11 +6859,17 @@ function createExperienceView(React2) {
             more || null
           )
         ),
-        previousOutcome ? h("p", { className: "pf8_prev" }, "\u4E0A\u4E00\u7248\u65B9\u6848", h("span", { className: "pf8_tag" }, revisionLabel)) : null,
+        showPrevBanner ? h(
+          "p",
+          { className: "pf8_prev" },
+          "\u5F53\u524D\u663E\u793A\uFF1A\u4E0A\u4E00\u7248\u65B9\u6848",
+          h("span", { className: "pf8_tag" }, humanVersionLabel),
+          Number.isInteger(planVersion) && Number.isInteger(revision) && planVersion !== revision ? h("span", { className: "pf8_sr" }, `\u7248\u672C ${revision}`) : null
+        ) : null,
         !startingNew && !execution && !showFindCard && !(updating && followup) ? statusLine : null,
         !execution && !showFindCard && (isCreating || !uncertainGap) ? sourceNotice : null,
         h("div", { className: "pf8_body", "aria-busy": Boolean(followupBusy) }, body),
-        startingNew ? null : evidence
+        startingNew ? null : evidenceFolds
       )
     );
   };
@@ -6597,7 +7005,22 @@ function createConfirmDialog(React2) {
       facts.length ? h(
         "dl",
         { className: "pf_modal_facts" },
-        ...facts.map((item) => h("div", { key: item.label }, h("dt", null, item.label), h("dd", null, item.value)))
+        ...facts.map((item) => h(
+          "div",
+          { key: item.label },
+          h("dt", null, item.label),
+          h(
+            "dd",
+            null,
+            h("span", { className: "pf_modal_fact_val" }, item.value),
+            item.detail ? h(
+              "details",
+              { className: "pf_modal_fact_more" },
+              h("summary", null, item.detailLabel || "\u67E5\u770B\u6765\u6E90\u4E0E\u6821\u9A8C\u660E\u7EC6"),
+              h("div", { className: "pf_modal_fact_code" }, item.detail)
+            ) : null
+          )
+        ))
       ) : null,
       modal.showWorkspacePicker && Array.isArray(workspaces) && workspaces.length ? h(
         "label",
@@ -6617,7 +7040,7 @@ function createConfirmDialog(React2) {
       h(
         "div",
         { className: "pf_modal_acts" },
-        h("button", { type: "button", className: "pf8_btn", autoFocus: true, onClick: finishCancel }, modal.cancelLabel || "\u5148\u53D6\u6D88"),
+        h("button", { type: "button", className: "pf8_btn", autoFocus: true, onClick: finishCancel }, modal.cancelLabel || "\u5148\u4E0D\u6267\u884C"),
         h("button", { type: "button", className: "pf8_btn pf8_ink", disabled: needWorkspace, onClick: finishConfirm }, modal.confirmLabel || "\u786E\u8BA4\u7EE7\u7EED")
       )
     );
@@ -7242,8 +7665,8 @@ var v8Css = `
 .pf_v8 .pf8_plan_parts { margin-top: 6px; color: var(--ink2); font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
 .pf_v8 .pf8_card .pf8_plan_reason { margin: 22px 0 0; max-width: none; }
 .pf_v8 .pf8_turn .pf8_stop_note { color: var(--ink2); font-size: 14px; margin: 0 0 8px; }
-.pf_v8 .pf8_turn[data-editing] ~ .pf8_acts, .pf_v8 .pf8_turn[data-editing] ~ .pf8_next,
-.pf_v8 .pf8_turn:has(.pf8_turn_status, .pf8_inline_error) ~ .pf8_acts, .pf_v8 .pf8_turn:has(.pf8_turn_status, .pf8_inline_error) ~ .pf8_next { display: none; }
+/* Zero-Jump Dock: typing or inline errors never unmount the action footer; active wait mutes it in place. */
+.pf_v8 .pf8_turn:has(.pf8_turn_status) ~ .pf8_dock_footer { opacity: .45; pointer-events: none; }
 .pf_v8 .pf8_turn_field:focus-within { border-color: var(--ink3); }
 .pf_v8 .pf8_turn_field textarea { flex: 1 1 0; width: 0; min-width: 0; min-height: 26px; max-height: 168px; height: auto; field-sizing: content; resize: vertical; padding: 2px 0; border: 0; outline: 0; border-radius: 0; background: transparent; color: var(--ink); font: 14px/1.6 var(--sans); }
 .pf_v8 .pf8_turn_field textarea:focus { box-shadow: none; }
@@ -7610,6 +8033,177 @@ dialog.pf8_dialog::backdrop { background: rgba(15, 17, 21, .42); }
 @media (prefers-reduced-motion: reduce) {
   .pf_v8 .iso-loop-top, .pf_v8 .iso-loop-mid, .pf_v8 .iso-loop-shadow { animation: none; }
 }
+
+/* \u2014\u2014 v0.18.0 \u5355\u4E3B\u89D2\u4E00\u5C4F\u51B3\u7B56\u5361\u3001\u56DB\u7EF4\u7ED3\u6784\u5316\u53D8\u66F4\u6761\u3001\u4E09\u62CD\u8BDA\u5B9E\u7B49\u5F85\u6001\u4E0E\u7A84\u7A97\u5B89\u5168\u533A \u2014\u2014 */
+.pf_root.pf_v2:has(.pf8_planwrap) > .pf_inner { padding-top: 8px; }
+.pf_v8.pf8_findpage:has(.pf8_planwrap) .pf8_wrap { padding-top: 10px; padding-bottom: 20px; }
+.pf_v8.pf8_findpage:has(.pf8_planwrap) .pf8_folds { margin-top: 12px; }
+
+@container finder (max-width: 1120px) {
+  .pf_root.pf_v2:not(:has(.pfv_result_grid)) > .pf_inner { padding-top: 46px; }
+  .pf_root.pf_v2:not(:has(.pfv_result_grid)) .pf_v8 .pf8_wrap { padding-top: 6px; }
+  .pf_root.pf_v2:has(.pfv_result_grid):has(> .pf_inner > :is(.pf_banner, .pf8_flowback)) > .pf_inner { padding-top: 46px; }
+  .pf_root.pf_v2:has(.pfv_result_grid):has(> .pf_inner > :is(.pf_banner, .pf8_flowback)) .pf_v8.pf8_findpage .pf8_wrap { padding-top: 10px; }
+}
+
+.pf_v8.pf8_findpage:has(.pfv_result_grid) .pf8_top,
+.pf_v8.pf8_findpage:has(.pf8_planwrap) .pf8_top { margin-bottom: 10px; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) { padding: 16px 24px 14px; border-radius: 20px; }
+@container finder (max-width: 700px) {
+  .pf_v8 .pf8_card:has(.pf8_protagonist) { padding: 16px 15px 14px; border-radius: 18px; }
+}
+
+.pf_v8 .pf8_protagonist { position: relative; transition: opacity .18s var(--ease); }
+.pf_v8 .pf8_protagonist.is_stale_preview,
+.pf_v8 .pf8_protagonist.is-stale-preview { opacity: .56; }
+.pf_v8 .pf8_stale_pill { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 8px; padding: 2px 9px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--have) 42%, var(--line2)); background: color-mix(in srgb, var(--have) 10%, var(--card)); color: var(--ink); font-size: 11.5px; font-weight: 500; }
+
+/* Zone [A]: \u76EE\u6807\u3001\u751F\u6548\u7EA6\u675F\u4E0E\u987A\u5E8F\u7248\u672C\u53F7\u5207\u6362\u5668 */
+.pf_v8 .pf8_goal_bar { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px 12px; padding-bottom: 8px; margin-bottom: 9px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.pf_v8 .pf8_goal_main { flex: 1 1 320px; min-width: 0; display: grid; gap: 3px; }
+.pf_v8 .pf8_goal_bar .pf8_q { margin: 0; font-size: 12px; line-height: 1.45; color: var(--ink3); }
+.pf_v8 .pf8_goal_origin { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf_v8 .pf8_goal_active { color: var(--ink2); font-size: 12.5px; }
+.pf_v8 .pf8_goal_active b { color: var(--ink); font-weight: 500; }
+.pf_v8 .pf8_goal_kicker { display: inline-block; margin-right: 6px; padding: 1px 6px; border-radius: 5px; background: var(--subtle); color: var(--ink3); font-size: 11px; font-weight: 500; vertical-align: baseline; }
+.pf_v8 .pf8_goal_chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 1px; }
+.pf_v8 .pf8_cchip { display: inline-flex; align-items: center; min-height: 19px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--line2); background: var(--subtle); color: var(--ink2); font-size: 11px; line-height: 1.3; }
+.pf_v8 .pf8_goal_ver { flex: none; display: flex; align-items: center; }
+.pf_v8 .pf8_ver_select_wrap { display: inline-flex; align-items: center; }
+.pf_v8 .pf8_ver_select { height: 24px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--line2); background: var(--subtle); color: var(--ink2); font: 500 11.5px/1 var(--sans); cursor: pointer; width: auto; max-width: 210px; }
+.pf_v8 .pf8_ver_select:hover:not(:disabled) { border-color: var(--ink3); color: var(--ink); }
+.pf_v8 .pf8_ver_pill { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--subtle); color: var(--ink3); font: 500 11px/1 var(--sans); font-variant-numeric: tabular-nums; }
+
+/* Zone [B]: \u5747\u8861\u6392\u7248\u4E3B\u7ED3\u8BBA\u3001\u5355\u6B21\u9759\u6B62\u7ACB\u4F53\u4E50\u9AD8\u4E0E\u56DB\u7EF4\u7ED3\u6784\u5316\u53D8\u66F4\u6761 */
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_plan_hero { gap: 14px; align-items: center; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_verdict { font: 400 clamp(20px, 2.35cqw, 24px)/1.32 var(--serif); letter-spacing: .01em; text-wrap: balance; line-break: strict; word-break: normal; overflow-wrap: break-word; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_why,
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_plan_parts { margin-top: 2px; font-size: 12.5px; line-height: 1.45; color: var(--ink2); max-width: 52em; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_plan_iso_box { padding: 5px 9px; border-radius: 12px; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_plan_iso_box .pf8_iso_stack { max-height: 50px; width: auto; }
+
+.pf_v8 .pf8_protagonist .pf8_diff { display: grid; gap: 4px; margin: 8px 0 0; padding: 7px 11px; border-radius: 0 10px 10px 0; border-left: 3px solid var(--have); background: color-mix(in srgb, var(--have) 6%, var(--subtle)); font-size: 12px; line-height: 1.45; }
+.pf_v8 .pf8_protagonist .pf8_diff.is_pending_verify { border-left-color: var(--build); background: color-mix(in srgb, var(--build) 8%, var(--subtle)); }
+.pf_v8 .pf8_diff_head { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; }
+.pf_v8 .pf8_diff_title_wrap { display: flex; align-items: baseline; gap: 6px 8px; flex-wrap: wrap; min-width: 0; }
+.pf_v8 .pf8_diff_head strong { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.pf_v8 .pf8_diff_trigger { font-size: 11.5px; color: var(--ink2); }
+.pf_v8 .pf8_diff_undo { flex: none; font-size: 11.5px; }
+.pf_v8 .pf8_diff_chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.pf_v8 .pf8_dchip { display: inline-flex; align-items: center; min-height: 19px; padding: 0 7px; border-radius: 999px; font-size: 11px; line-height: 1.3; border: 1px solid var(--line2); background: var(--card); color: var(--ink2); }
+.pf_v8 .pf8_dchip.is_kept { border-color: color-mix(in srgb, var(--ok) 42%, var(--line)); background: color-mix(in srgb, var(--ok) 9%, var(--card)); color: color-mix(in srgb, var(--ok) 86%, var(--ink)); }
+.pf_v8 .pf8_dchip.is_added,
+.pf_v8 .pf8_dchip.is_cap_add { border-color: color-mix(in srgb, var(--have) 46%, var(--line)); background: color-mix(in srgb, var(--have) 10%, var(--card)); color: color-mix(in srgb, var(--have) 88%, var(--ink)); }
+.pf_v8 .pf8_dchip.is_gap_add { border-color: color-mix(in srgb, var(--build) 62%, var(--line)); background: color-mix(in srgb, var(--build) 11%, var(--card)); color: color-mix(in srgb, var(--build) 84%, var(--ink)); }
+.pf_v8 .pf8_dchip.is_removed,
+.pf_v8 .pf8_dchip.is_gap_rem,
+.pf_v8 .pf8_dchip.is_cap_rem { border-style: dashed; color: var(--ink3); background: var(--subtle); }
+.pf_v8 .pf8_protagonist .pf8_compare { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 12px; line-height: 1.45; }
+.pf_v8 .pf8_protagonist .pf8_compare > span { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; }
+.pf_v8 .pf8_diff_constraints { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 11.5px; color: var(--ink2); }
+.pf_v8 .pf8_dc_rem { color: color-mix(in srgb, var(--build) 82%, var(--ink)); font-weight: 500; }
+.pf_v8 .pf8_dc_add { color: color-mix(in srgb, var(--have) 86%, var(--ink)); font-weight: 500; }
+.pf_v8 .pf8_dc_kept { color: var(--ink3); }
+.pf_v8 .pf8_diff_mixed_reply { padding-top: 3px; border-top: 1px dashed var(--line2); font-size: 12px; color: var(--ink); }
+
+.pf_v8 .pf8_restore_bar { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 14px; flex-wrap: wrap; margin: 8px 0 0; padding: 6px 11px; border-radius: 0 10px 10px 0; border-left: 2.5px solid var(--ink3); background: var(--subtle); font-size: 12px; color: var(--ink2); }
+.pf_v8 .pf8_restore_main { display: flex; align-items: baseline; gap: 6px 8px; flex-wrap: wrap; min-width: 0; }
+.pf_v8 .pf8_restore_main strong { color: var(--ink); font-weight: 600; }
+.pf_v8 .pf8_restore_main small { color: var(--ink3); font-size: 11.5px; }
+.pf_v8 .pf8_restore_acts { display: flex; align-items: center; gap: 10px; flex: none; }
+
+/* Zone [C]: \u79EF\u6728\u7EC4\u6210\uFF08\u4EAE\u8272\u9AD8\u5BF9\u6BD4\u865A\u7EBF\u7425\u73C0\u6846\uFF09\u30013-4 \u6B65\u600E\u4E48\u505A\u4E0E\u771F\u5B9E\u524D\u63D0 */
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_fit_wrap { margin-top: 9px; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_blk { padding: 8px 12px; border-radius: 12px; gap: 1px; }
+.pf_v8 .pf8_blk.build { background: color-mix(in srgb, var(--build) 9%, var(--card)); border: 1.5px dashed color-mix(in srgb, var(--build) 82%, var(--ink)); }
+.pf_v8 .pf8_blk.build .pf8_bstat,
+.pf_v8 .pf8_blk.build code { color: color-mix(in srgb, var(--build) 82%, var(--ink)); }
+.pf_v8 .pf8_blk_alias { display: block; font-size: 11.5px; font-weight: 500; color: var(--ink); }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_blk code { font-size: 13px; line-height: 1.35; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_blk span { font-size: 12px; line-height: 1.38; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_blk .pf8_blk_ver { font-size: 11px; }
+
+.pf_v8 .pf8_how_box { margin-top: 8px; padding: 6px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--subtle); display: grid; gap: 3px; }
+.pf_v8 .pf8_sec_kicker { font-size: 11px; font-weight: 600; color: var(--ink3); line-height: 1.25; }
+.pf_v8 .pf8_how_list { counter-reset: pf8how; display: grid; gap: 2px; }
+.pf_v8 .pf8_how_list li { counter-increment: pf8how; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 7px; font-size: 12px; line-height: 1.42; color: var(--ink); }
+.pf_v8 .pf8_how_list li::before { content: counter(pf8how) "."; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink3); flex: none; }
+.pf_v8 .pf8_how_main { min-width: 0; }
+.pf_v8 .pf8_how_owner { font-style: normal; font-size: 10.5px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line2); color: var(--ink3); background: var(--card); white-space: nowrap; }
+.pf_v8 .pf8_how_owner.is_have { border-color: color-mix(in srgb, var(--have) 42%, var(--line)); color: color-mix(in srgb, var(--have) 86%, var(--ink)); }
+.pf_v8 .pf8_how_owner.is_build { border-color: color-mix(in srgb, var(--build) 55%, var(--line)); color: color-mix(in srgb, var(--build) 82%, var(--ink)); }
+
+.pf_v8 .pf8_caveat_box { margin-top: 6px; padding: 4px 10px; border-left: 2px solid var(--build); background: color-mix(in srgb, var(--build) 6%, var(--card)); border-radius: 0 8px 8px 0; display: flex; align-items: baseline; gap: 6px 8px; flex-wrap: wrap; }
+.pf_v8 .pf8_caveat_box .pf8_sec_kicker { color: color-mix(in srgb, var(--build) 82%, var(--ink)); flex: none; }
+.pf_v8 .pf8_caveat_list { display: grid; gap: 1px; flex: 1 1 260px; min-width: 0; font-size: 12px; line-height: 1.42; color: var(--ink2); }
+
+/* Zone [D]: \u5C31\u5730\u89E3\u7B54\u6C14\u6CE1\u3001\u96F6\u8DF3\u52A8\u8F93\u5165\u6761\u3001\u4E09\u62CD\u8BDA\u5B9E\u7B49\u5F85\u6001\u4E0E\u6267\u884C\u786E\u8BA4\u575E */
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_answer { margin: 8px 0 0; padding: 7px 11px; border-radius: 0 10px 10px 0; border-left: 3px solid var(--ink3); background: var(--subtle); font-size: 12.5px; line-height: 1.48; white-space: pre-wrap; }
+.pf_v8 .pf8_answer_head { display: flex; align-items: center; justify-content: space-between; gap: 4px 10px; flex-wrap: wrap; margin-bottom: 2px; }
+.pf_v8 .pf8_answer_badge { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 999px; background: var(--card); border: 1px solid var(--line2); font-size: 11px; font-weight: 500; color: var(--ink2); }
+.pf_v8 .pf8_answer_head .pf8_fine { margin: 0; }
+.pf_v8 .pf8_answer_body { margin: 0; color: var(--ink); }
+.pf_v8 .pf8_qa_history { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--line2); font-size: 11.5px; }
+.pf_v8 .pf8_qa_history > summary { cursor: pointer; color: var(--ink3); font-size: 11.5px; }
+.pf_v8 .pf8_qa_history_list { margin-top: 4px; display: grid; gap: 4px; }
+.pf_v8 .pf8_qa_history_item { padding-left: 8px; border-left: 2px solid var(--line2); }
+.pf_v8 .pf8_qa_history_item .pf8_fine { margin: 0 0 1px; }
+
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_turn { margin-top: 8px; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_turn_field { padding: 5px 7px 5px 12px; border-radius: 11px; border-color: var(--line2); background: var(--subtle); }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_turn_field textarea { font-size: 13.5px; line-height: 1.5; min-height: 24px; }
+.pf_v8 .pf8_turn_submit { height: 28px; padding: 0 12px; border-radius: 14px; font-weight: 500; }
+.pf_v8 .pf8_turn_submit:not(:disabled) { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+
+@keyframes pf8PulseDot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: .38; transform: scale(.86); }
+}
+.pf_v8 .pf8_turn_status { border-radius: 0 10px 10px 0; padding: 8px 12px; align-items: flex-start; gap: 10px; }
+.pf_v8 .pf8_turn_status_main { display: grid; gap: 3px; flex: 1 1 auto; min-width: 0; }
+.pf_v8 .pf8_turn_status_line { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 13px; }
+.pf_v8 .pf8_pulse_dot { width: 8px; height: 8px; border-radius: 50%; background: var(--have); flex: none; animation: pf8PulseDot 1.35s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .pf_v8 .pf8_pulse_dot { animation: none; } }
+.pf_v8 .pf8_beat1_receipt { display: grid; gap: 1px; padding: 4px 8px; border-radius: 7px; background: var(--card); border: 1px solid var(--line); font-size: 12px; color: var(--ink2); }
+.pf_v8 .pf8_beat1_receipt b { color: var(--ink); font-weight: 500; }
+.pf_v8 .pf8_beat1_receipt small { color: var(--ink3); font-size: 11px; }
+.pf_v8 .pf8_beat1_events { display: flex; flex-wrap: wrap; gap: 3px 10px; font-size: 11.5px; color: var(--ink3); }
+.pf_v8 .pf8_beat1_events li::before { content: "\xB7 "; }
+.pf_v8 .pf8_turn_quote { font-size: 11.5px; color: var(--ink3); }
+
+.pf_v8 .pf8_dock_footer { margin-top: 8px; display: grid; gap: 4px; }
+.pf_v8 .pf8_acts_row { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; }
+.pf_v8 .pf8_dock_footer .pf8_acts { margin-top: 0; gap: 8px; }
+.pf_v8 .pf8_dock_footer .pf8_btn.pf8_big { height: 35px; border-radius: 18px; padding: 0 17px; font-size: 13.5px; }
+.pf_v8 .pf8_act_quiet { font-size: 12px; color: var(--ink3); }
+.pf_v8 .pf8_dock_footer .pf8_next { margin-top: 0; font-size: 12px; line-height: 1.45; }
+.pf_v8 .pf8_save_strip.is_compact { margin-top: 0; padding: 4px 9px; border-left-width: 2px; border-radius: 0 8px 8px 0; font-size: 11.5px; flex: 0 1 auto; }
+.pf_v8 .pf8_save_strip.is_compact .pf8_save_headline { font-size: 12px; font-weight: 500; gap: 5px; }
+.pf_v8 .pf8_save_strip.is_compact .pf8_save_headline .pf8_pc { --h: 15px; margin: 1px 0 0; }
+.pf_v8 .pf8_save_strip.is_compact .pf8_save_badge { height: 18px; font-size: 10.5px; padding: 0 6px; }
+
+/* \u5355\u4E00\u51FA\u5904\u4E0E\u5019\u9009\u6298\u53E0\u533A + \u7D27\u81F4\u7F72\u540D\u884C */
+.pf_v8 .pf8_prov_fold { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line); }
+.pf_v8 .pf8_prov_fold > summary { font-size: 12px; color: var(--ink3); min-height: 22px; }
+.pf_v8 .pf8_prov_body { display: grid; gap: 8px; }
+.pf_v8 .pf8_prov_body .pf8_plan_reason { margin: 0; font-size: 13px; line-height: 1.6; }
+.pf_v8 .pf8_prov_body .pf8_funnel { margin-top: 0; }
+.pf_v8 .pf8_rej_block > .pf8_fine { margin: 0 0 4px; }
+.pf_v8 .pf8_prov_extras { display: grid; gap: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.pf_v8 .pf8_prov_extras :is(.pf_coverage, .pf_task_history, .pf_candidate, .pf_install, .pf_section) { border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 10px 0 0; margin: 6px 0 0; background: transparent; box-shadow: none; }
+.pf_v8 .pf8_folded_health { margin: 0; color: var(--ink3); }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_sign { margin-top: 7px; padding-top: 7px; font-size: 11.5px; }
+
+/* \u6267\u884C\u786E\u8BA4\u5F39\u7A97\uFF1A\u4EBA\u7C7B\u53EF\u8BFB\u6458\u8981 + \u6280\u672F\u6765\u6E90\u6298\u53E0 */
+dialog.pf_modal:not(.pf_modal_ledger) { width: min(500px, calc(100vw - 32px)); }
+.pf_modal_fact_summary { font-size: 13px; color: var(--ink); line-height: 1.55; }
+.pf_modal_fact_more { margin-top: 3px; font-size: 12px; }
+.pf_modal_fact_more > summary { cursor: pointer; color: var(--ink3); font-size: 11.5px; list-style: none; display: inline-flex; align-items: center; gap: 4px; min-height: 20px; }
+.pf_modal_fact_more > summary::-webkit-details-marker { display: none; }
+.pf_modal_fact_more > summary::before { content: ""; display: inline-block; width: 0; height: 0; border-left: 4px solid currentColor; border-top: 3px solid transparent; border-bottom: 3px solid transparent; }
+.pf_modal_fact_more[open] > summary::before { border-left: 3px solid transparent; border-right: 3px solid transparent; border-top: 4px solid currentColor; border-bottom: 0; }
+.pf_modal_fact_code { margin: 4px 0 0; padding: 6px 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); font: 11.5px/1.55 var(--mono); color: var(--ink2); white-space: pre-wrap; overflow-wrap: anywhere; }
+
 
 `;
 
@@ -9435,7 +10029,7 @@ function validSavedWorkflow(value) {
   if (!plan || !["native", "single", "combo", "gap", "hybrid"].includes(plan.kind) || typeof plan.title !== "string" || typeof plan.rationale !== "string" || !Array.isArray(plan.pluginIds) || plan.pluginIds.length > 4 || plan.pluginIds.some((id) => typeof id !== "string" || !value.candidates.some((candidate) => candidate.id === id))) return false;
   if (new Set(plan.pluginIds).size !== plan.pluginIds.length || !Array.isArray(plan.limits) || plan.limits.some((limit) => typeof limit !== "string") || !Array.isArray(plan.steps) || plan.steps.length > 10) return false;
   if (["native", "gap"].includes(plan.kind) && plan.pluginIds.length || plan.kind === "single" && plan.pluginIds.length !== 1 || plan.kind === "combo" && plan.pluginIds.length < 2 || plan.kind === "hybrid" && !plan.pluginIds.length) return false;
-  if (plan.kind === "hybrid" || plan.pluginIds.length > 2 || plan.gaps !== void 0 || plan.kind === "gap" && plan.steps.some((step) => step?.owner === "create")) {
+  if (plan.kind === "hybrid" || plan.pluginIds.length > 2 || plan.gaps !== void 0 || plan.steps.some((step) => ["create", "gap"].includes(step?.owner))) {
     try {
       parseStoredPlan(plan, value.candidates, value.intent);
       return true;
@@ -9543,7 +10137,9 @@ async function prepareSessionDraft(ctx, workspaceId, prompt, signal, stillCurren
 }
 function createFinderController(ctx, options = {}) {
   const fetchRequest = options.fetch ?? globalThis.fetch;
+  const progressFetch = options.progressFetch ?? (options.fetch ? null : globalThis.fetch);
   const listeners = /* @__PURE__ */ new Set();
+  const planScrollPositions = /* @__PURE__ */ new Map();
   let closed = false;
   let operation = null;
   let sequence = 0;
@@ -9611,11 +10207,13 @@ function createFinderController(ctx, options = {}) {
     pendingCreatorRecord: null,
     conversation: [],
     planExchange: null,
+    planQaHistory: [],
     followupText: "",
     followupWarning: "",
     followupPending: false,
     followupRetry: null,
     pendingOutcome: null,
+    turnReceipt: null,
     stage: "describe",
     request: "",
     communityEntryId: null,
@@ -9632,6 +10230,8 @@ function createFinderController(ctx, options = {}) {
     warnings: [],
     busy: null,
     error: "",
+    lastErrorCode: "",
+    lastErrorDetails: null,
     notice: "",
     workspaceId: "",
     workspaces: [],
@@ -9661,7 +10261,14 @@ function createFinderController(ctx, options = {}) {
     taskId: null,
     revisionId: null,
     revisionNumber: null,
+    planVersion: null,
+    lastValidPlanRevisionId: null,
     revisions: [],
+    planRevisions: [],
+    transitionKind: "",
+    transitionMeta: null,
+    pendingConfirmRequest: 0,
+    focusFollowupNonce: 0,
     feedback: [],
     handoff: null,
     origin: null,
@@ -9717,6 +10324,7 @@ function createFinderController(ctx, options = {}) {
       if (!userStop && controller.signal.reason !== "timeout") return;
       const token = sequence;
       let stopped2 = false;
+      let lateCommitted = false;
       try {
         const response = await fetchRequest(endpoint2 + "cancel-turn", {
           method: "POST",
@@ -9727,14 +10335,32 @@ function createFinderController(ctx, options = {}) {
           body: JSON.stringify({ turnId }),
           signal: AbortSignal.timeout(8e3)
         });
-        stopped2 = response.ok && (await response.json()).stopped === true;
+        if (response.ok) {
+          const payload = await response.json();
+          stopped2 = payload?.stopped === true;
+          lateCommitted = payload?.stopped === false;
+        }
       } catch {
       }
       if (userStop && !closed && sequence === token && state.notice === "\u6B63\u5728\u505C\u6B62\u2026") {
+        if (!stopped2 && lateCommitted && state.taskId && !operation) {
+          const preservedDraft = state.followupText;
+          const synced = await run("open", "open", { taskId: state.taskId }, (value) => {
+            if (!validSavedWorkflow(value?.workflow) || value.workflow.taskId !== state.taskId) throw handoffFailure("\u7ED3\u679C\u540C\u6B65\u672A\u786E\u8BA4");
+            applyEnvelope(value, {
+              view: "find",
+              stayOnPlanCard: true,
+              transitionKind: "updated",
+              notice: "\u4FEE\u6539\u5728\u505C\u6B62\u524D\u5DF2\u5B8C\u6210\uFF0C\u5DF2\u540C\u6B65\u5230\u6700\u65B0\u65B9\u6848\uFF1B\u5982\u9700\u9000\u56DE\u53EF\u70B9\u300C\u64A4\u56DE\u8FD9\u6B21\u4FEE\u6539\u300D\u3002",
+              ...preservedDraft.trim() ? { followupText: preservedDraft } : {}
+            });
+          });
+          if (synced) return;
+        }
         publish({ notice: stopped2 ? "\u5DF2\u505C\u6B62\uFF0C\u8F93\u5165\u5DF2\u4FDD\u7559\u3002" : "\u8F93\u5165\u5DF2\u4FDD\u7559\u3002\u672A\u786E\u8BA4\u505C\u6B62\uFF0C\u7A0D\u540E\u53EF\u5728\u5386\u53F2\u8BB0\u5F55\u67E5\u770B\u7ED3\u679C\u3002" });
       }
     }, { once: true });
-    publish({ busy: kind, error: "", notice: "", telemetryWarning: "" });
+    publish({ busy: kind, error: "", lastErrorCode: "", lastErrorDetails: null, notice: "", telemetryWarning: "" });
     const timer = setTimeout(() => controller.abort("timeout"), ["recommend", "creation-start", "creation-update", "creation-refine", "opportunity-adopt"].includes(kind) ? 3e5 : 125e3);
     try {
       const response = await fetchRequest(endpoint2 + path, {
@@ -9752,6 +10378,8 @@ function createFinderController(ctx, options = {}) {
         const safe = typeof value?.error?.message === "string" && value.error.message.length <= 600 ? value.error.message : "\u64CD\u4F5C\u672A\u5B8C\u6210\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002";
         const error = new Error(safe);
         error.safeForUser = true;
+        error.code = text15(value?.error?.code);
+        error.details = value?.error?.details ?? null;
         throw error;
       }
       const telemetry = normalizeTelemetryStatus(value?.telemetry);
@@ -9765,8 +10393,14 @@ function createFinderController(ctx, options = {}) {
       return true;
     } catch (error) {
       if (!closed && id === sequence) {
-        if (controller.signal.aborted) publish({ error: "\u8BF7\u6C42\u5DF2\u8D85\u65F6\uFF0C\u8BF7\u91CD\u8BD5\u3002" });
-        else if (error?.name !== "AbortError") publish({ error: error?.safeForUser === true ? error.message : "\u6682\u65F6\u65E0\u6CD5\u5B8C\u6210\u8FD9\u4E00\u6B65\uFF0C\u8BF7\u786E\u8BA4 Harness \u8FDE\u63A5\u540E\u91CD\u8BD5\u3002" });
+        const bumpFocus = ["refine", "recommend", "creation-refine"].includes(kind) ? { focusFollowupNonce: state.focusFollowupNonce + 1 } : {};
+        if (controller.signal.aborted) publish({ error: "\u8BF7\u6C42\u5DF2\u8D85\u65F6\uFF0C\u8BF7\u91CD\u8BD5\u3002", lastErrorCode: "TIMEOUT", lastErrorDetails: null, ...bumpFocus });
+        else if (error?.name !== "AbortError") publish({
+          error: error?.safeForUser === true ? error.message : "\u6682\u65F6\u65E0\u6CD5\u5B8C\u6210\u8FD9\u4E00\u6B65\uFF0C\u8BF7\u786E\u8BA4 Harness \u8FDE\u63A5\u540E\u91CD\u8BD5\u3002",
+          lastErrorCode: text15(error?.code),
+          lastErrorDetails: error?.details ?? null,
+          ...bumpFocus
+        });
       }
       return false;
     } finally {
@@ -9938,13 +10572,15 @@ function createFinderController(ctx, options = {}) {
   const followupRecovery = /* @__PURE__ */ new Map();
   const followupKey = (taskId, revisionId) => taskId && revisionId ? `dsh.plugin-finder.followup.${taskId}.${revisionId}` : null;
   const planExchanges = /* @__PURE__ */ new Map();
-  const validExchange = (value) => ["answer", "clarify", "revise"].includes(value?.action) && typeof value.question === "string" && value.question.trim() && value.question.length <= 1500 && typeof value.reply === "string" && value.reply.trim() && value.reply.length <= 1200;
+  const planQaHistories = /* @__PURE__ */ new Map();
+  const validExchange = (value) => ["answer", "clarify", "revise", "confirm", "restore"].includes(value?.action) && typeof value.question === "string" && value.question.trim() && value.question.length <= 1500 && typeof value.reply === "string" && value.reply.trim() && value.reply.length <= 2e3;
+  const validQaEntry = (item) => ["answer", "clarify"].includes(item?.action) && typeof item.question === "string" && item.question.trim() && item.question.length <= 1500 && typeof item.reply === "string" && item.reply.trim() && item.reply.length <= 2e3;
   const readExchange = (taskId, revisionId) => {
     const key = followupKey(taskId, revisionId) + ".exchange";
     if (planExchanges.has(key)) return planExchanges.get(key);
     try {
       const raw = draftStorage?.getItem(key);
-      const value = raw && raw.length <= 18e3 && JSON.parse(raw);
+      const value = raw && raw.length <= 24e3 && JSON.parse(raw);
       return validExchange(value) ? value : null;
     } catch {
       return null;
@@ -9959,6 +10595,40 @@ function createFinderController(ctx, options = {}) {
     } catch {
     }
     publish({ planExchange: value });
+  };
+  const readQaHistory = (taskId, revisionId) => {
+    const baseKey = followupKey(taskId, revisionId);
+    if (!baseKey) return [];
+    const key = baseKey + ".qa";
+    if (planQaHistories.has(key)) return planQaHistories.get(key);
+    try {
+      const raw = draftStorage?.getItem(key);
+      const parsed = raw && raw.length <= 8e4 ? JSON.parse(raw) : null;
+      if (Array.isArray(parsed)) {
+        const clean = parsed.filter(validQaEntry).slice(-12);
+        planQaHistories.set(key, clean);
+        return clean;
+      }
+    } catch {
+    }
+    const single = readExchange(taskId, revisionId);
+    return validQaEntry(single) ? [single] : [];
+  };
+  const appendQaHistory = (entry, taskId = state.taskId, revisionId = state.revisionId) => {
+    if (!validQaEntry(entry)) return;
+    const baseKey = followupKey(taskId, revisionId);
+    if (!baseKey) return;
+    const key = baseKey + ".qa";
+    const existing = readQaHistory(taskId, revisionId);
+    const prev = existing.at(-1);
+    const nextEntry = { action: entry.action, question: entry.question, reply: entry.reply };
+    const next = prev && prev.question === nextEntry.question && prev.reply === nextEntry.reply ? [...existing.slice(0, -1), nextEntry] : [...existing, nextEntry].slice(-12);
+    planQaHistories.set(key, next);
+    try {
+      draftStorage?.setItem(key, JSON.stringify(next));
+    } catch {
+    }
+    if (taskId === state.taskId && revisionId === state.revisionId) publish({ planQaHistory: next });
   };
   const readFollowupRecovery = (workflow) => {
     const { taskId, revisionId } = workflow;
@@ -10172,6 +10842,7 @@ function createFinderController(ctx, options = {}) {
     if (change && (chosenWorkspace?.taskId !== workflow.taskId || !state.conversation.some((item) => item.id === change.id)) || workflow.expertAdoption && (chosenWorkspace?.taskId !== workflow.taskId || state.expertAdoption?.rpcId !== workflow.expertAdoption.rpcId) && workspaceChange.test(workflow.expertAdoption.note)) {
       chosenWorkspace = { taskId: workflow.taskId, workspaceId: "" };
     }
+    const { stayOnPlanCard = false, ...statePatch } = extra;
     savedWorkflowSignature = workflow.taskId && workflow.revisionId ? workflowSignature(workflow) : null;
     publish({
       stage: workflow.stage,
@@ -10186,7 +10857,10 @@ function createFinderController(ctx, options = {}) {
       taskId: text15(workflow.taskId) || null,
       revisionId: text15(workflow.revisionId) || null,
       revisionNumber: Number.isSafeInteger(workflow.revisionNumber) ? workflow.revisionNumber : null,
+      planVersion: Number.isInteger(workflow.planVersion) ? workflow.planVersion : null,
+      lastValidPlanRevisionId: text15(workflow.lastValidPlanRevisionId) || null,
       revisions: Array.isArray(workflow.revisions) ? workflow.revisions : [],
+      planRevisions: Array.isArray(workflow.planRevisions) ? workflow.planRevisions : [],
       feedback: Array.isArray(workflow.feedback) ? workflow.feedback : [],
       handoff: workflow.handoff ?? null,
       conversation: Array.isArray(workflow.conversation) ? workflow.conversation.filter((item) => item && ["user", "assistant"].includes(item.role) && typeof item.text === "string" && typeof item.revisionId === "string").slice(-600) : [],
@@ -10194,7 +10868,7 @@ function createFinderController(ctx, options = {}) {
       planChange: workflow.planChange ?? null,
       reviewedProposal: workflow.reviewedProposal ?? null,
       expertAdoption: workflow.expertAdoption ?? null,
-      ...changed ? { execution: null, executionReference: null, scopeChange: "" } : {},
+      ...changed ? { execution: null, executionReference: null, scopeChange: "", transitionKind: "", transitionMeta: null, turnReceipt: null } : {},
       creation: workflow.creation ?? null,
       creationForm: editor ?? creationForm(workflow.creation),
       creationDirty: !!editor,
@@ -10203,12 +10877,12 @@ function createFinderController(ctx, options = {}) {
       creatorHandoff: workflow.creatorHandoff ?? null,
       origin: workflow.origin ?? null,
       modelLabel: text15(workflow.model?.label) || state.modelLabel,
-      ...changed ? { feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, pendingCreatorRecord: null, followupRetry: null, pendingOutcome: null, planExchange: readExchange(workflow.taskId, workflow.revisionId), ...readFollowup(workflow.taskId, workflow.revisionId), ...workflow.stage === "understand" ? readFollowupRecovery(workflow) : {} } : {},
+      ...changed ? { feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, pendingCreatorRecord: null, followupRetry: null, pendingOutcome: null, planExchange: readExchange(workflow.taskId, workflow.revisionId), planQaHistory: readQaHistory(workflow.taskId, workflow.revisionId), ...readFollowup(workflow.taskId, workflow.revisionId), ...workflow.stage === "understand" ? readFollowupRecovery(workflow) : {} } : {},
       pendingCreatorRecord: recoveryFor(workflow),
-      ...extra
+      ...statePatch
     });
     syncWorkspaces();
-    if (!state.execution && ["find", "create"].includes(state.view) && state.executions.some((item) => item.sessionId && item.provenance === "local")) {
+    if (!stayOnPlanCard && !state.execution && ["find", "create"].includes(state.view) && state.executions.some((item) => item.sessionId && item.provenance === "local")) {
       setTimeout(() => {
         void resumeSavedExecution();
       }, 0);
@@ -10221,7 +10895,7 @@ function createFinderController(ctx, options = {}) {
     if (!validSavedWorkflow(value?.workflow)) throw handoffFailure("\u672C\u673A\u65B9\u6848\u683C\u5F0F\u65E0\u6CD5\u6062\u590D\uFF0C\u5F53\u524D\u5185\u5BB9\u5DF2\u4FDD\u7559\u3002");
     applyWorkflow(value.workflow, { ...historyPatch(value), ...extra });
   };
-  const blank = () => ({ reviewedProposal: null, planChange: null, communityEntryId: null, execution: null, executionReference: null, executions: [], conversation: [], planExchange: null, followupText: "", followupWarning: "", followupPending: false, followupRetry: null, pendingOutcome: null, scenarioSeed: "", creation: null, creationForm: null, creationDirty: false, localOnly: false, creatorAttempts: [], creatorHandoff: null, pendingCreatorRecord: null, stage: "describe", request: "", intent: null, plan: null, candidates: [], discovery: null, warnings: [], workspaceId: "", feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, storageWarning: "", taskId: null, revisionId: null, revisionNumber: null, revisions: [], feedback: [], handoff: null, origin: null, restoredFrom: "", view: "find" });
+  const blank = () => ({ reviewedProposal: null, planChange: null, communityEntryId: null, execution: null, executionReference: null, executions: [], conversation: [], planExchange: null, planQaHistory: [], followupText: "", followupWarning: "", followupPending: false, followupRetry: null, pendingOutcome: null, turnReceipt: null, scenarioSeed: "", creation: null, creationForm: null, creationDirty: false, localOnly: false, creatorAttempts: [], creatorHandoff: null, pendingCreatorRecord: null, stage: "describe", request: "", intent: null, plan: null, candidates: [], discovery: null, warnings: [], workspaceId: "", feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, storageWarning: "", taskId: null, revisionId: null, revisionNumber: null, planVersion: null, lastValidPlanRevisionId: null, revisions: [], planRevisions: [], transitionKind: "", transitionMeta: null, feedback: [], handoff: null, origin: null, restoredFrom: "", view: "find" });
   const clearStoredWorkflow = () => run("reset", "reset", identity3(), (value) => {
     if (value?.cleared !== true) throw handoffFailure("\u5F00\u59CB\u65B0\u9700\u6C42\u5C1A\u672A\u786E\u8BA4\uFF0C\u5F53\u524D\u65B9\u6848\u5DF2\u4FDD\u7559\uFF0C\u8BF7\u91CD\u8BD5\u3002");
     const shouldClear = resetRevision === draftRevision;
@@ -10636,6 +11310,24 @@ function createFinderController(ctx, options = {}) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    rememberPlanScroll(taskId, revisionId, top) {
+      if (!taskId || !revisionId || !Number.isFinite(top)) return;
+      const key = `${taskId}:${revisionId}`;
+      planScrollPositions.delete(key);
+      planScrollPositions.set(key, Math.max(0, Math.round(top)));
+      while (planScrollPositions.size > 60) {
+        const oldest = planScrollPositions.keys().next().value;
+        planScrollPositions.delete(oldest);
+      }
+    },
+    readPlanScroll(taskId, revisionId) {
+      if (!taskId || !revisionId) return null;
+      const val = planScrollPositions.get(`${taskId}:${revisionId}`);
+      return Number.isFinite(val) ? val : null;
+    },
+    resumeExecution() {
+      return resumeSavedExecution();
+    },
     async browseCommunity({ categoryId = "", query = "", sort = "default", filter = "all", page = 1, pageSize = 24, signal } = {}) {
       if (closed) return null;
       const response = await fetchRequest(endpoint2 + "community-browse", {
@@ -10706,8 +11398,13 @@ function createFinderController(ctx, options = {}) {
     },
     setFollowup(value) {
       if (closed || operation || state.followupPending || !state.taskId) return;
-      saveFollowup(text15(value).slice(0, 1500));
-      publish({ error: "", notice: "" });
+      const next = text15(value).slice(0, 1500);
+      saveFollowup(next);
+      const clearStagedRetry = !next.trim() && state.stage === "plan" && state.followupRetry ? { followupRetry: null, pendingOutcome: null } : {};
+      if (!next.trim() && state.stage === "plan" && state.taskId && state.revisionId) {
+        clearFollowupRecovery(state.taskId, state.revisionId);
+      }
+      publish({ error: "", lastErrorCode: "", lastErrorDetails: null, notice: "", ...clearStagedRetry });
     },
     async submitFollowup(expertRevision) {
       if (closed || operation || state.followupPending) return false;
@@ -10719,12 +11416,28 @@ function createFinderController(ctx, options = {}) {
       if (!expertRevision && expertPending(true)) return false;
       const source = identity3();
       const edits = !expertRevision && state.view === "create" && state.creation ? JSON.parse(JSON.stringify(state.creationForm)) : null;
-      const previous = state.pendingOutcome || (state.plan ? { request: state.request, plan: state.plan, intent: state.intent, candidates: state.candidates, discovery: state.discovery, warnings: state.warnings, creation: state.creation, revisionNumber: state.revisionNumber } : null);
+      const previous = state.pendingOutcome || (state.plan ? { request: state.request, plan: state.plan, intent: state.intent, candidates: state.candidates, discovery: state.discovery, warnings: state.warnings, creation: state.creation, revisionNumber: state.revisionNumber, planVersion: state.planVersion, revisionId: state.revisionId } : null);
       const retry = state.followupRetry;
       const generation = ++searchGeneration;
       const current = () => !closed && generation === searchGeneration && state.taskId === source.taskId;
       const draftKeys = [source];
-      publish({ followupPending: true, turnStartedAt: Date.now(), pendingOutcome: previous, error: "", notice: "" });
+      publish({ followupPending: true, turnStartedAt: Date.now(), clock: Date.now(), turnReceipt: null, searchProgress: null, pendingOutcome: previous, error: "", lastErrorCode: "", lastErrorDetails: null, notice: "" });
+      const pollProgress = async () => {
+        if (typeof progressFetch !== "function" || state.busy !== "recommend") return;
+        try {
+          const response = await progressFetch(endpoint2 + "search-progress", { headers: { accept: "application/json" } });
+          if (!response?.ok || !current()) return;
+          const data = await response.json();
+          if (data && current()) publish({ searchProgress: data });
+        } catch {
+        }
+      };
+      const scheduleClock = typeof globalThis.setInterval === "function" ? globalThis.setInterval : null;
+      const clockTimer = scheduleClock ? scheduleClock(() => {
+        if (!current()) return;
+        if (state.busy === "recommend") void pollProgress();
+      }, 800) : 0;
+      clockTimer?.unref?.();
       try {
         if (edits) {
           const success = await run("creation-refine", "creation-refine", { ...source, feedback: note, ...edits, assumptions: edits.assumptions.map((value) => value.trim()).filter(Boolean).map((value) => value.slice(0, 1e3)), answers: edits.answers.filter((value) => value.answer.trim()) }, (value) => {
@@ -10734,35 +11447,86 @@ function createFinderController(ctx, options = {}) {
           });
           if (!success || !current()) return false;
         } else {
-          const resumeRecommendation = retry?.taskId === source.taskId && retry.revisionId === source.revisionId && retry.note === note;
-          let exchange = resumeRecommendation ? retry.exchange : null;
+          const resumeRecommendation = Boolean(retry?.taskId === source.taskId && retry.revisionId === source.revisionId && retry.note === note && (state.stage === "understand" || validIntent(retry.stagedIntent)));
+          let exchange = resumeRecommendation ? retry.exchange || null : null;
           const onTurn = expertRevision ? null : (result) => {
-            exchange = { action: result.action, question: note, reply: result.reply };
+            exchange = {
+              ...result,
+              action: result.action,
+              question: note,
+              reply: text15(result.reply) || text15(result.stagedIntent?.goal) || "\u5DF2\u6536\u5230\u4F60\u7684\u8865\u5145\u3002"
+            };
           };
           if (!resumeRecommendation && (!await this.refine(note, expertRevision, onTurn) || !current())) return false;
-          if (exchange && exchange.action !== "revise") {
+          if (exchange && ["answer", "clarify"].includes(exchange.action)) {
             saveExchange(exchange);
+            appendQaHistory(exchange);
             if (exchange.action === "answer" && !retry) saveFollowup("");
-            publish({ pendingOutcome: retry ? previous : null });
+            publish({ pendingOutcome: retry ? previous : null, turnReceipt: null, focusFollowupNonce: state.focusFollowupNonce + 1 });
             return true;
+          }
+          if (exchange && exchange.action === "confirm") {
+            saveFollowup("");
+            publish({ pendingOutcome: null, followupRetry: null, turnReceipt: null, pendingConfirmRequest: state.pendingConfirmRequest + 1 });
+            return true;
+          }
+          if (exchange && exchange.action === "restore" && exchange.needsRecommend === false) {
+            for (const key of draftKeys) if (readFollowup(key.taskId, key.revisionId).followupText.trim() === note) saveFollowup("", key.taskId, key.revisionId);
+            saveFollowup("");
+            publish({ pendingOutcome: null, followupRetry: null, turnReceipt: null, focusFollowupNonce: state.focusFollowupNonce + 1 });
+            return true;
+          }
+          const staged = resumeRecommendation && validIntent(retry?.stagedIntent) ? retry.stagedIntent : validIntent(exchange?.stagedIntent) ? exchange.stagedIntent : null;
+          const baseRevisionId = resumeRecommendation && text15(retry?.baseRevisionId) ? retry.baseRevisionId : text15(exchange?.baseRevisionId) || "";
+          const excludedPackages = resumeRecommendation && Array.isArray(retry?.excludedPackages) ? retry.excludedPackages : Array.isArray(exchange?.excludedPackages) ? exchange.excludedPackages : void 0;
+          const isStagedFlow = Boolean(staged && baseRevisionId && (exchange?.needsRecommend === true || resumeRecommendation));
+          const receiptIntent = staged || state.intent;
+          if (receiptIntent?.goal) {
+            publish({
+              turnReceipt: {
+                action: text15(exchange?.action) || "revise",
+                goal: text15(receiptIntent.goal),
+                baseRevisionId: baseRevisionId || state.revisionId,
+                basePlanVersion: Number.isInteger(exchange?.basePlanVersion) ? exchange.basePlanVersion : null,
+                basePlanTitle: text15(exchange?.basePlanTitle),
+                reply: text15(exchange?.reply)
+              }
+            });
           }
           const refined = identity3();
           draftKeys.push(refined);
           saveFollowup(note);
-          const recovery = { ...refined, note, draftSource: resumeRecommendation ? retry.draftSource : source, ...validExchange(exchange) ? { exchange } : {} };
+          const recovery = {
+            ...refined,
+            note,
+            draftSource: resumeRecommendation ? retry.draftSource : source,
+            ...isStagedFlow ? { baseRevisionId, stagedIntent: staged, ...excludedPackages?.length ? { excludedPackages } : {} } : {},
+            ...validExchange(exchange) ? { exchange } : {}
+          };
           saveFollowupRecovery(recovery, previous);
           publish({ followupRetry: recovery, pendingOutcome: previous, notice: "" });
-          if (!await this.recommend() || !current()) return false;
+          const recommendOk = isStagedFlow ? await this.recommend({
+            taskId: source.taskId,
+            revisionId: baseRevisionId,
+            intent: staged,
+            feedbackText: note,
+            excludedPackages,
+            transitionKind: "updated",
+            transitionMeta: exchange?.action === "restore" ? { branchedFromVersion: exchange.basePlanVersion, basePlanTitle: exchange.basePlanTitle } : null
+          }) : await this.recommend();
+          if (!recommendOk || !current()) return false;
           clearFollowupRecovery(refined.taskId, refined.revisionId);
+          clearFollowupRecovery(source.taskId, source.revisionId);
           saveExchange(exchange);
           if (recovery.draftSource?.taskId === source.taskId && typeof recovery.draftSource.revisionId === "string") draftKeys.push(recovery.draftSource);
         }
         for (const key of draftKeys) if (readFollowup(key.taskId, key.revisionId).followupText.trim() === note) saveFollowup("", key.taskId, key.revisionId);
         saveFollowup("");
-        publish({ followupRetry: null, pendingOutcome: null });
+        publish({ followupRetry: null, pendingOutcome: null, turnReceipt: null });
         return true;
       } finally {
-        if (current()) publish({ followupPending: false });
+        if (clockTimer && typeof globalThis.clearInterval === "function") globalThis.clearInterval(clockTimer);
+        if (current()) publish({ followupPending: false, turnReceipt: null, searchProgress: null });
       }
     },
     ensureExpert() {
@@ -11126,9 +11890,10 @@ function createFinderController(ctx, options = {}) {
       const current = () => !closed && generation === searchGeneration;
       publish({ searching: true, error: "", notice: "", searchingSince: Date.now(), clock: Date.now(), searchProgress: null });
       const pollProgress = async () => {
+        if (typeof progressFetch !== "function") return;
         try {
-          const response = await fetch(endpoint2 + "search-progress", { headers: { accept: "application/json" } });
-          if (!response.ok || !current()) return;
+          const response = await progressFetch(endpoint2 + "search-progress", { headers: { accept: "application/json" } });
+          if (!response?.ok || !current()) return;
           const data = await response.json();
           if (data && current()) publish({ searchProgress: data });
         } catch {
@@ -11185,29 +11950,51 @@ function createFinderController(ctx, options = {}) {
       for (const key of ["constraints", "capabilities", "queries"]) if (Array.isArray(patch[key])) intent[key] = strings3(patch[key]).slice(0, key === "constraints" ? 24 : 6).map((item) => item.slice(0, { constraints: 350, capabilities: 150, queries: 120 }[key]));
       publish({ intent, error: "", notice: "", plan: null, candidates: [], discovery: null, warnings: [], stage: "understand", feedbackSaved: false, handoffRequested: false, preservedTarget: null });
     },
-    recommend() {
-      if (!validIntent(state.intent)) {
+    recommend(override = null) {
+      const sourceIntent = override?.intent ?? state.intent;
+      if (!validIntent(sourceIntent)) {
         publish({ error: "\u8BF7\u8865\u5168\u76EE\u6807\u548C\u81F3\u5C11\u4E00\u9879\u6240\u9700\u80FD\u529B\u3002" });
         return Promise.resolve(false);
       }
-      const intent = { ...state.intent, ...Object.fromEntries(["constraints", "capabilities", "queries"].map((key) => [key, state.intent[key].map((item) => item.trim()).filter(Boolean)])) };
+      const intent = { ...sourceIntent, ...Object.fromEntries(["constraints", "capabilities", "queries"].map((key) => [key, sourceIntent[key].map((item) => item.trim()).filter(Boolean)])) };
       if (!intent.goal.trim() || !intent.capabilities.length) {
         publish({ error: "\u8BF7\u8865\u5168\u76EE\u6807\u548C\u81F3\u5C11\u4E00\u9879\u6240\u9700\u80FD\u529B\u3002" });
         return Promise.resolve(false);
       }
-      publish({ intent, ...!state.followupPending ? { turnStartedAt: Date.now() } : {} });
-      return run("recommend", "recommend", { intent, ...identity3() }, (value) => {
+      if (!override) publish({ intent, ...!state.followupPending ? { turnStartedAt: Date.now() } : {} });
+      else if (!state.followupPending) publish({ turnStartedAt: Date.now() });
+      const targetIdentity = override?.taskId && override?.revisionId ? { taskId: override.taskId, revisionId: override.revisionId } : identity3();
+      const body = {
+        intent,
+        ...targetIdentity,
+        ...typeof override?.feedbackText === "string" && override.feedbackText.trim() ? { feedbackText: override.feedbackText.trim() } : {},
+        ...Array.isArray(override?.excludedPackages) && override.excludedPackages.length ? { excludedPackages: strings3(override.excludedPackages) } : {}
+      };
+      const nextTransition = override?.transitionKind || (state.followupPending ? "updated" : "");
+      const nextTransitionMeta = override?.transitionMeta ?? null;
+      return run("recommend", "recommend", body, (value) => {
         if (value?.workflow) {
           ensureResponseIdentity(value);
           const warning2 = workflowWarning(value.workflowWarning);
-          applyEnvelope(value, { view: "find", feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, storageWarning: warning2, notice: warning2 });
+          applyEnvelope(value, {
+            view: "find",
+            transitionKind: nextTransition,
+            transitionMeta: nextTransitionMeta,
+            turnReceipt: null,
+            feedbackSaved: false,
+            handoffRequested: false,
+            preservedTarget: null,
+            pendingHandoff: null,
+            storageWarning: warning2,
+            notice: warning2
+          });
           return;
         }
         const plan = value?.plan;
         if (!plan || !["native", "single", "combo", "gap", "hybrid"].includes(plan.kind) || !Array.isArray(plan.pluginIds) || !Array.isArray(plan.steps) || !Array.isArray(value.candidates)) throw new Error("invalid recommendation");
-        if ((plan.kind === "hybrid" || plan.pluginIds.length > 2) && !validSavedWorkflow({ stage: "plan", request: state.request || state.intent?.goal, intent: state.intent, candidates: value.candidates, plan })) throw new Error("invalid recommendation");
+        if ((plan.kind === "hybrid" || plan.pluginIds.length > 2) && !validSavedWorkflow({ stage: "plan", request: state.request || intent?.goal, intent, candidates: value.candidates, plan })) throw new Error("invalid recommendation");
         const warning = workflowWarning(value.workflowWarning);
-        publish({ stage: "plan", plan, candidates: value.candidates, catalogUpdatedAt: text15(value.catalogUpdatedAt), discovery: value.discovery && typeof value.discovery === "object" ? value.discovery : null, warnings: strings3(value.warnings), modelLabel: text15(value.model?.label) || state.modelLabel, feedbackSaved: false, handoffRequested: false, preservedTarget: null, storageWarning: warning, notice: warning });
+        publish({ stage: "plan", intent, plan, candidates: value.candidates, catalogUpdatedAt: text15(value.catalogUpdatedAt), discovery: value.discovery && typeof value.discovery === "object" ? value.discovery : null, warnings: strings3(value.warnings), modelLabel: text15(value.model?.label) || state.modelLabel, transitionKind: nextTransition, transitionMeta: nextTransitionMeta, turnReceipt: null, feedbackSaved: false, handoffRequested: false, preservedTarget: null, storageWarning: warning, notice: warning });
       });
     },
     startCreation(reason = "\u6211\u5E0C\u671B\u56F4\u7ED5\u8FD9\u4EFD\u9700\u6C42\u4E00\u8D77\u5B9A\u5236\u63D2\u4EF6\u3002", trigger = "user-customization") {
@@ -11723,12 +12510,25 @@ function createFinderController(ctx, options = {}) {
         publish({ ...historyPatch(value), historyOffset: start, view: "history" });
       });
     },
-    openTask(taskId, revisionId) {
+    openTask(taskId, revisionId, options2 = {}) {
       if (typeof taskId !== "string" || !taskId || revisionId != null && (typeof revisionId !== "string" || !revisionId)) return Promise.resolve(false);
+      const { transitionKind = "", transitionMeta = null, stayOnPlanCard = false, notice = "" } = options2 && typeof options2 === "object" ? options2 : {};
       return run("open", "open", { taskId, ...revisionId ? { revisionId } : {} }, (value) => {
         if (value?.workflow?.taskId !== taskId || revisionId && value.workflow.revisionId !== revisionId) throw handoffFailure("\u8FD4\u56DE\u7684\u5386\u53F2\u65B9\u6848\u4E0E\u6240\u9009\u7248\u672C\u4E0D\u4E00\u81F4\uFF0C\u5F53\u524D\u5185\u5BB9\u5DF2\u4FDD\u7559\u3002");
         draftRevision += 1;
-        applyEnvelope(value, { view: resumeView(value.workflow), restoredFrom: value.workflow.origin ? "\u4ECE\u5907\u4EFD\u6062\u590D\u7684\u5386\u53F2" : "\u672C\u673A\u5386\u53F2", notice: "\u5DF2\u6253\u5F00\u5386\u53F2\u65B9\u6848\uFF1B\u6765\u6E90\u548C\u641C\u7D22\u65F6\u95F4\u6CBF\u7528\u5F53\u65F6\u8BB0\u5F55\uFF0C\u6CA1\u6709\u91CD\u65B0\u641C\u7D22\u6216\u8C03\u7528\u6A21\u578B\u3002", feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null });
+        const nextView = stayOnPlanCard ? value.workflow.creation ? "create" : "find" : resumeView(value.workflow);
+        applyEnvelope(value, {
+          view: nextView,
+          stayOnPlanCard,
+          transitionKind,
+          transitionMeta,
+          restoredFrom: value.workflow.origin ? "\u4ECE\u5907\u4EFD\u6062\u590D\u7684\u5386\u53F2" : "\u672C\u673A\u5386\u53F2",
+          notice,
+          feedbackSaved: false,
+          handoffRequested: false,
+          preservedTarget: null,
+          pendingHandoff: null
+        });
       });
     },
     refine(feedback, expertRevision, onTurn) {
@@ -11738,21 +12538,71 @@ function createFinderController(ctx, options = {}) {
         return Promise.resolve(false);
       }
       const last = state.planExchange;
-      const context = onTurn ? { inline: true, ...validExchange(last) ? {
-        previousExchange: { question: last.question, reply: last.reply }
-      } : {} } : {};
+      const context = onTurn ? {
+        inline: true,
+        stageOnly: true,
+        ...validExchange(last) ? {
+          previousExchange: { question: last.question, reply: last.reply }
+        } : {}
+      } : {};
       return run("refine", "refine", { ...identity3(), feedback: note, ...context, ...expertRevision ? { expertRevision } : {} }, (value) => {
-        if (onTurn && ["answer", "clarify"].includes(value?.action)) {
-          if (value.taskId !== state.taskId || value.revisionId !== state.revisionId || value.workflow || !validExchange({ action: value.action, question: note, reply: value.reply })) {
+        const ex = value?.exchange && typeof value.exchange === "object" ? value.exchange : null;
+        const act = text15(ex?.action || value?.action);
+        const replyText = text15(ex?.reply ?? value?.reply);
+        if (onTurn && ["answer", "clarify"].includes(act)) {
+          const sameIdentity = value?.workflow ? value.workflow.taskId === state.taskId && value.workflow.revisionId === state.revisionId : value?.taskId === state.taskId && value?.revisionId === state.revisionId;
+          if (!sameIdentity || !validExchange({ action: act, question: note, reply: replyText })) {
             throw handoffFailure("\u6CA1\u6709\u6536\u5230\u8FD9\u4EFD\u65B9\u6848\u7684\u7B54\u590D\uFF0C\u539F\u5185\u5BB9\u5DF2\u4FDD\u7559\u3002");
           }
-          onTurn(value);
+          publish(historyPatch(value));
+          onTurn({ ...ex || {}, action: act, question: note, reply: replyText });
+          return;
+        }
+        if (onTurn && act === "confirm") {
+          const sameIdentity = value?.workflow ? value.workflow.taskId === state.taskId && value.workflow.revisionId === state.revisionId : !value?.taskId || value.taskId === state.taskId && value.revisionId === state.revisionId;
+          if (!sameIdentity) throw handoffFailure("\u672A\u80FD\u786E\u8BA4\u5F53\u524D\u65B9\u6848\u7248\u672C\uFF0C\u539F\u5185\u5BB9\u5DF2\u4FDD\u7559\u3002");
+          publish(historyPatch(value));
+          onTurn({ ...ex || {}, action: "confirm", question: note, reply: replyText || "\u597D\u7684\uFF0C\u8BF7\u786E\u8BA4\u8981\u5B89\u88C5\u7684\u63D2\u4EF6\u4E0E\u6267\u884C\u5DE5\u4F5C\u533A\u3002" });
+          return;
+        }
+        if (onTurn && act === "restore" && ex?.needsRecommend === false) {
+          ensureResponseIdentity(value);
+          if (value?.workflow?.stage !== "plan") throw handoffFailure("\u76EE\u6807\u5386\u53F2\u65B9\u6848\u7248\u672C\u672A\u80FD\u6062\u590D\uFF0C\u5F53\u524D\u5185\u5BB9\u5DF2\u4FDD\u7559\u3002");
+          const fromRevId = text15(ex.fromRevisionId) || state.revisionId;
+          applyEnvelope(value, {
+            view: "find",
+            stayOnPlanCard: true,
+            restoredFrom: "",
+            transitionKind: "restored",
+            transitionMeta: {
+              fromRevisionId: fromRevId,
+              targetRevisionId: text15(ex.targetRevisionId) || value.workflow.revisionId,
+              restoredPlanVersion: ex.restoredPlanVersion ?? value.workflow.planVersion ?? null,
+              reply: replyText
+            },
+            notice: "",
+            feedbackSaved: false,
+            handoffRequested: false,
+            preservedTarget: null,
+            pendingHandoff: null
+          });
+          onTurn({ ...ex, action: "restore", needsRecommend: false, question: note, reply: replyText || "\u5DF2\u56DE\u5230\u6240\u9009\u65B9\u6848\u7248\u672C\u3002" });
+          return;
+        }
+        if (onTurn && ex?.needsRecommend === true && ["revise", "restore"].includes(act)) {
+          if (value?.workflow && value.workflow.taskId !== state.taskId) throw handoffFailure("\u8FD4\u56DE\u7684\u65B9\u6848\u4E0E\u5F53\u524D\u4EFB\u52A1\u4E0D\u4E00\u81F4\uFF0C\u539F\u5185\u5BB9\u5DF2\u4FDD\u7559\u3002");
+          if (!validIntent(ex.stagedIntent) || typeof ex.baseRevisionId !== "string" || !ex.baseRevisionId) {
+            throw handoffFailure("\u8C03\u6574\u540E\u7684\u9700\u6C42\u672A\u80FD\u786E\u8BA4\uFF0C\u539F\u65B9\u6848\u5DF2\u4FDD\u7559\u3002");
+          }
+          const warning = workflowWarning(ex.analysisWarning || value?.analysisWarning);
+          publish({ ...historyPatch(value), ...warning ? { notice: warning } : {} });
+          onTurn({ ...ex, action: act, needsRecommend: true, question: note, reply: replyText || text15(ex.stagedIntent.goal) });
           return;
         }
         ensureResponseIdentity(value);
-        if (onTurn && value?.action === "revise") onTurn(value);
+        if (onTurn && act === "revise") onTurn({ ...ex || {}, action: "revise", question: note, reply: replyText });
         if (value?.workflow?.stage !== "understand") throw handoffFailure("\u8C03\u6574\u540E\u7684\u9700\u6C42\u672A\u80FD\u786E\u8BA4\uFF0C\u539F\u65B9\u6848\u5DF2\u4FDD\u7559\u3002");
-        applyEnvelope(value, { view: "find", restoredFrom: "", ...onTurn ? { pendingOutcome: state.pendingOutcome, followupText: note } : {}, notice: onTurn ? "" : "\u5DF2\u6839\u636E\u8C03\u6574\u610F\u89C1\u751F\u6210\u65B0\u7248\u672C\uFF0C\u8BF7\u5148\u6838\u5BF9\u7406\u89E3\uFF0C\u518D\u786E\u8BA4\u641C\u7D22\u3002\u65E7\u65B9\u6848\u4E0E\u53CD\u9988\u4FDD\u7559\u5728\u5386\u53F2\u7248\u672C\u4E2D\u3002", feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null });
+        applyEnvelope(value, { view: "find", stayOnPlanCard: Boolean(onTurn), restoredFrom: "", ...onTurn ? { pendingOutcome: state.pendingOutcome, followupText: note } : {}, notice: onTurn ? "" : "\u5DF2\u6839\u636E\u8C03\u6574\u610F\u89C1\u751F\u6210\u65B0\u7248\u672C\uFF0C\u8BF7\u5148\u6838\u5BF9\u7406\u89E3\uFF0C\u518D\u786E\u8BA4\u641C\u7D22\u3002\u65E7\u65B9\u6848\u4E0E\u53CD\u9988\u4FDD\u7559\u5728\u5386\u53F2\u7248\u672C\u4E2D\u3002", feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null });
       });
     },
     retryHandoffSave() {
@@ -11832,7 +12682,7 @@ function createFinderController(ctx, options = {}) {
       searchGeneration += 1;
       if (operation) operation.controller.abort("cancelled");
       operation = null;
-      publish({ busy: null, searching: false, searchingSince: 0, searchProgress: null, followupPending: false, notice: awaitingStop ? "\u6B63\u5728\u505C\u6B62\u2026" : cancelledKind === "reset" ? "\u5F00\u59CB\u65B0\u9700\u6C42\u5C1A\u672A\u786E\u8BA4\uFF0C\u539F\u5185\u5BB9\u4ECD\u4FDD\u7559\uFF0C\u53EF\u91CD\u8BD5\u3002" : "\u5DF2\u53D6\u6D88\u8FD9\u4E00\u6B65\u3002\u5DF2\u586B\u5199\u7684\u5185\u5BB9\u4ECD\u4FDD\u7559\u3002", error: "" });
+      publish({ busy: null, searching: false, searchingSince: 0, searchProgress: null, turnReceipt: null, followupPending: false, focusFollowupNonce: state.focusFollowupNonce + 1, notice: awaitingStop ? "\u6B63\u5728\u505C\u6B62\u2026" : cancelledKind === "reset" ? "\u5F00\u59CB\u65B0\u9700\u6C42\u5C1A\u672A\u786E\u8BA4\uFF0C\u539F\u5185\u5BB9\u4ECD\u4FDD\u7559\uFF0C\u53EF\u91CD\u8BD5\u3002" : "\u5DF2\u53D6\u6D88\u8FD9\u4E00\u6B65\u3002\u5DF2\u586B\u5199\u7684\u5185\u5BB9\u4ECD\u4FDD\u7559\u3002", error: "" });
     },
     notify(message) {
       publish({ notice: text15(message), error: "" });
@@ -12318,7 +13168,7 @@ function apply(ctx) {
       "section",
       { className: "pf_section pf_selected_install", "aria-label": "\u6240\u9009\u63D2\u4EF6\u5B89\u88C5\u6307\u5F15" },
       h("h2", null, "\u6240\u9009\u63D2\u4EF6\u5B89\u88C5\u6307\u5F15"),
-      h("p", { className: "pf_muted pf_small" }, "\u672C\u9875\u4E0D\u68C0\u6D4B\u5DF2\u5B89\u88C5\u72B6\u6001\u3002\u5DF2\u6709\u63D2\u4EF6\u5148\u6838\u5BF9\u7248\u672C\u548C\u4F7F\u7528\u524D\u63D0\uFF1B\u9700\u8981\u5B89\u88C5\u65F6\uFF0C\u7531 DSH \u539F\u751F\u7BA1\u7406\u5668\u786E\u8BA4\u3002"),
+      h("p", { className: "pf_muted pf_small" }, "\u70B9\u51FB\u4E0A\u65B9\u300C\u4F7F\u7528\u8FD9\u4E2A\u65B9\u6848\u300D\u65F6\u4F1A\u81EA\u52A8\u6838\u5BF9\u672C\u673A\u5B89\u88C5\u72B6\u6001\u5E76\u8C03\u7528\u5BBF\u4E3B\u63D2\u4EF6\u7BA1\u7406\u5668\u51C6\u5907\uFF1B\u4E5F\u53EF\u590D\u5236\u4E0B\u65B9\u7CBE\u786E\u6765\u6E90\u5728\u539F\u751F\u63D2\u4EF6\u9875\u624B\u52A8\u6838\u5BF9\u3002"),
       h(
         "ol",
         { className: "pf_install_steps" },
@@ -12394,7 +13244,7 @@ function apply(ctx) {
       state.view === "history" ? h("div", { className: "pf_v8 pf8_flowback" }, h("button", { type: "button", className: "pf8_lk", disabled: busy, onClick: () => controller.showHome() }, "\u8FD4\u56DE")) : null,
       state.view === "featured" && !state.featuredId ? h("div", { className: "pf_v8 pf8_flowback" }, h("button", { type: "button", className: "pf8_lk", disabled: busy, onClick: () => controller.showHome() }, "\u8FD4\u56DE")) : null,
       !state.catalogOpen && state.error ? h("div", { className: "pf_banner pf_error", role: "alert" }, state.error) : null,
-      !state.catalogOpen && state.notice && !inlineStopNotice(state) && !(state.view === "home" && state.notice.startsWith("\u5DF2\u6062\u590D\u672C\u673A\u4EFB\u52A1\u4E0E\u65B9\u6848")) ? h("div", { className: "pf_banner", role: "status" }, state.notice) : null,
+      !state.catalogOpen && state.notice && !inlineStopNotice(state) && !state.notice.startsWith("\u5DF2\u6062\u590D\u672C\u673A\u4EFB\u52A1\u4E0E\u65B9\u6848") && !state.notice.startsWith("\u5DF2\u6253\u5F00\u5386\u53F2\u65B9\u6848") ? h("div", { className: "pf_banner", role: "status" }, state.notice) : null,
       !state.catalogOpen && state.telemetryWarning && !state.notice.includes(state.telemetryWarning) ? h("div", { className: "pf_banner pf_small", role: "status" }, `\u96C6\u4E2D\u540C\u6B65\u5F02\u5E38\uFF1A${state.telemetryWarning}`) : null,
       !state.catalogOpen && state.storageWarning && !state.notice.includes(state.storageWarning) ? h("div", { className: "pf_banner pf_small", role: "status" }, state.storageWarning) : null,
       !state.catalogOpen && state.followupWarning ? h("p", { className: "pf_banner pf_small", role: "status" }, state.followupWarning) : null,

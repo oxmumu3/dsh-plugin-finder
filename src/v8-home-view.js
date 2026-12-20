@@ -30,7 +30,7 @@ const PLAN_STATES = {
   native: { lego: 'ghost', dot: 'is-native', say: '给了解法：不用装' },
   single: { lego: 'have', dot: 'is-have', say: '给了解法：装一个' },
   combo: { lego: 'have', dot: 'is-have', say: '给了解法：拼几个' },
-  hybrid: { lego: 'build', dot: 'is-build', say: '给了解法：拼几个' },
+  hybrid: { lego: 'build', dot: 'is-build', say: '给了解法：复用并补缺' },
   gap: { lego: 'build', dot: 'is-build', say: '给了解法：要自己做' },
 };
 export const historyState = record => {
@@ -40,7 +40,8 @@ export const historyState = record => {
     if (feedback.outcome === 'partial') return { lego: 'build', dot: 'is-build', say: '做到一半，还能接着做' };
     if (feedback.outcome === 'blocked') return { lego: 'slot', dot: 'is-native', say: '上次没做成' };
   }
-  const plan = PLAN_STATES[text(record?.planKind)];
+  const effectiveKind = text(record?.latestPlanKind) || text(record?.planKind);
+  const plan = PLAN_STATES[effectiveKind];
   if (plan) return plan;
   if (text(record?.stage) === 'understand') return { lego: 'slot', dot: 'is-native', say: '还没给方案' };
   return { lego: 'slot', dot: 'is-native', say: '还没查完' };
@@ -125,9 +126,16 @@ export function createHomeView(React) {
       h('span', null, '累计已省约 ', h('b', null, formatWanTokens(savedTotal)), ' Token'),
       h('span', { className: 'pf8_eyebrow_more', 'aria-hidden': 'true' }, '›'))
       : null;
+    const pendingBrickKind = accepted
+      ? 'done'
+      : ['single', 'combo'].includes(text(state.plan?.kind))
+        ? 'have'
+        : text(state.plan?.kind) === 'native'
+          ? 'ghost'
+          : 'build';
     const hero = pending
       ? h('h1', { className: 'pf8_line', id: 'pfv_home_title' },
-        h(Lego, { kinds: [accepted ? 'done' : 'build'], label: accepted ? '已经做成了' : '上次的任务' }),
+        h(Lego, { kinds: [pendingBrickKind], label: accepted ? '已经做成了' : '上次的任务' }),
         short(text(pending.title).replace(/[。.!！?？]+$/, ''), 60),
         accepted ? ' 已经做成了。' : review ? ' 本次运行已结束。' : hasSession ? '。' : ' 还没做完。',
         pending.action ? h('button', { type: 'button', className: 'pf8_lk', onClick: pending.action }, review ? (hasSession ? '查看成果' : '回看方案') : state.creation && !hasSession ? '继续上次方案' : '接着做') : null)
@@ -137,9 +145,9 @@ export function createHomeView(React) {
     const historyRows = history.slice(0, 4).map((record, index) => {
       const kind = historyState(record);
       const when = searchTime(record.updatedAt || record.createdAt);
-      const label = text(record.title) || text(record.request) || '这件事';
+      const label = text(record.latestPlanTitle) || text(record.title) || text(record.request) || '这件事';
       const taskId = text(record.taskId);
-      const revisionId = text(record.latestRevisionId) || text(record.revisionId);
+      const revisionId = text(record.latestPlanRevisionId) || text(record.latestRevisionId) || text(record.revisionId);
       const canOpen = Boolean(taskId && typeof controller.openTask === 'function');
       const rowBody = [
         h('div', { key: 'main', className: 'pf8_row_main' },
