@@ -679,7 +679,7 @@ export function createFinderService(options={}){
           });
         }
         const deltaReply=turn.reply||`已基于第 ${targetMeta?.planVersion??restoreTarget.number} 版方案合并本次调整条件。`;
-        if(stageOnly){
+        if(stageOnly&&!returning){
           return response(base,{
             taskId,
             revisionId,
@@ -717,7 +717,7 @@ export function createFinderService(options={}){
         base,
         {droppedConstraints:turn?.droppedConstraints??[],note,allowOriginalRetraction:allowOrigRetract},
       );
-      if(stageOnly){
+      if(stageOnly&&!expertAdoption){
         const currentMeta=validPlanCatalog.find(item=>item.revisionId===base.revision.id);
         const reviseReply=turn?.reply||`已理解新目标：${intent.goal}`;
         return response(base,{

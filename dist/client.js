@@ -159,12 +159,19 @@ function parsePlan(raw, candidates, intent) {
   if (v.kind === "hybrid" ? !gaps.length : gaps.length) planFail("plan.gaps", "cardinality");
   if (!Array.isArray(v.steps)) planFail("plan.steps", v.steps === void 0 ? "required" : "type");
   if (v.steps.length > 10) planFail("plan.steps", "length");
+  const createdCapabilities = new Set(v.kind === "hybrid" ? v.steps.map((item) => {
+    try {
+      return typeof item === "string" ? jsonObject(item) : item;
+    } catch {
+      return null;
+    }
+  }).filter((item) => record(item) && item.owner === "create" && typeof item.capability === "string").map((item) => item.capability.trim()) : []);
   const steps = v.steps.map((raw2, index) => {
     const path = "plan.steps[" + index + "]", s = planObject(raw2, path);
     planExact(s, ["capability", "owner", "sourceCapability", "action", "input", "output"], path);
     if (!["dsh", "human", ...["gap", "hybrid"].includes(v.kind) ? ["create"] : [], ...ids].includes(s.owner)) planFail(path + ".owner", s.owner === void 0 ? "required" : typeof s.owner !== "string" ? "type" : "unknown-owner");
     if (!intent.capabilities.includes(s.capability)) planFail(path + ".capability", s.capability === void 0 ? "required" : typeof s.capability !== "string" ? "type" : "unknown-capability");
-    if (v.kind === "hybrid" && s.owner === "create" !== missing.has(s.capability)) planFail(path + ".owner", "gap-owner");
+    if (v.kind === "hybrid" && (s.owner === "create" && !missing.has(s.capability) || s.owner !== "create" && missing.has(s.capability) && !createdCapabilities.has(s.capability.trim()))) planFail(path + ".owner", "gap-owner");
     if (ids.includes(s.owner) && !candidates.find((p) => p.id === s.owner)?.capabilities?.includes(s.sourceCapability)) planFail(path + ".sourceCapability", "unknown-capability");
     if (!ids.includes(s.owner) && s.sourceCapability != null) planFail(path + ".sourceCapability", "value");
     return { capability: planText(s.capability, 150, path + ".capability"), owner: s.owner, sourceCapability: s.sourceCapability ?? null, action: planText(s.action, 600, path + ".action"), input: planText(s.input, 400, path + ".input"), output: planText(s.output, 400, path + ".output") };
@@ -4272,9 +4279,11 @@ function experienceSourceHealth(discovery) {
   if (excluded["author-unauthorized"]) return { incomplete: true, message: `\u6709 ${excluded["author-unauthorized"]} \u4E2A\u5019\u9009\u7684\u6765\u6E90\u8FD9\u6B21\u9700\u8981\u6388\u6743\uFF08HTTP 401\uFF09\uFF0C\u8FD9\u4E9B\u6CA1\u7B97\u8FDB\u7ED3\u679C\uFF1B${extra}${tail}` };
   if (excluded["author-forbidden"]) return { incomplete: true, message: `\u6709 ${excluded["author-forbidden"]} \u4E2A\u5019\u9009\u7684\u6765\u6E90\u8FD9\u6B21\u62D2\u7EDD\u8BBF\u95EE\uFF08HTTP 403\uFF09\uFF0C\u8FD9\u4E9B\u6CA1\u7B97\u8FDB\u7ED3\u679C\uFF1B${extra}${tail}` };
   if (excluded["author-missing"]) return { incomplete: true, message: `\u6709 ${excluded["author-missing"]} \u4E2A\u5019\u9009\u7684\u4F5C\u8005\u8D44\u6599\u8FD9\u6B21\u6253\u4E0D\u5F00\uFF08HTTP 404\uFF09\uFF0C\u8FD9\u4E9B\u6CA1\u7B97\u8FDB\u7ED3\u679C\uFF1B${extra}${tail}` };
-  if (excluded["author-incompatible"]) return { incomplete: true, message: `\u53E6\u6709 ${excluded["author-incompatible"]} \u4E2A\u5019\u9009\u5DF2\u5224\u4E3A\u548C\u5F53\u524D\u5BBF\u4E3B\u4E0D\u517C\u5BB9\uFF0C\u6CA1\u6709\u5217\u8FDB\u7ED3\u679C\uFF1B\u5B83\u4EEC\u5F53\u524D\u4E0D\u80FD\u88C5\u3002${noneBack ? "\u8FD9\u6B21\u4E00\u4E2A\u90FD\u6CA1\u627E\u5230\uFF0C\u4F46\u4E0D\u4EE3\u8868\u6CA1\u6709\u5408\u9002\u7684\u63D2\u4EF6\u3002" : ""}` };
+  if (excluded["author-incompatible"]) return { incomplete: false, message: `\u53E6\u6709 ${excluded["author-incompatible"]} \u4E2A\u5019\u9009\u5DF2\u5224\u4E3A\u548C\u5F53\u524D\u5BBF\u4E3B\u4E0D\u517C\u5BB9\uFF0C\u6CA1\u6709\u5217\u8FDB\u7ED3\u679C\uFF1B\u5B83\u4EEC\u5F53\u524D\u4E0D\u80FD\u88C5\u3002${noneBack ? "\u8FD9\u6B21\u4E00\u4E2A\u90FD\u6CA1\u627E\u5230\uFF0C\u4F46\u4E0D\u4EE3\u8868\u6CA1\u6709\u5408\u9002\u7684\u63D2\u4EF6\u3002" : ""}` };
   if (sourceTrouble) return { incomplete: true, message: `\u90E8\u5206\u6765\u6E90\u5C1A\u672A\u67E5\u5B8C\u3002${noneBack ? noneTail : returned > 0 ? foundTail : unknownTail}` };
-  if (coverage.some((item) => positiveCount(item.uninspected) || ["author-read-timeout", "author-unresolved", "extra-key-unknown"].some((reason) => positiveCount(item.excludedReasons?.[reason])))) {
+  const uncertainExclusion = coverage.some((item) => ["author-read-timeout", "author-unresolved", "extra-key-unknown"].some((reason) => positiveCount(item.excludedReasons?.[reason])));
+  const candidateCapReached = Number.isFinite(returned) && returned >= 6;
+  if (uncertainExclusion || !candidateCapReached && coverage.some((item) => positiveCount(item.uninspected))) {
     return { incomplete: true, message: `\u90E8\u5206\u5019\u9009\u5C1A\u672A\u6838\u5BF9\u5B8C\u6574\u3002${noneBack ? noneTail : returned > 0 ? foundTail : unknownTail}` };
   }
   if (sources.some((source) => source.status === "cached")) return { incomplete: false, message: "\u90E8\u5206\u6765\u6E90\u4F7F\u7528\u7F13\u5B58\u3002\u53EF\u4EE5\u5C55\u5F00\u641C\u7D22\u4F9D\u636E\uFF0C\u6838\u5BF9\u8D44\u6599\u7684\u8BFB\u53D6\u65F6\u95F4\u3002" };
@@ -5617,15 +5626,18 @@ function createPlanSurface(React2) {
 }
 
 // src/eligibility.js
-var SOFT = /最好|尽量|优先|倾向|更希望|尽可能|如果|可以考虑|不一定|\bprefer\b|\bideally\b|\bif\s+possible\b|\bwhere\s+possible\b/i;
+var SOFT = /最好|尽量|优先|倾向|更希望|尽可能|如果|假如|要是|假设|倘若|万一|可以考虑|不一定|\bprefer\b|\bideally\b|\bif\s+possible\b|\bwhere\s+possible\b/i;
+var HYPOTHETICAL_TAIL = /(?:呢|吗|么|会怎样|怎么样|行不行|可以吗|行吗|如何)$/iu;
 var KEY = /api[\s_-]*keys?|api\s*密钥|密钥|\btokens?\b|令牌/i;
 var ACCOUNT = /(?:第三方|外部|额外|新的?|其他)[^，；。]{0,6}(?:账户|账号)|(?:third[- ]party|additional|extra|another)\s+accounts?/i;
 var PROTECTION = /泄露|删除|展示|打印|泄漏|记录|写.{0,6}日志|写入|保存|上传|\b(?:leak|delete|display|print|log|store|upload)\b/i;
 var KEY_BAN_ZH = /(?:不要|禁止|不得|不能|不允许|拒绝|无需|无须|不需要|不想|不愿意|不再|不用|不)[^，；。]{0,30}(?:api[\s_-]*keys?|api\s*密钥|密钥|\btokens?\b|令牌|(?:第三方|外部|额外|新的?|其他)[^，；。]{0,6}(?:账户|账号))/i;
 var KEY_BAN_EN = /(?:\bno\b|\bwithout\b|\b(?:do|must|should)\s+not\b|\bdon['’]t\b)[^.;,]{0,45}(?:api[\s_-]*keys?|credentials?|tokens?|(?:third[- ]party|additional|extra|another)\s+accounts?)/i;
 var API_BAN = /(?:不要|禁止|不得|不能|不允许|拒绝|无需|无须|不需要|不想|不愿意|不再|不用|不)[^，；。]{0,12}(?:提供|配置|申请|购买|接入|使用|开通|绑定|连接|调用)[^，；。]{0,12}(?:(?:第三方|外部|额外|独立)[^，；。]{0,6})?\bapi\b/i;
-var DIRECT_REFUSAL = /(?:不要|别再|别|禁止|不得|不能|不允许|拒绝|不想|不再|不)\s*(?:再|自动|替我|帮我|继续|给我|额外|重新|新)*\s*(?:安装|装(?:新|这个|它|了|$)|启用)|(?:只|仅)(?:用|使用|靠)\s*(?:dsh\s*)?原生|(?:\b(?:do|must|should)\s+not\b|\bdon['’]t\b|\bno\b|\bnever\b|\bwithout\b)\s+(?:install(?:ation|ing)?|enabl(?:e|ing))\b/iu;
-var INSTALL_BAN = /(?:不要|禁止|不得|不能|不允许|拒绝|无需|无须|不需要|不想|不愿意|不再|不)[^，；。]{0,10}(?:安装|装|新增|启用|添加)[^，；。]{0,10}插件|(?:只|仅|限定)[^，；。]{0,12}(?:dsh|宿主)?[^，；。]{0,6}原生能力|(?:\b(?:do|must|should)\s+not\b|\bdon['’]t\b|\bno\b|\bnever\b|\bwithout\b)[^.;,]{0,25}(?:install|add|enable)[^.;,]{0,15}plugins?/i;
+var NATIVE_EXPLICIT = /(?:只|仅|限定)[^，；。]{0,12}(?:用|使用|靠)?\s*(?:dsh|宿主)?\s*原生(?:能力)?|\bonly\s+(?:use\s+)?native\b/iu;
+var SINGLE_PLUGIN_TARGET = /(?:不要|别再|别|禁止|不得|不能|不允许|拒绝|不想|不再|不用|不)[^，；。]{0,10}(?:安装|装|使用|用|启用|要)\s*(?:这个|该|这款|当前|上述|那款|那个|它)(?:插件)?|(?:换(?:一个|一款|成|别的|其他)|改用|替代|另一(?:个|款)插件)|\b(?:do\s+not|don['’]t)\s+(?:install|use)\s+(?:this|that)\s+plugin\b/iu;
+var DIRECT_REFUSAL = /(?:不要|别再|别|禁止|不得|不能|不允许|拒绝|不想|不再|不)\s*(?:再|自动|替我|帮我|继续|给我|额外|重新|新)*\s*(?:安装|装(?:新|任何|了|$)|启用)(?!\s*(?:这个|该|这款|当前|上述|那款|那个|它))|(?:只|仅)(?:用|使用|靠)\s*(?:dsh\s*)?原生|(?:\b(?:do|must|should)\s+not\b|\bdon['’]t\b|\bno\b|\bnever\b|\bwithout\b)\s+(?:install(?:ation|ing)?|enabl(?:e|ing))(?!\s+(?:this|that)\b)\b/iu;
+var INSTALL_BAN = /(?:不要|禁止|不得|不能|不允许|拒绝|无需|无须|不需要|不想|不愿意|不再|不)[^，；。]{0,10}(?:安装|装|新增|启用|添加)(?!\s*(?:这个|该|这款|当前|上述|那款|那个|它))[^，；。]{0,10}插件|(?:只|仅|限定)[^，；。]{0,12}(?:dsh|宿主)?[^，；。]{0,6}原生能力|(?:\b(?:do|must|should)\s+not\b|\bdon['’]t\b|\bno\b|\bnever\b|\bwithout\b)[^.;,]{0,25}(?:install|add|enable)(?!\s+(?:this|that)\s+plugin\b)[^.;,]{0,15}plugins?/i;
 function extractEligibility(constraints = []) {
   if (!Array.isArray(constraints) || constraints.some((value) => typeof value !== "string")) throw new TypeError("constraints must be a string array");
   const result = { requiresNoApiKey: false, nativeOnly: false, filters: [], unresolvedConstraints: [] };
@@ -5638,14 +5650,15 @@ function extractEligibility(constraints = []) {
     const clauses = original.normalize("NFKC").split(/[，,；;。.!！?？]/u).map((clause) => clause.trim()).filter(Boolean);
     let partiallyUnresolved = clauses.length === 0;
     for (const clause of clauses) {
-      if (SOFT.test(clause)) {
+      if (SOFT.test(clause) || HYPOTHETICAL_TAIL.test(clause)) {
         partiallyUnresolved = true;
         continue;
       }
       const account = ACCOUNT.test(clause);
       const api = API_BAN.test(clause) && !KEY.test(clause);
       const keyBan = !PROTECTION.test(clause) && (KEY_BAN_ZH.test(clause) || KEY_BAN_EN.test(clause) || api);
-      const installBan = INSTALL_BAN.test(clause) || DIRECT_REFUSAL.test(clause);
+      const singlePluginSwap = SINGLE_PLUGIN_TARGET.test(original) && !NATIVE_EXPLICIT.test(clause);
+      const installBan = !singlePluginSwap && (INSTALL_BAN.test(clause) || DIRECT_REFUSAL.test(clause));
       if (keyBan) {
         result.requiresNoApiKey = true;
         keyConstraints.add(original);
