@@ -41,7 +41,12 @@ test('an older revised plan compares selected packages with its own previous pla
   const original=copy(task);
   for(const id of ['p','i','scan'])assert.equal('planChange' in projectWorkflow(task,id),false);
   assert.deepEqual(projectWorkflow(task,'new').planChange,{
-    fromTitle:plan.title,fromRevisionId:'p',added:['资料检索'],removed:['目录浏览'],before:intent.output,after:changed.output,
+    fromTitle:plan.title,fromRevisionId:'p',fromPlanVersion:1,toPlanVersion:3,triggerNote:'补充分组检索',branchedFromHistorical:true,
+    before:intent.output,after:changed.output,inputChanged:false,inputBefore:intent.input,inputAfter:changed.input,
+    outputBefore:intent.output,outputAfter:changed.output,kindBefore:'combo',kindAfter:'combo',
+    added:['资料检索'],removed:['目录浏览'],kept:['local-library'],
+    gapsAdded:[],gapsRemoved:[],gapsKept:[],capabilitiesAdded:[],capabilitiesRemoved:[],
+    constraintsAdded:[],constraintsRemoved:[],constraintsKept:intent.constraints,
   });
   assert.deepEqual(task,original);
 });
@@ -53,7 +58,14 @@ test('same-plugin edits survive reopen, and display changes do not enter storage
   const edit=await f.service.refine({...ids(first.workflow),feedback:'缩小时间范围'});
   assert.equal('planChange' in edit.workflow,false);
   const next=await f.service.recommend({...ids(edit.workflow),intent:edit.intent});
-  const expected={fromTitle:plan.title,fromRevisionId:first.workflow.revisionId,added:[],removed:[],before:intent.goal,after:goal};
+  const expected={
+    fromTitle:plan.title,fromRevisionId:first.workflow.revisionId,fromPlanVersion:1,toPlanVersion:2,triggerNote:'缩小时间范围',branchedFromHistorical:false,
+    before:intent.goal,after:goal,inputChanged:false,inputBefore:intent.input,inputAfter:intent.input,
+    outputBefore:intent.output,outputAfter:intent.output,kindBefore:'single',kindAfter:'single',
+    added:[],removed:[],kept:['local-library'],
+    gapsAdded:[],gapsRemoved:[],gapsKept:[],capabilitiesAdded:[],capabilitiesRemoved:[],
+    constraintsAdded:[],constraintsRemoved:[],constraintsKept:intent.constraints,
+  };
   assert.deepEqual(next.workflow.planChange,expected);
   const restarted=fixture({persistence:f});
   assert.deepEqual((await restarted.service.bootstrap()).workflow.planChange,expected);
@@ -70,7 +82,12 @@ test('identical plan details never turn a requested change into a delivery claim
   const edit=await f.service.refine({...ids(first.workflow),feedback:'请另外安排两种导出格式'});
   const revised=await f.service.recommend({...ids(edit.workflow),intent:edit.intent});
   assert.deepEqual(revised.workflow.planChange,{
-    fromTitle:plan.title,fromRevisionId:first.workflow.revisionId,added:[],removed:[],before:'',after:'',
+    fromTitle:plan.title,fromRevisionId:first.workflow.revisionId,fromPlanVersion:1,toPlanVersion:2,triggerNote:'请另外安排两种导出格式',branchedFromHistorical:false,
+    before:'',after:'',inputChanged:false,inputBefore:intent.input,inputAfter:intent.input,
+    outputBefore:intent.output,outputAfter:intent.output,kindBefore:'single',kindAfter:'single',
+    added:[],removed:[],kept:['local-library'],
+    gapsAdded:[],gapsRemoved:[],gapsKept:[],capabilitiesAdded:[],capabilitiesRemoved:[],
+    constraintsAdded:[],constraintsRemoved:[],constraintsKept:intent.constraints,
   });
 });
 
@@ -79,10 +96,17 @@ test('a changed capability is visible even if the goal and output stay the same,
   const workflow={...legacyWorkflow,intent:{...intent,capabilities:['筛选资料来源']},plan:{...plan,title:'按来源筛选'}};
   const revision={id:'updated',number:2,parentRevisionId:'p',feedbackText:'缩小范围',workflow};
   const task={id:'example',originalRequest:request,feedback:[],handoffs:[],revisions:[original,revision]};
-  const expected={fromRevisionId:'p',fromTitle:plan.title,added:[],removed:[],before:'本地检索',after:'筛选资料来源'};
+  const expected={
+    fromRevisionId:'p',fromTitle:plan.title,fromPlanVersion:1,toPlanVersion:2,triggerNote:'缩小范围',branchedFromHistorical:false,
+    before:'本地检索',after:'筛选资料来源',inputChanged:false,inputBefore:intent.input,inputAfter:intent.input,
+    outputBefore:intent.output,outputAfter:intent.output,kindBefore:'single',kindAfter:'single',
+    added:[],removed:[],kept:['local-library'],
+    gapsAdded:[],gapsRemoved:[],gapsKept:[],capabilitiesAdded:['筛选资料来源'],capabilitiesRemoved:['本地检索'],
+    constraintsAdded:[],constraintsRemoved:[],constraintsKept:intent.constraints,
+  };
   assert.deepEqual(projectWorkflow(task).planChange,expected);
   workflow.intent=intent;
-  assert.deepEqual(projectWorkflow(task).planChange,{...expected,before:plan.title,after:workflow.plan.title});
+  assert.deepEqual(projectWorkflow(task).planChange,{...expected,capabilitiesAdded:[],capabilitiesRemoved:[],before:plan.title,after:workflow.plan.title});
   workflow.creation={blueprint:{name:'资料卡',purpose:'看资料',workflow:'本地查看'},questions:[]};
   assert.equal('planChange' in projectWorkflow(task),false);
 });

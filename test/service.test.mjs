@@ -96,7 +96,7 @@ test('live discovery receives Key eligibility before candidate slots fill and pe
 });
 test('rich recommendation preserves every capability while requesting compact output with reasoning headroom',async()=>{
  let call;const svc=createFinderService({discovery:discover([]),model:{status:()=>({configured:true}),call:async arg=>{call=arg;return{text:JSON.stringify({...basePlan,kind:'gap',pluginIds:[],steps:[]})};}}});
- await svc.recommend({intent});assert.equal(call.maxTokens,12000);assert.match(call.system,/简洁输出/);assert.match(call.system,/覆盖intent.capabilities中的每一项/);assert.deepEqual(call.data.intent.capabilities,intent.capabilities);
+ await svc.recommend({intent});assert.equal(call.maxTokens,4500);assert.match(call.system,/简洁输出/);assert.match(call.system,/覆盖intent.capabilities中的每一项/);assert.deepEqual(call.data.intent.capabilities,intent.capabilities);
 });
 test('getting started recommendation keeps unspecified material unknown and limits the proposed work to a first usable entry',async()=>{
  const startIntent={goal:'了解插件并在当前工作区开始使用',input:'尚未提供具体文件',output:'用途说明与一个可用起点',constraints:['不读取无关项目'],capabilities:['核对数据','生成报告'],queries:['csv report']};

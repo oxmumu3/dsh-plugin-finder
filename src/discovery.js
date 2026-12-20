@@ -86,10 +86,12 @@ function keyRequirement(documentation) {
   return free ? optional || required ? 'optional' : 'not-required' : optional ? 'optional' : required ? 'required' : 'unknown';
 }
 
-export function createDiscovery({ market, fetchImpl = fetch, now = () => new Date(), signal: externalLifetimeSignal,searchTimeoutMs=45000,authorTimeoutMs=8000,sourceTimeoutMs=25000,onFullCatalog } = {}) {
+export function createDiscovery({ market, fetchImpl = fetch, now = () => new Date(), signal: externalLifetimeSignal,searchTimeoutMs=45000,authorTimeoutMs=8000,sourceTimeoutMs=25000,onFullCatalog,readLocalCatalog } = {}) {
   const ownLifetime = new AbortController();
   const lifetimeSignal = AbortSignal.any([ownLifetime.signal, externalLifetimeSignal].filter(Boolean));
   const cache = new Map();
+  const readmeCache = new Map();
+  const README_TTL = 30 * 60 * 1000;
   const milliseconds = () => { const value = now(); return value instanceof Date ? value.getTime() : Number(value); };
   const iso = () => new Date(milliseconds()).toISOString();
 
@@ -261,9 +263,18 @@ export function createDiscovery({ market, fetchImpl = fetch, now = () => new Dat
       const paths = context.communityEntryId ? unique([directory ? `${directory}/README.md` : 'README.md',directory ? `${directory}/README.zh.md` : 'README.zh.md']) : unique([directory ? `${directory}/README.md` : 'README.md', 'README.md', 'README.zh.md']);
       for (const path of paths) {
         const url = `https://raw.githubusercontent.com/${repo.name}/${ref}/${path}`;
+        const cachedReadme = readmeCache.get(url);
+        if (cachedReadme && (/^[a-f0-9]{40}$/.test(ref) || milliseconds() - cachedReadme.at < README_TTL)) {
+          documentation = { url, text: cachedReadme.text, readAt: cachedReadme.readAt, truncated: cachedReadme.truncated };
+          if (!commit) limitations.push('README 读取的是作者当前分支，可能与所列 npm 版本不同；需核对版本差异。');
+          break;
+        }
         try {
           const text = await read(url, { signal });
-          documentation = { url, text: text.slice(0, 6000), readAt: iso(), truncated: text.length > 6000 };
+          const sliced = text.slice(0, 6000), readAt = iso(), truncated = text.length > 6000;
+          if (readmeCache.size >= 96) readmeCache.delete(readmeCache.keys().next().value);
+          readmeCache.set(url, { text: sliced, readAt, truncated, at: milliseconds() });
+          documentation = { url, text: sliced, readAt, truncated };
           if (!commit) limitations.push('README 读取的是作者当前分支，可能与所列 npm 版本不同；需核对版本差异。');
           break;
         } catch { abortIfNeeded(signal, lifetimeSignal); }
@@ -271,9 +282,9 @@ export function createDiscovery({ market, fetchImpl = fetch, now = () => new Dat
     }
     if (!documentation.text) { const warning = `${manifest.name}: README unavailable; only manifest and index evidence read`; warnings.push(warning); limitations.push('本轮未能读取作者 README，输入输出与首次使用方式仍待确认。'); }
     const description = String(manifest.description ?? localized(entry.description) ?? '').trim();
-    const sourceDescription = localized(entry.description);
-    const keywords = unique([...(Array.isArray(manifest.keywords) ? manifest.keywords : []), ...(Array.isArray(entry.metadata?.keywords) ? entry.metadata.keywords : [])].filter(word => typeof word === 'string')).slice(0, 20);
-    const capabilities = unique([description.slice(0, 140), sourceDescription.slice(0, 140), ...keywords.slice(0, 4), ...inferCapabilities(description + ' ' + sourceDescription)]).slice(0, 12);
+    const sourceDescription = String(localized(entry.description) ?? '').trim();
+    const keywords = unique([...(Array.isArray(manifest.keywords) ? manifest.keywords : []), ...(Array.isArray(entry.metadata?.keywords) ? entry.metadata.keywords : [])].filter(word => typeof word === 'string').map(word => word.trim()).filter(Boolean)).slice(0, 20);
+    const capabilities = unique([description.slice(0, 140).trim(), sourceDescription.slice(0, 140).trim(), ...keywords.slice(0, 4), ...inferCapabilities(description + ' ' + sourceDescription)].filter(Boolean)).slice(0, 12);
     if (!capabilities.length) capabilities.push(String(manifest.name).slice(0, 140));
     const extraApiKey = keyRequirement(description + '\n' + documentation.text);
     return {
@@ -294,7 +305,7 @@ export function createDiscovery({ market, fetchImpl = fetch, now = () => new Dat
   }
 
   return {
-    close() { ownLifetime.abort(); cache.clear(); },
+    close() { ownLifetime.abort(); cache.clear(); readmeCache.clear(); },
     async searchSelected({communityEntryId,hostVersion,nodeVersion,platform,signal}={}){
       const selected=getCommunityEntry(communityEntryId);
       if(!selected)throw new Error('Selected community entry is unavailable');
@@ -367,26 +378,52 @@ export function createDiscovery({ market, fetchImpl = fetch, now = () => new Dat
         return{candidates:[],sources:[source],warnings,searchedAt:iso(),selected:selectedContext,coverage:{scope:'selected-entry',inspected:1,resolved:0}};
       }
     },
-    async search({ intent, hostVersion, nodeVersion, platform, requiresNoApiKey=false, signal } = {}) {
+    async search({ intent, hostVersion, nodeVersion, platform, requiresNoApiKey=false, seedCandidates=[], excludedPackages=[], signal } = {}) {
       abortIfNeeded(signal, lifetimeSignal);
       const deadline=Date.now()+searchTimeoutMs;
+      const excludedSet=new Set((Array.isArray(excludedPackages)?excludedPackages:[]).filter(x=>typeof x==='string'&&x.trim()).flatMap(x=>{const s=x.trim().toLowerCase();return[s,s.split('/').pop()];}));
+      const isExcludedName=name=>{if(typeof name!=='string'||!name)return false;const lower=name.toLowerCase();return excludedSet.has(lower)||excludedSet.has(lower.split('/').pop());};
+      const verifiedSeeds=new Map();
+      for(const seed of Array.isArray(seedCandidates)?seedCandidates:[]){
+        if(!seed||seed.evidence?.metadata!=='manifest-checked'||!seed.install?.packageName||isExcludedName(seed.name)||isExcludedName(seed.install.packageName))continue;
+        if(hostVersion&&assessCompatibility(seed,hostVersion).status==='incompatible')continue;
+        if(seed.compatibility?.node&&assessCompatibility({compatibility:{dsh:seed.compatibility.node,basis:'engines.node'}},nodeVersion??process.versions.node).status==='incompatible')continue;
+        verifiedSeeds.set(`${seed.install.packageName}\n${seed.install.version??''}`,structuredClone(seed));
+        if(!verifiedSeeds.has(seed.install.packageName))verifiedSeeds.set(seed.install.packageName,structuredClone(seed));
+      }
       const queryGroups=unique((intent?.queries??[]).map(value=>termsFor({queries:[value]}).sort().join('\n'))).slice(0,8).map(value=>value.split('\n'));
       const primaryTerms=termsFor({queries:intent?.queries??[]});const secondaryTerms=termsFor({capabilities:intent?.capabilities??[]});const terms=unique([...primaryTerms,...secondaryTerms]); const query = String((intent?.queries ?? []).find(value => /[a-z]/i.test(value)) ?? intent?.queries?.[0] ?? intent?.goal ?? '').slice(0, 80);
       const rows = []; const sources = []; const warnings = [];const sourceCounts=new Map();
       // 绑定发起这次搜索时的进度代数：旧请求的迟到事件不会写进新一代。
       const progressId = currentProgressId();
-      sources.push = function (item) { try { const count = Number(item?.total) || 0; recordProgress({ text: `${item?.title || '来源'}：${item?.status === 'failed' ? '读取失败' : `读到 ${count} 条`}` }, progressId); } catch {} return Array.prototype.push.call(this, item); };
+      sources.push = function (item) { try { const count = Number(item?.total) || 0; if (item?.status !== 'unconfigured') recordProgress({ text: `${item?.title || '来源'}：${item?.status === 'failed' ? '读取失败' : `读到 ${count} 条`}` }, progressId); } catch {} return Array.prototype.push.call(this, item); };
       const counts=source=>{if(!sourceCounts.has(source))sourceCounts.set(source,{matched:0,inspected:0,resolved:0,excluded:0});return sourceCounts.get(source);};
       const addRows = (entries, origin, forced = false) => {
         for (const entry of entries) {
+          if (isExcludedName(entry?.name) || isExcludedName(entry?.expectedPackageName)) continue;
           const score = rankEntry(entry, primaryTerms, secondaryTerms, queryGroups);
           if (score || forced) {rows.push({ entry, origin, score: score || 1, query, terms });counts(origin).matched++;}
         }
       };
+      const localCatalogSnapshot = typeof readLocalCatalog === 'function' ? (() => { try { return readLocalCatalog(); } catch { return null; } })() : null;
       const sourceSignal=AbortSignal.any([signal,lifetimeSignal,AbortSignal.timeout(Math.min(sourceTimeoutMs,searchTimeoutMs))].filter(Boolean));
       const sourceJson=(url,options)=>json(url,{...options,signal:sourceSignal});
       await Promise.all([
         (async()=>{
+          if(localCatalogSnapshot&&Array.isArray(localCatalogSnapshot.entries)&&localCatalogSnapshot.entries.length>0&&!cache.has(FULL_URL)){
+            const localEntries=[];let npmTotal=0,githubOnlyTotal=0;
+            for(const row of localCatalogSnapshot.entries){
+              const repository=repositoryOf(row.sourceUrl||row.repositoryUrl);if(!repository)continue;
+              const npm=typeof row.npmName==='string'&&row.npmName?row.npmName:null;
+              if(npm)npmTotal++;else githubOnlyTotal++;
+              localEntries.push({name:npm||row.name,title:`${repository.name}${repository.directory?'#'+repository.directory:''}`,description:row.summary||'',repository,...(npm?{expectedPackageName:npm}:{}),metadata:{category:row.sourceCategory,keywords:[]},...(npm&&row.version?{versions:[{version:row.version,source:{type:'npm'}}]}:{}),supplyKind:npm?'npm':'github-only'});
+            }
+            if(localEntries.length>0){
+              const source={id:'awesome-full',title:'Awesome DSH 完整社区目录',url:FULL_URL,status:'cached',fetchedAt:localCatalogSnapshot.fetchedAt||iso(),total:localCatalogSnapshot.sourceTotal||localEntries.length,npmTotal,githubOnlyTotal,rejectedRows:localCatalogSnapshot.rejectedTotal||0,catalogUpdatedAt:localCatalogSnapshot.sourceUpdatedAt||null};
+              sources.push(source);addRows(localEntries,source);
+              return;
+            }
+          }
           try{
             const result=await sourceJson(FULL_URL,{maxBytes:64*1024*1024});
             const catalog=fullCatalog(result.value);
@@ -423,7 +460,9 @@ export function createDiscovery({ market, fetchImpl = fetch, now = () => new Dat
           catch (error) { sources.push({ id: 'host-market', title: 'DSH 已配置市场', url: '', status: 'failed', fetchedAt: null, total: 0, error: String(error.message).slice(0, 250) }); warnings.push('DSH 已配置市场不可读取。'); return; }
           if (!host?.listIndexes || !host?.search) { sources.push({ id: 'host-market', title: 'DSH 已配置市场', url: '', status: 'unconfigured', fetchedAt: null, total: 0 }); return; }
           try {
-            const indexes = await waitForHost(host.listIndexes(), sourceSignal);
+            const rawIndexes = await waitForHost(host.listIndexes(), sourceSignal);
+            const list = Array.isArray(rawIndexes) ? rawIndexes : Array.isArray(rawIndexes?.items) ? rawIndexes.items : Array.isArray(rawIndexes?.indexes) ? rawIndexes.indexes : [];
+            const indexes = list.filter(item => item && typeof item.url === 'string' && item.url.trim());
             if (!indexes.length) { sources.push({ id: 'host-market', title: 'DSH 已配置市场', url: '', status: 'unconfigured', fetchedAt: null, total: 0 }); return; }
             if (indexes.length > 8) warnings.push('本轮仅读取前 8 个已配置市场，其余来源尚未搜索。');
             for (const index of indexes.slice(0, 8)) {
@@ -464,6 +503,17 @@ export function createDiscovery({ market, fetchImpl = fetch, now = () => new Dat
         try { const names = group.map(row => String(row.entry?.name ?? '').split('#').pop()).filter(Boolean).slice(0, 3); if (names.length) recordProgress({ text: `正在核对候选插件：${names.join('、')}` }, progressId); } catch {}
         const results = await Promise.all(group.map(async row => {
           const origins=row.origins??[row.origin];for(const origin of origins)counts(origin).inspected++;
+          const chosenVer=versionOf(row.entry,hostVersion)?.version??'';
+          const pkgKey=row.entry?.expectedPackageName||row.entry?.name||'';
+          const reused=pkgKey?(verifiedSeeds.get(`${pkgKey}\n${chosenVer}`)??(!chosenVer?verifiedSeeds.get(pkgKey):null)):null;
+          if(reused){
+            resolved++;for(const origin of origins)counts(origin).resolved++;
+            if(requiresNoApiKey&&!['not-required','optional'].includes(reused.requirements?.extraApiKey)){excluded++;for(const origin of origins)counts(origin).excluded++;const reason=reused.requirements?.extraApiKey==='required'?'extra-key-required':'extra-key-unknown';excludedReasons[reason]=(excludedReasons[reason]??0)+1;return null;}
+            const clone=structuredClone(reused);
+            clone.sourceTags=unique([...(row.origins??[row.origin]),...(Array.isArray(clone.sourceTags)?clone.sourceTags:[])]);
+            clone.match={score:row.score,terms:row.terms??[],capabilities:[]};
+            return clone;
+          }
           const authorSignal=AbortSignal.any([signal,lifetimeSignal,AbortSignal.timeout(Math.max(1,Math.min(authorTimeoutMs,deadline-Date.now())))].filter(Boolean));
           try { const entry = await authorDetails(row, { signal:authorSignal, hostVersion, nodeVersion, platform, warnings });resolved++;
             for(const origin of origins)counts(origin).resolved++;

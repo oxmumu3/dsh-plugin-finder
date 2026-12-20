@@ -32,11 +32,14 @@ export function experienceSourceHealth(discovery) {
   if (excluded['author-unauthorized']) return { incomplete: true, message: `有 ${excluded['author-unauthorized']} 个候选的来源这次需要授权（HTTP 401），这些没算进结果；${extra}${tail}` };
   if (excluded['author-forbidden']) return { incomplete: true, message: `有 ${excluded['author-forbidden']} 个候选的来源这次拒绝访问（HTTP 403），这些没算进结果；${extra}${tail}` };
   if (excluded['author-missing']) return { incomplete: true, message: `有 ${excluded['author-missing']} 个候选的作者资料这次打不开（HTTP 404），这些没算进结果；${extra}${tail}` };
-  if (excluded['author-incompatible']) return { incomplete: true, message: `另有 ${excluded['author-incompatible']} 个候选已判为和当前宿主不兼容，没有列进结果；它们当前不能装。${noneBack ? '这次一个都没找到，但不代表没有合适的插件。' : ''}` };
+  if (excluded['author-incompatible']) return { incomplete: false, message: `另有 ${excluded['author-incompatible']} 个候选已判为和当前宿主不兼容，没有列进结果；它们当前不能装。${noneBack ? '这次一个都没找到，但不代表没有合适的插件。' : ''}` };
   if (sourceTrouble) return { incomplete: true, message: `部分来源尚未查完。${noneBack ? noneTail : returned > 0 ? foundTail : unknownTail}` };
   // A live index does not mean every match was read or its requirements verified.
-  // Known exclusions (such as a required Key) are not unfinished evidence.
-  if (coverage.some(item => positiveCount(item.uninspected) || ['author-read-timeout', 'author-unresolved', 'extra-key-unknown'].some(reason => positiveCount(item.excludedReasons?.[reason])))) {
+  // Known exclusions (such as a required Key or reaching the 6-candidate top-K cap
+  // with zero uncertain exclusions) are not unfinished evidence.
+  const uncertainExclusion = coverage.some(item => ['author-read-timeout', 'author-unresolved', 'extra-key-unknown'].some(reason => positiveCount(item.excludedReasons?.[reason])));
+  const candidateCapReached = Number.isFinite(returned) && returned >= 6;
+  if (uncertainExclusion || (!candidateCapReached && coverage.some(item => positiveCount(item.uninspected)))) {
     return { incomplete: true, message: `部分候选尚未核对完整。${noneBack ? noneTail : returned > 0 ? foundTail : unknownTail}` };
   }
   if (sources.some(source => source.status === 'cached')) return { incomplete: false, message: '部分来源使用缓存。可以展开搜索依据，核对资料的读取时间。' };

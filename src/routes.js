@@ -30,7 +30,7 @@ export function registerFinderRoutes(ctx,service){
       if(new URL(request.url).search)return reply({error:{code:'INVALID_INPUT',message:'不支持查询参数。'}},400);
       let body={};
       if(method==='POST'){
-        const bodyLimit=endpoint==='import'?8100000:['creation-update','creation-refine'].includes(endpoint)?262144:endpoint==='recommend'?65536:32768;
+        const bodyLimit=endpoint==='import'?8100000:['creation-update','creation-refine'].includes(endpoint)?262144:endpoint==='recommend'?98304:32768;
         if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))return reply({error:{code:'CONTENT_TYPE',message:'请发送 JSON 请求。'}},415);
         if(Number(request.headers.get('content-length'))>bodyLimit)return reply({error:{code:'BODY_TOO_LARGE',message: endpoint==='import'?'备份文件过大，请分任务导入。':'请求过长，请缩短。'}},413);
         const bytes=await request.arrayBuffer();if(bytes.byteLength>bodyLimit)return reply({error:{code:'BODY_TOO_LARGE',message:endpoint==='import'?'备份文件过大，请分任务导入。':'请求过长，请缩短。'}},413);

@@ -28,7 +28,7 @@ import {safePlanValidationIssue,FinderError} from './src/contracts.js';
 import {createExpertSessions,registerExpertSession,verifyExpertSession} from './src/expert-session.js';
 import {createCreatorAssist,registerCreatorAssist,hostPresetReader} from './src/creator-assist.js';
 import {createCommunityRefresher} from './src/community-refresh.js';
-import {browseCommunity,getCommunityOverview} from './src/community-catalog.js';
+import {browseCommunity,getActiveCommunityCatalog,getCommunityOverview} from './src/community-catalog.js';
 import {summarizeTokenSavingsLedger} from './src/token-savings.js';
 import {createPluginUpdateManager} from './src/plugin-updates.js';
 export const name='plugin-finder';
@@ -69,7 +69,18 @@ export async function apply(ctx){
   const archiveRoot=catalogArchiveRoot(ctx),archiveHome=archiveRoot?ctx.get('profileContext',false)?.home:undefined;
   const communityRefresher=createCommunityRefresher({cacheHome:archiveHome,signal:lifetime.signal});
   await communityRefresher.init().catch(()=>{});
-  const discovery=createDiscovery({market:()=>ctx.get('pluginMarket',false),signal:lifetime.signal,onFullCatalog:(raw,fetchedAt)=>{void communityRefresher.ingestLiveCatalog(raw,fetchedAt).catch(()=>{});}});
+  const discovery=createDiscovery({
+    market:()=>ctx.get('pluginMarket',false),
+    signal:lifetime.signal,
+    onFullCatalog:(raw,fetchedAt)=>{void communityRefresher.ingestLiveCatalog(raw,fetchedAt).catch(()=>{});},
+    readLocalCatalog:()=>{
+      const st=communityRefresher.status();
+      if(st.source==='refreshed'&&Number.isFinite(Date.parse(st.fetchedAt))&&Date.now()-Date.parse(st.fetchedAt)<24*60*60*1000){
+        return getActiveCommunityCatalog();
+      }
+      return null;
+    },
+  });
   const workflowTable=store.table('workflow');
   const workflowStore={read:()=>workflowTable.get('current'),write:row=>workflowTable.put('current',workflow.parse(row)),clear:()=>workflowTable.delete('current')};
   const tasks=historyStoreHandle.table('tasks');

@@ -82,7 +82,7 @@ function validateTask(value){
       if(task.id.startsWith(OPPORTUNITY_TASK_PREFIX)&&!cleaned.workflow.opportunityOrigin)fail('INVALID_BACKUP');
     }else if(firstOrigin?!cleaned.workflow.opportunityOrigin||!sameOpportunityOrigin(firstOrigin,cleaned.workflow.opportunityOrigin):cleaned.workflow.opportunityOrigin!==undefined)fail('INVALID_BACKUP');
     if(cleaned.workflow.request!==task.originalRequest)fail('INVALID_BACKUP');
-    if(task.originalConstraints.some(constraint=>!cleaned.workflow.intent.constraints.includes(constraint)))fail('INVALID_BACKUP');
+    if((task.format===1||index===0)&&task.originalConstraints.some(constraint=>!cleaned.workflow.intent.constraints.includes(constraint)))fail('INVALID_BACKUP');
     const parentRevision=task.revisions.find(item=>item.id===parent);
     if(parentRevision?.workflow.localOnly)cleaned.workflow.localOnly=true;
     if(parentRevision?.workflow.communityEntryId!==undefined&&parentRevision.workflow.communityEntryId!==cleaned.workflow.communityEntryId)fail('INVALID_BACKUP');
@@ -172,10 +172,10 @@ function revisionLineage(task,selected){
 
 // Candidate IDs can include a source/version suffix. Compare selected package
 // identities only; this summary cannot establish installation or availability.
-function selectedPackages(workflow){
+export function selectedPackages(workflow){
   const selected=new Map();
-  for(const id of workflow.plan.pluginIds){
-    const candidate=workflow.candidates.find(item=>item.id===id);
+  for(const id of workflow.plan?.pluginIds??[]){
+    const candidate=(workflow.candidates??[]).find(item=>item.id===id);
     if(!candidate)continue;
     const pkg=candidate.install?.packageName||candidate.name;
     const entry=featuredCatalog.find(item=>item.components.length===1&&item.components[0]===pkg);
@@ -184,10 +184,34 @@ function selectedPackages(workflow){
   return selected;
 }
 
+export function projectPlanRevisions(task){
+  const byId=new Map(task.revisions.map(revision=>[revision.id,revision]));
+  const planRows=task.revisions.filter(rev=>rev.workflow.stage==='plan'&&!rev.workflow.creation);
+  return planRows.map((rev,index)=>{
+    const wf=rev.workflow,parent=byId.get(rev.parentRevisionId);
+    const gaps=(wf.plan?.gaps??[]).map(gap=>gap.capability);
+    const feedbackText=rev.feedbackText||(parent?.workflow.stage==='understand'&&parent.feedbackText?parent.feedbackText:'');
+    return{
+      revisionId:rev.id,
+      planVersion:index+1,
+      revisionNumber:rev.number,
+      parentRevisionId:rev.parentRevisionId,
+      title:wf.plan?.title??wf.intent.goal,
+      kind:wf.plan?.kind??'gap',
+      plugins:[...selectedPackages(wf).values()],
+      gapCount:gaps.length,
+      gaps,
+      feedbackText,
+      needsSearchRetry:Boolean(needsSearchRetry(wf.plan,wf.discovery)),
+      createdAt:rev.createdAt,
+    };
+  });
+}
+
 // This is a local view of saved results. Never infer what changed from the
 // user's feedback text or write a comparison into a stored workflow.
-function projectPlanChange(lineage){
-  const current=lineage.at(-1).workflow;
+function projectPlanChange(lineage,planRevisions,planVersionById){
+  const currentRev=lineage.at(-1),current=currentRev.workflow;
   if(current.stage!=='plan'||current.creation||needsSearchRetry(current.plan,current.discovery))return;
   const previous=lineage.findLastIndex((row,index)=>index<lineage.length-1&&row.workflow.stage==='plan'&&!needsSearchRetry(row.workflow.plan,row.workflow.discovery));
   if(previous<0||!lineage.slice(previous+1).some(row=>row.feedbackText))return;
@@ -195,14 +219,50 @@ function projectPlanChange(lineage){
   if(base.creation)return;
   const oldPackages=selectedPackages(base),newPackages=selectedPackages(current);
   const difference=(left,right)=>[...left].filter(([key])=>!right.has(key)).map(([,name])=>name);
+  const intersection=(left,right)=>[...left].filter(([key])=>right.has(key)).map(([,name])=>name);
+  const oldGaps=(base.plan?.gaps??[]).map(g=>g.capability),newGaps=(current.plan?.gaps??[]).map(g=>g.capability);
+  const oldGapSet=new Set(oldGaps),newGapSet=new Set(newGaps);
+  const oldCaps=base.intent.capabilities??[],newCaps=current.intent.capabilities??[];
+  const oldCons=base.intent.constraints??[],newCons=current.intent.constraints??[];
+  const inputChanged=base.intent.input!==current.intent.input;
   const [before,after]=[
-    [base.intent.output,current.intent.output],
     [base.intent.goal,current.intent.goal],
-    [base.intent.capabilities.join('、'),current.intent.capabilities.join('、')],
+    [base.intent.output,current.intent.output],
+    [oldCaps.join('、'),newCaps.join('、')],
     [base.intent.input,current.intent.input],
     [base.plan.title,current.plan.title],
   ].find(([a,b])=>a!==b)??['',''];
-  return{fromTitle:base.plan.title,fromRevisionId:prior.id,added:difference(newPackages,oldPackages),removed:difference(oldPackages,newPackages),before,after};
+  const currentIdx=planRevisions.findIndex(item=>item.revisionId===currentRev.id);
+  const chronoPrev=currentIdx>0?planRevisions.slice(0,currentIdx).findLast(item=>!item.needsSearchRetry):null;
+  const triggerNote=lineage.slice(previous+1).map(row=>row.feedbackText).filter(Boolean).join('；');
+  return{
+    fromTitle:base.plan.title,
+    fromRevisionId:prior.id,
+    fromPlanVersion:planVersionById.get(prior.id)??null,
+    toPlanVersion:planVersionById.get(currentRev.id)??null,
+    triggerNote,
+    branchedFromHistorical:Boolean(chronoPrev&&chronoPrev.revisionId!==prior.id),
+    before,
+    after,
+    inputChanged,
+    inputBefore:base.intent.input,
+    inputAfter:current.intent.input,
+    outputBefore:base.intent.output,
+    outputAfter:current.intent.output,
+    kindBefore:base.plan.kind,
+    kindAfter:current.plan.kind,
+    added:difference(newPackages,oldPackages),
+    removed:difference(oldPackages,newPackages),
+    kept:intersection(newPackages,oldPackages),
+    gapsAdded:newGaps.filter(g=>!oldGapSet.has(g)),
+    gapsRemoved:oldGaps.filter(g=>!newGapSet.has(g)),
+    gapsKept:newGaps.filter(g=>oldGapSet.has(g)),
+    capabilitiesAdded:newCaps.filter(c=>!oldCaps.includes(c)),
+    capabilitiesRemoved:oldCaps.filter(c=>!newCaps.includes(c)),
+    constraintsAdded:newCons.filter(c=>!oldCons.includes(c)),
+    constraintsRemoved:oldCons.filter(c=>!newCons.includes(c)),
+    constraintsKept:newCons.filter(c=>oldCons.includes(c)),
+  };
 }
 
 function projectConversation(task,lineage){
@@ -244,14 +304,40 @@ export function reviewedProposal(task,revision){
 
 export function projectWorkflow(task,revisionId){
   const revision=revisionId?task.revisions.find(item=>item.id===revisionId):task.revisions.at(-1);if(!revision)fail('WORKFLOW_NOT_FOUND');
-  const lineage=revisionLineage(task,revision),planChange=projectPlanChange(lineage),review=reviewedProposal(task,revision);
-  return{...copy(revision.workflow),taskId:task.id,revisionId:revision.id,revisionNumber:revision.number,createdAt:task.createdAt,updatedAt:task.updatedAt,revisionCreatedAt:revision.createdAt,
+  const planRevisions=projectPlanRevisions(task);
+  const planVersionById=new Map(planRevisions.map(item=>[item.revisionId,item.planVersion]));
+  const lineage=revisionLineage(task,revision),planChange=projectPlanChange(lineage,planRevisions,planVersionById),review=reviewedProposal(task,revision);
+  const lastValidPlan=lineage.findLast(row=>row.workflow.stage==='plan'&&!row.workflow.creation&&!needsSearchRetry(row.workflow.plan,row.workflow.discovery));
+  return{...copy(revision.workflow),taskId:task.id,revisionId:revision.id,revisionNumber:revision.number,
+    planVersion:planVersionById.get(revision.id)??null,lastValidPlanRevisionId:lastValidPlan?.id??null,planRevisions,
+    createdAt:task.createdAt,updatedAt:task.updatedAt,revisionCreatedAt:revision.createdAt,
     conversation:projectConversation(task,lineage),...(planChange?{planChange}:{}),...(review?{reviewedProposal:review}:{}),
     executions:copy((task.executions??[]).filter(entry=>entry.revisionId===revision.id)),
-    revisions:task.revisions.map(item=>({revisionId:item.id,revisionNumber:item.number,stage:item.workflow.stage,...(needsSearchRetry(item.workflow.plan,item.workflow.discovery)?{needsSearchRetry:true}:{}),title:item.workflow.plan?.title??item.workflow.intent.goal,createdAt:item.createdAt,parentRevisionId:item.parentRevisionId,feedbackCount:task.feedback.filter(entry=>entry.revisionId===item.id).length})),
+    revisions:task.revisions.map(item=>({revisionId:item.id,revisionNumber:item.number,planVersion:planVersionById.get(item.id)??null,stage:item.workflow.stage,...(needsSearchRetry(item.workflow.plan,item.workflow.discovery)?{needsSearchRetry:true}:{}),title:item.workflow.plan?.title??item.workflow.intent.goal,createdAt:item.createdAt,parentRevisionId:item.parentRevisionId,feedbackCount:task.feedback.filter(entry=>entry.revisionId===item.id).length})),
     feedback:copy(task.feedback.filter(entry=>entry.revisionId===revision.id)),handoff:copy(task.handoffs.filter(entry=>entry.revisionId===revision.id).at(-1)??null),creatorAttempts:copy((task.creatorAttempts??[]).filter(entry=>entry.revisionId===revision.id)),creatorHandoff:copy((task.creatorAttempts??[]).filter(entry=>entry.revisionId===revision.id&&entry.sessionId).at(-1)??null),...(task.origin?{origin:copy(task.origin)}:{})};
 }
-function summary(task){const latest=task.revisions.at(-1);return{taskId:task.id,title:latest.workflow.plan?.title??latest.workflow.intent.goal,request:task.originalRequest,createdAt:task.createdAt,updatedAt:task.updatedAt,revisionCount:task.revisions.length,latestRevisionId:latest.id,latestRevisionNumber:latest.number,stage:latest.workflow.stage,planKind:latest.workflow.plan?.kind??null,lastFeedback:copy(task.feedback.findLast(entry=>entry.type==='result'&&entry.revisionId===latest.id)??null),...(task.origin?{origin:copy(task.origin)}:{})};}
+function summary(task){
+  const latest=task.revisions.at(-1);
+  const latestPlan=task.revisions.findLast(item=>item.workflow.stage==='plan'&&!item.workflow.creation);
+  return{
+    taskId:task.id,
+    title:latest.workflow.plan?.title??latest.workflow.intent.goal,
+    request:task.originalRequest,
+    createdAt:task.createdAt,
+    updatedAt:task.updatedAt,
+    revisionCount:task.revisions.length,
+    planRevisionCount:task.revisions.filter(item=>item.workflow.stage==='plan'&&!item.workflow.creation).length,
+    latestRevisionId:latest.id,
+    latestRevisionNumber:latest.number,
+    stage:latest.workflow.stage,
+    planKind:latest.workflow.plan?.kind??null,
+    latestPlanRevisionId:latestPlan?.id??null,
+    latestPlanTitle:latestPlan?.workflow.plan?.title??null,
+    latestPlanKind:latestPlan?.workflow.plan?.kind??null,
+    lastFeedback:copy(task.feedback.findLast(entry=>entry.type==='result'&&entry.revisionId===latest.id)??(latestPlan?task.feedback.findLast(entry=>entry.type==='result'&&entry.revisionId===latestPlan.id):null)??null),
+    ...(task.origin?{origin:copy(task.origin)}:{}),
+  };
+}
 
 /** Storage adapter owns raw rows; immutable snapshots are serialized per task. */
 export function createHistoryRepository({store,clock=()=>new Date(),telemetry}={}){
@@ -283,9 +369,17 @@ export function createHistoryRepository({store,clock=()=>new Date(),telemetry}={
   };
   const committed=result=>{if(result.added)try{const pending=telemetry?.committed?.();pending?.catch?.(()=>{});}catch{return{...result,telemetryWarning:TELEMETRY_WARNING};}return result;};
   const active=async()=>{const p=await pointer();if(!p.activeTaskId)return null;const task=await read(p.activeTaskId),revision=task.revisions.find(item=>item.id===p.activeRevisionId);if(!revision)fail('WORKFLOW_NOT_FOUND');return{task,revision};};
-  const context=async({taskId,revisionId}={})=>{
+  const context=async({taskId,revisionId,allowBranchRevision=false}={})=>{
     const current=await active();
-    if(taskId!==undefined||revisionId!==undefined){if(typeof taskId!=='string'||typeof revisionId!=='string'||current?.task.id!==taskId||current?.revision.id!==revisionId)fail('STALE_WORKFLOW');}
+    if(taskId!==undefined||revisionId!==undefined){
+      if(typeof taskId!=='string'||typeof revisionId!=='string'||current?.task.id!==taskId)fail('STALE_WORKFLOW');
+      if(allowBranchRevision){
+        const branchRev=current.task.revisions.find(item=>item.id===revisionId);
+        if(!branchRev)fail('STALE_WORKFLOW');
+        return{task:current.task,revision:branchRev};
+      }
+      if(current.revision.id!==revisionId)fail('STALE_WORKFLOW');
+    }
     return current;
   };
   const list=async({offset=0,limit=100}={})=>{
@@ -307,8 +401,8 @@ export function createHistoryRepository({store,clock=()=>new Date(),telemetry}={
     if(base&&privateRevision(base.task,base.revision))cleaned.localOnly=true;
     const task=base?copy(base.task):{format:1,id:cleaned.opportunityOrigin?opportunityTaskId(cleaned.opportunityOrigin):randomUUID(),originalRequest:cleaned.request,originalConstraints:[...cleaned.intent.constraints],createdAt:now,updatedAt:now,revisions:[],feedback:[],handoffs:[]};
     if(!base&&cleaned.opportunityOrigin&&await io(()=>store.read(task.id)))fail('OPPORTUNITY_PENDING');
-    if(cleaned.localOnly||cleaned.intent.constraints.length>MAX_MODEL_CONSTRAINTS)task.format=2;
-    if(cleaned.request!==task.originalRequest||task.originalConstraints.some(item=>!cleaned.intent.constraints.includes(item)))fail();
+    if(cleaned.localOnly||cleaned.intent.constraints.length>MAX_MODEL_CONSTRAINTS||extra.allowConstraintRetraction)task.format=2;
+    if(cleaned.request!==task.originalRequest||(task.format===1&&task.originalConstraints.some(item=>!cleaned.intent.constraints.includes(item))))fail();
     const revision={id:randomUUID(),number:task.revisions.length+1,createdAt:now,parentRevisionId:base?.revision.id??null,workflow:cleaned,...(extra.feedbackText?{feedbackText:extra.feedbackText}:{})};
     if(extra.feedbackText&&base)task.feedback.push({id:randomUUID(),taskId:task.id,revisionId:base.revision.id,createdAt:now,type:'refinement',outcome:null,note:extra.feedbackText,stage:'refine',pluginIds:[...(base.revision.workflow.plan?.pluginIds??[])]});
     task.revisions.push(revision);task.updatedAt=now;

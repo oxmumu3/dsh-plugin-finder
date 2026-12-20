@@ -24,10 +24,136 @@ export function parseAnalyzedIntent(raw,request){
   const projected=Object.fromEntries(['goal','input','output','constraints','capabilities','queries'].map(key=>[key,source[key]]));
   const intent=parseIntent(projected,'MODEL_INVALID_OUTPUT',MAX_MODEL_CONSTRAINTS);
   const normalize=value=>value.normalize('NFKC').toLowerCase().replace(/\s+/gu,'');
-  const original=normalize(request);
-  const constraints=intent.constraints.filter(value=>original.includes(normalize(value)));
+  const canonical=value=>normalize(value).replace(/(?:不要|不需要|不用|无需|无须|不得|不能|禁止)/gu,'不').replace(/(?:只要|只需要|只需|仅需|仅仅)/gu,'只').replace(/[的了呢吗呀啊吧我你他她它各个套份]/gu,'');
+  const original=normalize(request),originalCanonical=canonical(request);
+  const constraints=intent.constraints.filter(value=>{
+    const norm=normalize(value);
+    if(original.includes(norm))return true;
+    const canon=canonical(value);
+    return canon.length>=3&&originalCanonical.includes(canon);
+  });
   const analysisWarning=constraints.length===intent.constraints.length?undefined:'已去掉原始需求中没有明确提出的约束，请核对目标、能力和限制。';
   return{intent:{...intent,constraints},...(analysisWarning?{analysisWarning}:{})};
+}
+function stripTrailingCommas(text){
+  let out='',inString=false,escape=false;
+  for(let i=0;i<text.length;i++){
+    const ch=text[i];
+    if(inString){out+=ch;if(escape)escape=false;else if(ch==='\\')escape=true;else if(ch==='"')inString=false;continue;}
+    if(ch==='"'){inString=true;out+=ch;continue;}
+    if(ch===','){let j=i+1;while(j<text.length&&/\s/.test(text[j]))j++;if(text[j]==='}'||text[j]===']')continue;}
+    out+=ch;
+  }
+  return out;
+}
+function extractUniqueJsonObject(raw){
+  if(typeof raw!=='string')return null;
+  const trimmed=raw.trim();
+  const tryParse=candidate=>{try{const v=JSON.parse(stripTrailingCommas(candidate));return record(v)?v:null;}catch{return null;}};
+  const direct=tryParse(trimmed);if(direct)return direct;
+  const fences=[...trimmed.matchAll(/```(?:json)?\s*([\s\S]*?)\s*```/gi)];
+  if(fences.length===1){const fenced=tryParse(fences[0][1]);if(fenced)return fenced;}
+  const objects=[];let depth=0,start=-1,inString=false,escape=false;
+  for(let i=0;i<trimmed.length;i++){
+    const ch=trimmed[i];
+    if(inString){if(escape)escape=false;else if(ch==='\\')escape=true;else if(ch==='"')inString=false;continue;}
+    if(ch==='"'){inString=true;continue;}
+    if(ch==='{'){if(depth===0)start=i;depth++;}
+    else if(ch==='}'&&depth>0){depth--;if(depth===0&&start>=0){objects.push(trimmed.slice(start,i+1));start=-1;if(objects.length>1)return null;}}
+  }
+  return objects.length===1?tryParse(objects[0]):null;
+}
+export function sanitizeOwnerProse(value){
+  if(typeof value!=='string')return value;
+  return value
+    .replace(/(交由|由|交给|通过|走)\s*create\s*(集成|补齐|实现|完成|开发|构建|处理|负责|补件)/giu,'$1创造模式$2')
+    .replace(/\bowner\s*[=:]\s*["']?create["']?/giu,'由创造模式补齐');
+}
+export function normalizeModelPlanDraft(raw,candidates=[],intent=null){
+  const parsed=record(raw)?raw:extractUniqueJsonObject(raw);
+  if(!parsed)return raw;
+  const out={...parsed};
+  if(typeof out.nextPrompt==='string')delete out.nextPrompt;
+  const knownIds=new Set((Array.isArray(candidates)?candidates:[]).map(c=>c?.id).filter(Boolean));
+  const resolveId=token=>{
+    if(typeof token!=='string')return token;
+    const clean=token.trim();
+    if(knownIds.has(token))return token;
+    if(knownIds.has(clean))return clean;
+    const matches=(Array.isArray(candidates)?candidates:[]).filter(c=>c&&(c.name===clean||c.install?.packageName===clean||typeof c.name==='string'&&c.name.split('/').pop()===clean));
+    return matches.length===1?matches[0].id:token;
+  };
+  const intentCaps=Array.isArray(intent?.capabilities)?intent.capabilities:[];
+  const resolveIntentCap=cap=>{
+    if(typeof cap!=='string'||intentCaps.includes(cap))return cap;
+    const norm=s=>String(s).normalize('NFKC').trim().replace(/\s+/gu,' ');
+    const target=norm(cap);
+    return intentCaps.find(item=>norm(item)===target)??cap;
+  };
+  if(Array.isArray(out.pluginIds)&&out.pluginIds.every(item=>typeof item==='string')){
+    out.pluginIds=[...new Set(out.pluginIds.map(resolveId))];
+  }
+  if(Array.isArray(out.gaps)){
+    out.gaps=out.gaps.map(g=>record(g)&&typeof g.capability==='string'?{...g,capability:resolveIntentCap(g.capability),...(typeof g.reason==='string'?{reason:sanitizeOwnerProse(g.reason)}:{} )}:g);
+  }
+  if(['single','combo'].includes(out.kind)&&Array.isArray(out.gaps)&&out.gaps.length>0&&Array.isArray(out.pluginIds)&&out.pluginIds.length>0&&Array.isArray(out.steps)&&out.steps.some(s=>record(s)&&s.owner==='create')){
+    out.kind='hybrid';
+  }
+  if(out.kind!=='hybrid'&&(out.gaps===null||(Array.isArray(out.gaps)&&out.gaps.length===0)))delete out.gaps;
+  if(out.limits===undefined||out.limits===null)out.limits=[];
+  else if(Array.isArray(out.limits)&&out.limits.length>8&&out.limits.every(item=>typeof item==='string'&&item.trim())){
+    const head=out.limits.slice(0,7),merged=out.limits.slice(7).map(item=>item.trim()).join('；');
+    if(merged.length<=500)out.limits=[...head,merged];
+  }
+  if(typeof out.rationale==='string')out.rationale=sanitizeOwnerProse(out.rationale);
+  if(Array.isArray(out.steps)){
+    out.steps=out.steps.map(item=>{
+      const s=typeof item==='string'?extractUniqueJsonObject(item)??item:item;
+      if(!record(s))return item;
+      const step={...s};
+      if(typeof step.capability==='string')step.capability=resolveIntentCap(step.capability);
+      if(typeof step.owner==='string'&&!['dsh','human','create'].includes(step.owner))step.owner=resolveId(step.owner);
+      if(typeof step.action==='string')step.action=sanitizeOwnerProse(step.action);
+      if(['dsh','human','create'].includes(step.owner)){
+        step.sourceCapability=null;
+      }else if(knownIds.has(step.owner)){
+        const cand=candidates.find(c=>c.id===step.owner);
+        const caps=Array.isArray(cand?.capabilities)?cand.capabilities:[];
+        if((step.sourceCapability===null||step.sourceCapability===undefined||(typeof step.sourceCapability==='string'&&!step.sourceCapability.trim()))&&caps.length){
+          step.sourceCapability=caps[0];
+        }else if(typeof step.sourceCapability==='string'&&!caps.includes(step.sourceCapability)){
+          const norm=v=>String(v).normalize('NFKC').trim().replace(/\s+/gu,' ');
+          const wanted=norm(step.sourceCapability);
+          const matched=caps.find(c=>norm(c)===wanted||(norm(c).length>=20&&wanted.startsWith(norm(c))));
+          if(matched)step.sourceCapability=matched;
+          else if(typeof cand?.summary==='string'&&norm(cand.summary)===wanted&&caps.length)step.sourceCapability=caps[0];
+        }
+      }
+      return step;
+    });
+  }
+  return out;
+}
+export function describePlanValidationIssue(rawIssue,{retried=false}={}){
+  const issue=safePlanValidationIssue(rawIssue);
+  const head=retried?'方案格式校对仍未通过':'方案格式未通过校验';
+  const tail='原理解与上一版方案已保留；未安装或执行任何插件。';
+  if(!issue)return`${head}，${tail}`;
+  const {path,type}=issue;
+  let reason='模型返回的方案结构不完整';
+  if(path==='plan'&&type==='json')reason='模型返回的方案不是完整 JSON（可能被截断）';
+  else if(type==='unknown-candidate')reason='模型引用了不在本轮核对候选清单中的插件';
+  else if(path==='plan.pluginIds'&&type==='cardinality')reason='所选插件数量与方案类型不匹配';
+  else if(type==='unused-candidate')reason='所选插件未在执行步骤中分配实际分工';
+  else if(type==='gap-owner'||(path.startsWith('plan.gaps')&&type==='cardinality'))reason='现成插件复用与待补齐缺口的分工不一致';
+  else if(path==='plan.steps'&&type==='coverage')reason='方案步骤漏掉了部分已确认的目标能力';
+  else if(path.endsWith('.sourceCapability'))reason='步骤引用的插件能力标签与候选声明不一致';
+  else if(type==='unknown-capability')reason='步骤或缺口引用了未在当前目标中声明的能力项';
+  else if(type==='unknown-owner')reason='步骤负责人未指向有效的已选插件或宿主角色';
+  else if(type==='unverified-claim')reason='方案标题含有未经实测的保证性表述';
+  else if(type==='length')reason='方案步骤或说明超出了单卡长度限制';
+  else if(type==='unknown-field')reason='方案包含了契约之外的未知字段';
+  return`${head}（${reason}），${tail}`;
 }
 const planIssueTypes=new Set(['json','type','required','length','unknown-field','value','duplicate','unknown-candidate','cardinality','unknown-capability','unknown-owner','gap-owner','coverage','unused-candidate','unverified-claim','selection']);
 const planIssuePath=/^plan(?:\.(?:kind|title|rationale|pluginIds|steps|limits|gaps))?$|^plan\.pluginIds\[[0-3]\]$|^plan\.steps\[[0-9]\](?:\.(?:capability|owner|sourceCapability|action|input|output))?$|^plan\.gaps\[[0-5]\](?:\.(?:capability|reason))?$|^plan\.limits\[[0-7]\]$/;
@@ -66,11 +192,12 @@ export function parsePlan(raw,candidates,intent){
   if(v.kind==='hybrid'?!gaps.length:gaps.length)planFail('plan.gaps','cardinality');
   if(!Array.isArray(v.steps))planFail('plan.steps',v.steps===undefined?'required':'type');
   if(v.steps.length>10)planFail('plan.steps','length');
+  const createdCapabilities=new Set(v.kind==='hybrid'?v.steps.map(item=>{try{return typeof item==='string'?jsonObject(item):item;}catch{return null;}}).filter(item=>record(item)&&item.owner==='create'&&typeof item.capability==='string').map(item=>item.capability.trim()):[]);
   const steps=v.steps.map((raw,index)=>{
     const path='plan.steps['+index+']',s=planObject(raw,path);planExact(s,['capability','owner','sourceCapability','action','input','output'],path);
     if(!['dsh','human',...(['gap','hybrid'].includes(v.kind)?['create']:[]),...ids].includes(s.owner))planFail(path+'.owner',s.owner===undefined?'required':typeof s.owner!=='string'?'type':'unknown-owner');
     if(!intent.capabilities.includes(s.capability))planFail(path+'.capability',s.capability===undefined?'required':typeof s.capability!=='string'?'type':'unknown-capability');
-    if(v.kind==='hybrid'&&(s.owner==='create')!==missing.has(s.capability))planFail(path+'.owner','gap-owner');
+    if(v.kind==='hybrid'&&((s.owner==='create'&&!missing.has(s.capability))||(s.owner!=='create'&&missing.has(s.capability)&&!createdCapabilities.has(s.capability.trim()))))planFail(path+'.owner','gap-owner');
     if(ids.includes(s.owner)&&!candidates.find(p=>p.id===s.owner)?.capabilities?.includes(s.sourceCapability))planFail(path+'.sourceCapability','unknown-capability');
     if(!ids.includes(s.owner)&&s.sourceCapability!=null)planFail(path+'.sourceCapability','value');
     return{capability:planText(s.capability,150,path+'.capability'),owner:s.owner,sourceCapability:s.sourceCapability??null,action:planText(s.action,600,path+'.action'),input:planText(s.input,400,path+'.input'),output:planText(s.output,400,path+'.output')};
