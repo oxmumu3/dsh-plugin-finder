@@ -456,7 +456,8 @@ test('real React keeps a single inline form through asking, revising, restoring 
   assert.equal(input(),initialField);
   assert.deepEqual(ids(c.getSnapshot()),original);
   enter(edit); click('发送'); await tick(); flushSync(renderTree);
-  assert.match(document.body.textContent,/结果改为英寸/);
+  assert.match(document.body.textContent,/方案已更新.*之前毫米现在英寸/);
+  assert.doesNotMatch(document.body.textContent,/结果改为英寸/);
   assert.equal(input(),initialField);
   click('撤回这次修改');await tick();flushSync(renderTree);
   assert.deepEqual(ids(c.getSnapshot()),original);

@@ -117,7 +117,13 @@ export function createConfirmDialog(React) {
       h('button', { type: 'button', className: 'pf_modal_x', 'aria-label': '关闭对话框', onClick: finishCancel }, '×')),
     modal.body ? h('p', { className: 'pf_modal_body' }, modal.body) : null,
     facts.length ? h('dl', { className: 'pf_modal_facts' },
-      ...facts.map(item => h('div', { key: item.label }, h('dt', null, item.label), h('dd', null, item.value)))) : null,
+      ...facts.map(item => h('div', { key: item.label },
+        h('dt', null, item.label),
+        h('dd', null,
+          h('span', { className: 'pf_modal_fact_val' }, item.value),
+          item.detail ? h('details', { className: 'pf_modal_fact_more' },
+            h('summary', null, item.detailLabel || '查看来源与校验明细'),
+            h('div', { className: 'pf_modal_fact_code' }, item.detail)) : null)))) : null,
     modal.showWorkspacePicker && Array.isArray(workspaces) && workspaces.length ? h('label', { className: 'pf_modal_ws' },
       '在哪个工作区执行',
       h('select', {
@@ -128,7 +134,7 @@ export function createConfirmDialog(React) {
       h('option', { value: '' }, '选择目标工作区'),
       ...workspaces.map(item => h('option', { key: item.workspaceId, value: item.workspaceId }, item.title)))) : null,
     h('div', { className: 'pf_modal_acts' },
-      h('button', { type: 'button', className: 'pf8_btn', autoFocus: true, onClick: finishCancel }, modal.cancelLabel || '先取消'),
+      h('button', { type: 'button', className: 'pf8_btn', autoFocus: true, onClick: finishCancel }, modal.cancelLabel || '先不执行'),
       h('button', { type: 'button', className: 'pf8_btn pf8_ink', disabled: needWorkspace, onClick: finishConfirm }, modal.confirmLabel || '确认继续')));
   };
 }

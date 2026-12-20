@@ -25,7 +25,7 @@ test('conversational adjustment uses existing real refine and recommend endpoint
   c.setFollowup('只整理这三篇文章');
   assert.equal(await c.submitFollowup(), true);
   assert.deepEqual(calls.map(x => x.path), ['bootstrap', 'refine', 'recommend']);
-  assert.deepEqual(calls[1].body, { taskId: 'task-a', revisionId: 'r1', feedback: '只整理这三篇文章', inline: true });
+  assert.deepEqual(calls[1].body, { taskId: 'task-a', revisionId: 'r1', feedback: '只整理这三篇文章', inline: true, stageOnly: true });
   assert.equal(calls[2].body.revisionId, 'r2');
   assert.equal(c.getSnapshot().plan.title, '修改后的方案');
   assert.equal(c.getSnapshot().followupText, '');

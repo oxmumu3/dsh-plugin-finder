@@ -80,7 +80,7 @@ test('v8-plan-view renders interlocking bricks, truthful funnel steps, evolution
   }
   assert.equal(all.filter(n => hasClass(n, 'pf8_funnel')).length, 1);
   assert.equal(all.filter(n => hasClass(n, 'pf8_evo_bar')).length, 0);
-  assert.equal(all.filter(n => hasClass(n, 'pf8_blueprint')).length, 1);
+  assert.equal(all.filter(n => hasClass(n, 'pf8_blueprint')).length, 0);
 
   const incomplete = surface.incomplete({
     request: '试查',

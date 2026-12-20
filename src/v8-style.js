@@ -451,8 +451,8 @@ export const v8Css = `
 .pf_v8 .pf8_plan_parts { margin-top: 6px; color: var(--ink2); font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
 .pf_v8 .pf8_card .pf8_plan_reason { margin: 22px 0 0; max-width: none; }
 .pf_v8 .pf8_turn .pf8_stop_note { color: var(--ink2); font-size: 14px; margin: 0 0 8px; }
-.pf_v8 .pf8_turn[data-editing] ~ .pf8_acts, .pf_v8 .pf8_turn[data-editing] ~ .pf8_next,
-.pf_v8 .pf8_turn:has(.pf8_turn_status, .pf8_inline_error) ~ .pf8_acts, .pf_v8 .pf8_turn:has(.pf8_turn_status, .pf8_inline_error) ~ .pf8_next { display: none; }
+/* Zero-Jump Dock: typing or inline errors never unmount the action footer; active wait mutes it in place. */
+.pf_v8 .pf8_turn:has(.pf8_turn_status) ~ .pf8_dock_footer { opacity: .45; pointer-events: none; }
 .pf_v8 .pf8_turn_field:focus-within { border-color: var(--ink3); }
 .pf_v8 .pf8_turn_field textarea { flex: 1 1 0; width: 0; min-width: 0; min-height: 26px; max-height: 168px; height: auto; field-sizing: content; resize: vertical; padding: 2px 0; border: 0; outline: 0; border-radius: 0; background: transparent; color: var(--ink); font: 14px/1.6 var(--sans); }
 .pf_v8 .pf8_turn_field textarea:focus { box-shadow: none; }
@@ -819,5 +819,176 @@ dialog.pf8_dialog::backdrop { background: rgba(15, 17, 21, .42); }
 @media (prefers-reduced-motion: reduce) {
   .pf_v8 .iso-loop-top, .pf_v8 .iso-loop-mid, .pf_v8 .iso-loop-shadow { animation: none; }
 }
+
+/* —— v0.18.0 单主角一屏决策卡、四维结构化变更条、三拍诚实等待态与窄窗安全区 —— */
+.pf_root.pf_v2:has(.pf8_planwrap) > .pf_inner { padding-top: 8px; }
+.pf_v8.pf8_findpage:has(.pf8_planwrap) .pf8_wrap { padding-top: 10px; padding-bottom: 20px; }
+.pf_v8.pf8_findpage:has(.pf8_planwrap) .pf8_folds { margin-top: 12px; }
+
+@container finder (max-width: 1120px) {
+  .pf_root.pf_v2:not(:has(.pfv_result_grid)) > .pf_inner { padding-top: 46px; }
+  .pf_root.pf_v2:not(:has(.pfv_result_grid)) .pf_v8 .pf8_wrap { padding-top: 6px; }
+  .pf_root.pf_v2:has(.pfv_result_grid):has(> .pf_inner > :is(.pf_banner, .pf8_flowback)) > .pf_inner { padding-top: 46px; }
+  .pf_root.pf_v2:has(.pfv_result_grid):has(> .pf_inner > :is(.pf_banner, .pf8_flowback)) .pf_v8.pf8_findpage .pf8_wrap { padding-top: 10px; }
+}
+
+.pf_v8.pf8_findpage:has(.pfv_result_grid) .pf8_top,
+.pf_v8.pf8_findpage:has(.pf8_planwrap) .pf8_top { margin-bottom: 10px; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) { padding: 16px 24px 14px; border-radius: 20px; }
+@container finder (max-width: 700px) {
+  .pf_v8 .pf8_card:has(.pf8_protagonist) { padding: 16px 15px 14px; border-radius: 18px; }
+}
+
+.pf_v8 .pf8_protagonist { position: relative; transition: opacity .18s var(--ease); }
+.pf_v8 .pf8_protagonist.is_stale_preview,
+.pf_v8 .pf8_protagonist.is-stale-preview { opacity: .56; }
+.pf_v8 .pf8_stale_pill { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 8px; padding: 2px 9px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--have) 42%, var(--line2)); background: color-mix(in srgb, var(--have) 10%, var(--card)); color: var(--ink); font-size: 11.5px; font-weight: 500; }
+
+/* Zone [A]: 目标、生效约束与顺序版本号切换器 */
+.pf_v8 .pf8_goal_bar { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px 12px; padding-bottom: 8px; margin-bottom: 9px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.pf_v8 .pf8_goal_main { flex: 1 1 320px; min-width: 0; display: grid; gap: 3px; }
+.pf_v8 .pf8_goal_bar .pf8_q { margin: 0; font-size: 12px; line-height: 1.45; color: var(--ink3); }
+.pf_v8 .pf8_goal_origin { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf_v8 .pf8_goal_active { color: var(--ink2); font-size: 12.5px; }
+.pf_v8 .pf8_goal_active b { color: var(--ink); font-weight: 500; }
+.pf_v8 .pf8_goal_kicker { display: inline-block; margin-right: 6px; padding: 1px 6px; border-radius: 5px; background: var(--subtle); color: var(--ink3); font-size: 11px; font-weight: 500; vertical-align: baseline; }
+.pf_v8 .pf8_goal_chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 1px; }
+.pf_v8 .pf8_cchip { display: inline-flex; align-items: center; min-height: 19px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--line2); background: var(--subtle); color: var(--ink2); font-size: 11px; line-height: 1.3; }
+.pf_v8 .pf8_goal_ver { flex: none; display: flex; align-items: center; }
+.pf_v8 .pf8_ver_select_wrap { display: inline-flex; align-items: center; }
+.pf_v8 .pf8_ver_select { height: 24px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--line2); background: var(--subtle); color: var(--ink2); font: 500 11.5px/1 var(--sans); cursor: pointer; width: auto; max-width: 210px; }
+.pf_v8 .pf8_ver_select:hover:not(:disabled) { border-color: var(--ink3); color: var(--ink); }
+.pf_v8 .pf8_ver_pill { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--subtle); color: var(--ink3); font: 500 11px/1 var(--sans); font-variant-numeric: tabular-nums; }
+
+/* Zone [B]: 均衡排版主结论、单次静止立体乐高与四维结构化变更条 */
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_plan_hero { gap: 14px; align-items: center; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_verdict { font: 400 clamp(20px, 2.35cqw, 24px)/1.32 var(--serif); letter-spacing: .01em; text-wrap: balance; line-break: strict; word-break: normal; overflow-wrap: break-word; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_why,
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_plan_parts { margin-top: 2px; font-size: 12.5px; line-height: 1.45; color: var(--ink2); max-width: 52em; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_plan_iso_box { padding: 5px 9px; border-radius: 12px; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_plan_iso_box .pf8_iso_stack { max-height: 50px; width: auto; }
+
+.pf_v8 .pf8_protagonist .pf8_diff { display: grid; gap: 4px; margin: 8px 0 0; padding: 7px 11px; border-radius: 0 10px 10px 0; border-left: 3px solid var(--have); background: color-mix(in srgb, var(--have) 6%, var(--subtle)); font-size: 12px; line-height: 1.45; }
+.pf_v8 .pf8_protagonist .pf8_diff.is_pending_verify { border-left-color: var(--build); background: color-mix(in srgb, var(--build) 8%, var(--subtle)); }
+.pf_v8 .pf8_diff_head { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; }
+.pf_v8 .pf8_diff_title_wrap { display: flex; align-items: baseline; gap: 6px 8px; flex-wrap: wrap; min-width: 0; }
+.pf_v8 .pf8_diff_head strong { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.pf_v8 .pf8_diff_trigger { font-size: 11.5px; color: var(--ink2); }
+.pf_v8 .pf8_diff_undo { flex: none; font-size: 11.5px; }
+.pf_v8 .pf8_diff_chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.pf_v8 .pf8_dchip { display: inline-flex; align-items: center; min-height: 19px; padding: 0 7px; border-radius: 999px; font-size: 11px; line-height: 1.3; border: 1px solid var(--line2); background: var(--card); color: var(--ink2); }
+.pf_v8 .pf8_dchip.is_kept { border-color: color-mix(in srgb, var(--ok) 42%, var(--line)); background: color-mix(in srgb, var(--ok) 9%, var(--card)); color: color-mix(in srgb, var(--ok) 86%, var(--ink)); }
+.pf_v8 .pf8_dchip.is_added,
+.pf_v8 .pf8_dchip.is_cap_add { border-color: color-mix(in srgb, var(--have) 46%, var(--line)); background: color-mix(in srgb, var(--have) 10%, var(--card)); color: color-mix(in srgb, var(--have) 88%, var(--ink)); }
+.pf_v8 .pf8_dchip.is_gap_add { border-color: color-mix(in srgb, var(--build) 62%, var(--line)); background: color-mix(in srgb, var(--build) 11%, var(--card)); color: color-mix(in srgb, var(--build) 84%, var(--ink)); }
+.pf_v8 .pf8_dchip.is_removed,
+.pf_v8 .pf8_dchip.is_gap_rem,
+.pf_v8 .pf8_dchip.is_cap_rem { border-style: dashed; color: var(--ink3); background: var(--subtle); }
+.pf_v8 .pf8_protagonist .pf8_compare { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 12px; line-height: 1.45; }
+.pf_v8 .pf8_protagonist .pf8_compare > span { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; }
+.pf_v8 .pf8_diff_constraints { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 11.5px; color: var(--ink2); }
+.pf_v8 .pf8_dc_rem { color: color-mix(in srgb, var(--build) 82%, var(--ink)); font-weight: 500; }
+.pf_v8 .pf8_dc_add { color: color-mix(in srgb, var(--have) 86%, var(--ink)); font-weight: 500; }
+.pf_v8 .pf8_dc_kept { color: var(--ink3); }
+.pf_v8 .pf8_diff_mixed_reply { padding-top: 3px; border-top: 1px dashed var(--line2); font-size: 12px; color: var(--ink); }
+
+.pf_v8 .pf8_restore_bar { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 14px; flex-wrap: wrap; margin: 8px 0 0; padding: 6px 11px; border-radius: 0 10px 10px 0; border-left: 2.5px solid var(--ink3); background: var(--subtle); font-size: 12px; color: var(--ink2); }
+.pf_v8 .pf8_restore_main { display: flex; align-items: baseline; gap: 6px 8px; flex-wrap: wrap; min-width: 0; }
+.pf_v8 .pf8_restore_main strong { color: var(--ink); font-weight: 600; }
+.pf_v8 .pf8_restore_main small { color: var(--ink3); font-size: 11.5px; }
+.pf_v8 .pf8_restore_acts { display: flex; align-items: center; gap: 10px; flex: none; }
+
+/* Zone [C]: 积木组成（亮色高对比虚线琥珀框）、3-4 步怎么做与真实前提 */
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_fit_wrap { margin-top: 9px; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_blk { padding: 8px 12px; border-radius: 12px; gap: 1px; }
+.pf_v8 .pf8_blk.build { background: color-mix(in srgb, var(--build) 9%, var(--card)); border: 1.5px dashed color-mix(in srgb, var(--build) 82%, var(--ink)); }
+.pf_v8 .pf8_blk.build .pf8_bstat,
+.pf_v8 .pf8_blk.build code { color: color-mix(in srgb, var(--build) 82%, var(--ink)); }
+.pf_v8 .pf8_blk_alias { display: block; font-size: 11.5px; font-weight: 500; color: var(--ink); }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_blk code { font-size: 13px; line-height: 1.35; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_blk span { font-size: 12px; line-height: 1.38; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_blk .pf8_blk_ver { font-size: 11px; }
+
+.pf_v8 .pf8_how_box { margin-top: 8px; padding: 6px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--subtle); display: grid; gap: 3px; }
+.pf_v8 .pf8_sec_kicker { font-size: 11px; font-weight: 600; color: var(--ink3); line-height: 1.25; }
+.pf_v8 .pf8_how_list { counter-reset: pf8how; display: grid; gap: 2px; }
+.pf_v8 .pf8_how_list li { counter-increment: pf8how; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 7px; font-size: 12px; line-height: 1.42; color: var(--ink); }
+.pf_v8 .pf8_how_list li::before { content: counter(pf8how) "."; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink3); flex: none; }
+.pf_v8 .pf8_how_main { min-width: 0; }
+.pf_v8 .pf8_how_owner { font-style: normal; font-size: 10.5px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line2); color: var(--ink3); background: var(--card); white-space: nowrap; }
+.pf_v8 .pf8_how_owner.is_have { border-color: color-mix(in srgb, var(--have) 42%, var(--line)); color: color-mix(in srgb, var(--have) 86%, var(--ink)); }
+.pf_v8 .pf8_how_owner.is_build { border-color: color-mix(in srgb, var(--build) 55%, var(--line)); color: color-mix(in srgb, var(--build) 82%, var(--ink)); }
+
+.pf_v8 .pf8_caveat_box { margin-top: 6px; padding: 4px 10px; border-left: 2px solid var(--build); background: color-mix(in srgb, var(--build) 6%, var(--card)); border-radius: 0 8px 8px 0; display: flex; align-items: baseline; gap: 6px 8px; flex-wrap: wrap; }
+.pf_v8 .pf8_caveat_box .pf8_sec_kicker { color: color-mix(in srgb, var(--build) 82%, var(--ink)); flex: none; }
+.pf_v8 .pf8_caveat_list { display: grid; gap: 1px; flex: 1 1 260px; min-width: 0; font-size: 12px; line-height: 1.42; color: var(--ink2); }
+
+/* Zone [D]: 就地解答气泡、零跳动输入条、三拍诚实等待态与执行确认坞 */
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_answer { margin: 8px 0 0; padding: 7px 11px; border-radius: 0 10px 10px 0; border-left: 3px solid var(--ink3); background: var(--subtle); font-size: 12.5px; line-height: 1.48; white-space: pre-wrap; }
+.pf_v8 .pf8_answer_head { display: flex; align-items: center; justify-content: space-between; gap: 4px 10px; flex-wrap: wrap; margin-bottom: 2px; }
+.pf_v8 .pf8_answer_badge { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 999px; background: var(--card); border: 1px solid var(--line2); font-size: 11px; font-weight: 500; color: var(--ink2); }
+.pf_v8 .pf8_answer_head .pf8_fine { margin: 0; }
+.pf_v8 .pf8_answer_body { margin: 0; color: var(--ink); }
+.pf_v8 .pf8_qa_history { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--line2); font-size: 11.5px; }
+.pf_v8 .pf8_qa_history > summary { cursor: pointer; color: var(--ink3); font-size: 11.5px; }
+.pf_v8 .pf8_qa_history_list { margin-top: 4px; display: grid; gap: 4px; }
+.pf_v8 .pf8_qa_history_item { padding-left: 8px; border-left: 2px solid var(--line2); }
+.pf_v8 .pf8_qa_history_item .pf8_fine { margin: 0 0 1px; }
+
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_turn { margin-top: 8px; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_turn_field { padding: 5px 7px 5px 12px; border-radius: 11px; border-color: var(--line2); background: var(--subtle); }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_turn_field textarea { font-size: 13.5px; line-height: 1.5; min-height: 24px; }
+.pf_v8 .pf8_turn_submit { height: 28px; padding: 0 12px; border-radius: 14px; font-weight: 500; }
+.pf_v8 .pf8_turn_submit:not(:disabled) { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+
+@keyframes pf8PulseDot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: .38; transform: scale(.86); }
+}
+.pf_v8 .pf8_turn_status { border-radius: 0 10px 10px 0; padding: 8px 12px; align-items: flex-start; gap: 10px; }
+.pf_v8 .pf8_turn_status_main { display: grid; gap: 3px; flex: 1 1 auto; min-width: 0; }
+.pf_v8 .pf8_turn_status_line { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 13px; }
+.pf_v8 .pf8_pulse_dot { width: 8px; height: 8px; border-radius: 50%; background: var(--have); flex: none; animation: pf8PulseDot 1.35s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .pf_v8 .pf8_pulse_dot { animation: none; } }
+.pf_v8 .pf8_beat1_receipt { display: grid; gap: 1px; padding: 4px 8px; border-radius: 7px; background: var(--card); border: 1px solid var(--line); font-size: 12px; color: var(--ink2); }
+.pf_v8 .pf8_beat1_receipt b { color: var(--ink); font-weight: 500; }
+.pf_v8 .pf8_beat1_receipt small { color: var(--ink3); font-size: 11px; }
+.pf_v8 .pf8_beat1_events { display: flex; flex-wrap: wrap; gap: 3px 10px; font-size: 11.5px; color: var(--ink3); }
+.pf_v8 .pf8_beat1_events li::before { content: "· "; }
+.pf_v8 .pf8_turn_quote { font-size: 11.5px; color: var(--ink3); }
+
+.pf_v8 .pf8_dock_footer { margin-top: 8px; display: grid; gap: 4px; }
+.pf_v8 .pf8_acts_row { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; }
+.pf_v8 .pf8_dock_footer .pf8_acts { margin-top: 0; gap: 8px; }
+.pf_v8 .pf8_dock_footer .pf8_btn.pf8_big { height: 35px; border-radius: 18px; padding: 0 17px; font-size: 13.5px; }
+.pf_v8 .pf8_act_quiet { font-size: 12px; color: var(--ink3); }
+.pf_v8 .pf8_dock_footer .pf8_next { margin-top: 0; font-size: 12px; line-height: 1.45; }
+.pf_v8 .pf8_save_strip.is_compact { margin-top: 0; padding: 4px 9px; border-left-width: 2px; border-radius: 0 8px 8px 0; font-size: 11.5px; flex: 0 1 auto; }
+.pf_v8 .pf8_save_strip.is_compact .pf8_save_headline { font-size: 12px; font-weight: 500; gap: 5px; }
+.pf_v8 .pf8_save_strip.is_compact .pf8_save_headline .pf8_pc { --h: 15px; margin: 1px 0 0; }
+.pf_v8 .pf8_save_strip.is_compact .pf8_save_badge { height: 18px; font-size: 10.5px; padding: 0 6px; }
+
+/* 单一出处与候选折叠区 + 紧致署名行 */
+.pf_v8 .pf8_prov_fold { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line); }
+.pf_v8 .pf8_prov_fold > summary { font-size: 12px; color: var(--ink3); min-height: 22px; }
+.pf_v8 .pf8_prov_body { display: grid; gap: 8px; }
+.pf_v8 .pf8_prov_body .pf8_plan_reason { margin: 0; font-size: 13px; line-height: 1.6; }
+.pf_v8 .pf8_prov_body .pf8_funnel { margin-top: 0; }
+.pf_v8 .pf8_rej_block > .pf8_fine { margin: 0 0 4px; }
+.pf_v8 .pf8_prov_extras { display: grid; gap: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.pf_v8 .pf8_prov_extras :is(.pf_coverage, .pf_task_history, .pf_candidate, .pf_install, .pf_section) { border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 10px 0 0; margin: 6px 0 0; background: transparent; box-shadow: none; }
+.pf_v8 .pf8_folded_health { margin: 0; color: var(--ink3); }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_sign { margin-top: 7px; padding-top: 7px; font-size: 11.5px; }
+
+/* 执行确认弹窗：人类可读摘要 + 技术来源折叠 */
+dialog.pf_modal:not(.pf_modal_ledger) { width: min(500px, calc(100vw - 32px)); }
+.pf_modal_fact_summary { font-size: 13px; color: var(--ink); line-height: 1.55; }
+.pf_modal_fact_more { margin-top: 3px; font-size: 12px; }
+.pf_modal_fact_more > summary { cursor: pointer; color: var(--ink3); font-size: 11.5px; list-style: none; display: inline-flex; align-items: center; gap: 4px; min-height: 20px; }
+.pf_modal_fact_more > summary::-webkit-details-marker { display: none; }
+.pf_modal_fact_more > summary::before { content: ""; display: inline-block; width: 0; height: 0; border-left: 4px solid currentColor; border-top: 3px solid transparent; border-bottom: 3px solid transparent; }
+.pf_modal_fact_more[open] > summary::before { border-left: 3px solid transparent; border-right: 3px solid transparent; border-top: 4px solid currentColor; border-bottom: 0; }
+.pf_modal_fact_code { margin: 4px 0 0; padding: 6px 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); font: 11.5px/1.55 var(--mono); color: var(--ink2); white-space: pre-wrap; overflow-wrap: anywhere; }
+
 
 `;

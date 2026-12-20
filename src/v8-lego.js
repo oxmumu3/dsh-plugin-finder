@@ -46,10 +46,10 @@ const ISO_PALETTE = Object.freeze({
     right: 'color-mix(in srgb, var(--have) 26%, var(--card))',
   },
   build: {
-    s: 'var(--build)',
-    top: 'color-mix(in srgb, var(--build) 16%, var(--card))',
-    left: 'color-mix(in srgb, var(--build) 28%, var(--card))',
-    right: 'color-mix(in srgb, var(--build) 18%, var(--card))',
+    s: 'color-mix(in srgb, var(--build) 86%, var(--ink))',
+    top: 'color-mix(in srgb, var(--build) 20%, var(--card))',
+    left: 'color-mix(in srgb, var(--build) 34%, var(--card))',
+    right: 'color-mix(in srgb, var(--build) 24%, var(--card))',
     dashed: true,
   },
   slot: {
