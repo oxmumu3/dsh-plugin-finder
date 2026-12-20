@@ -450,6 +450,8 @@ export const v8Css = `
 .pf_v8 .pf8_compare b { font-weight: 500; }
 .pf_v8 .pf8_plan_parts { margin-top: 6px; color: var(--ink2); font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
 .pf_v8 .pf8_card .pf8_plan_reason { margin: 22px 0 0; max-width: none; }
+.pf_v8 .pf8_turn .pf8_stop_note { color: var(--ink2); font-size: 14px; margin: 0 0 8px; }
+.pf_v8 .pf8_turn[data-editing] ~ .pf8_acts, .pf_v8 .pf8_turn[data-editing] ~ .pf8_next,
 .pf_v8 .pf8_turn:has(.pf8_turn_status, .pf8_inline_error) ~ .pf8_acts, .pf_v8 .pf8_turn:has(.pf8_turn_status, .pf8_inline_error) ~ .pf8_next { display: none; }
 .pf_v8 .pf8_turn_field:focus-within { border-color: var(--ink3); }
 .pf_v8 .pf8_turn_field textarea { flex: 1 1 0; width: 0; min-width: 0; min-height: 26px; max-height: 168px; height: auto; field-sizing: content; resize: vertical; padding: 2px 0; border: 0; outline: 0; border-radius: 0; background: transparent; color: var(--ink); font: 14px/1.6 var(--sans); }

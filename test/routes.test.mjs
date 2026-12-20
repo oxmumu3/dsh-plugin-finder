@@ -59,3 +59,32 @@ test('new-request route forwards exact current task and revision identity',async
   const result=await handlers.get('/api/plugin_finder/reset')(new Request('http://local/api/plugin_finder/reset',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({taskId:'task-a',revisionId:'revision-a'})}));
   assert.equal(result.status,200);assert.equal(seen.taskId,'task-a');assert.equal(seen.revisionId,'revision-a');
 });
+
+test('stopping one desktop request cannot stop its neighbor or allow late replay',async t=>{
+  const handlers=new Map(),signals=[],release=[];
+  const wait=({signal})=>new Promise(resolve=>{signals.push(signal);release.push(resolve);});
+  const ctx={get:()=>({fetch:{register:r=>{handlers.set(r.path,r.fetch);return()=>{};}}}),effect(){}};
+  const dispose=registerFinderRoutes(ctx,{refine:wait,recommend:wait,analyze:wait});
+  t.after(dispose);
+  const post=(kind,id,body={})=>{
+    const path='/api/plugin_finder/'+kind;
+    return handlers.get(path)(new Request('http://local'+path,{method:'POST',
+      headers:{'Content-Type':'application/json',...(id?{'X-Finder-Turn':id}:{})},body:JSON.stringify(body)}));
+  };
+  const cancel=turnId=>post('cancel-turn',null,{turnId});
+  const a='a'.repeat(32),b='b'.repeat(32),c='c'.repeat(32);
+  assert.equal((await cancel('')).ok,false);
+  await cancel(c);
+  assert.equal((await post('analyze',c)).status,409);
+  const requests=[post('refine',a),post('recommend',b)];
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(signals.length,2);
+  assert.equal((await post('refine',a)).status,409);
+  assert.equal((await (await cancel(b)).json()).stopped,true);
+  assert.deepEqual(signals.map(signal=>signal.aborted),[false,true]);
+  release.forEach(resolve=>resolve({}));
+  await Promise.all(requests);
+  assert.equal((await (await cancel(a)).json()).stopped,false);
+  assert.equal((await post('recommend',b)).status,409);
+  assert.equal(signals.length,2);
+});

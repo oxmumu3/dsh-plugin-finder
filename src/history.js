@@ -315,6 +315,9 @@ export function createHistoryRepository({store,clock=()=>new Date(),telemetry}={
     const feedback=extra.feedbackText?task.feedback.at(-1):undefined;
     const eventRevision=extra.feedbackText&&base?{...revision,workflow:{...revision.workflow,candidates:base.revision.workflow.candidates,plan:base.revision.workflow.plan}}:revision;
     const report=cleaned.stage==='plan'||extra.feedbackText?await addTelemetry(task,eventRevision,{context:extra.telemetryContext,type:extra.feedbackText?'refinement_submitted':'plan_generated',feedback,key:revision.id}):{added:false};
+    // Do not cross the commit boundary after a stop during async projection.
+    // Once writing has started, always finish the matching pointer update.
+    if(extra.signal?.aborted)fail('MODEL_ABORTED');
     await write(task);const notification=committed(report);await point(task.id,revision.id);return{task,revision,...(notification.telemetryWarning?{telemetryWarning:notification.telemetryWarning}:{})};
   };
   const importBackup=async({workflow,origin='本机 JSON 备份',type='backup'}={})=>{

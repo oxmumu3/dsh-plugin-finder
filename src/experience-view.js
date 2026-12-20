@@ -68,6 +68,11 @@ function prerequisites(plan, candidates) {
 
 /** The controller owns persisted tasks and execution. This view keeps the
  * current outcome, its next action and a single correction input together. */
+export function inlineStopNotice(state) {
+  return state.view === 'find' && Boolean(text(state.followupText).trim()) &&
+    /^(正在停止…|已停止，输入已保留。|输入已保留。未确认停止)/u.test(state.notice);
+}
+
 export function createExperienceView(React) {
   const h = React.createElement;
   const CommunityView = createCommunityView(React);
@@ -128,7 +133,7 @@ export function createExperienceView(React) {
       if (!root?.clientHeight || isCreating || execution || state.view !== 'find') return;
       const frame = root.getBoundingClientRect();
       const bounds = form.getBoundingClientRect();
-      const target = form.querySelector('.pf8_turn_status, .pf8_inline_error') || form.querySelector('.pf8_answer, .pf8_diff') || form;
+      const target = form.querySelector('.pf8_turn_status, .pf8_inline_error, .pf8_stop_note') || form.querySelector('.pf8_answer, .pf8_diff') || form;
       const top = target.getBoundingClientRect().top;
       const bottom = bounds.bottom + (updating ? 12 : 76);
       if (top >= frame.top + 8 && bottom <= frame.bottom) return;
@@ -290,23 +295,27 @@ export function createExperienceView(React) {
         state.turnStartedAt ? h(WaitTime, { key: state.turnStartedAt, since: state.turnStartedAt }) : null,
         h('p', null, short(state.followupText, 100))),
       button('停止', () => controller.cancel(), { className: 'pf8_btn pf8_sm' })) : null;
-    const retryHint = pendingLookup && !updating && !inputDisabled
+    const stoppedHere = !updating && inlineStopNotice(state);
+    const retryHint = stoppedHere
+      ? h('p', { className: 'pf8_stop_note pf8_fine', role: 'status' }, state.notice,
+          pendingLookup ? ' 可继续查找或回到上一版。' : '')
+      : pendingLookup && !updating && !inputDisabled
       ? h('p', { className: 'pf8_inline_error', role: state.error ? 'alert' : 'status' },
         state.error?.startsWith('本次插件来源搜索未完成') ? '没能查完，请检查网络后重试。' : state.error || '上次查找未完成，修改已保存。',
         previousOutcome ? '当前仍是上一版。' : '') : null;
     const followup = !state.taskId || execution || expertHold ? null : h('form', {
-      className: 'pf8_turn', onSubmit: submitFollowup, ref: turnRef, 'aria-label': '调整当前方案',
+      className: 'pf8_turn', 'data-editing': editingPlan || undefined, onSubmit: submitFollowup, ref: turnRef, 'aria-label': '调整当前方案',
     },
       waiting,
       diff,
       !updating && !isCreating && (previousPlan || latestChange) ? h('div', { className: 'pf8_change' },
-        !activeAnswer && !pendingLookup && latestChange && (uncertainGap || !showDelta || !delta.after)
+        !stoppedHere && !activeAnswer && !pendingLookup && latestChange && (uncertainGap || !showDelta || !delta.after)
           ? h('span', null, changeLabel + ' · ', short(latestChange, 120)) : null,
         showUndo ? button(pendingLookup || uncertainGap ? '回到上一版' : activeAnswer ? '撤回上次方案修改' : '撤回这次修改',
           () => controller.openTask(state.taskId, previousPlan.revisionId), {
             className: 'pf8_lk', disabled: followupBusy, title: '恢复上一个方案，保留历史。不会撤销已经执行的操作。',
           }) : null) : null,
-      !updating && exchange && (activeAnswer || (!editingPlan && !uncertainGap))
+      !updating && !stoppedHere && exchange && (activeAnswer || (!editingPlan && !uncertainGap))
         ? h('div', { className: 'pf8_answer', role: 'status' },
           activeAnswer ? h('p', { className: 'pf8_fine', title: exchange.question }, short(exchange.question, 120)) : null,
           h('p', null, exchange.reply),

@@ -5571,6 +5571,9 @@ function prerequisites(plan, candidates) {
   }
   return unique(values);
 }
+function inlineStopNotice(state) {
+  return state.view === "find" && Boolean(text13(state.followupText).trim()) && /^(正在停止…|已停止，输入已保留。|输入已保留。未确认停止)/u.test(state.notice);
+}
 function createExperienceView(React2) {
   const h = React2.createElement;
   const CommunityView = createCommunityView(React2);
@@ -5626,7 +5629,7 @@ function createExperienceView(React2) {
       if (!root?.clientHeight || isCreating || execution || state.view !== "find") return;
       const frame = root.getBoundingClientRect();
       const bounds = form2.getBoundingClientRect();
-      const target = form2.querySelector(".pf8_turn_status, .pf8_inline_error") || form2.querySelector(".pf8_answer, .pf8_diff") || form2;
+      const target = form2.querySelector(".pf8_turn_status, .pf8_inline_error, .pf8_stop_note") || form2.querySelector(".pf8_answer, .pf8_diff") || form2;
       const top = target.getBoundingClientRect().top;
       const bottom = bounds.bottom + (updating ? 12 : 76);
       if (top >= frame.top + 8 && bottom <= frame.bottom) return;
@@ -5821,7 +5824,13 @@ function createExperienceView(React2) {
       ),
       button2("\u505C\u6B62", () => controller.cancel(), { className: "pf8_btn pf8_sm" })
     ) : null;
-    const retryHint = pendingLookup && !updating && !inputDisabled ? h(
+    const stoppedHere = !updating && inlineStopNotice(state);
+    const retryHint = stoppedHere ? h(
+      "p",
+      { className: "pf8_stop_note pf8_fine", role: "status" },
+      state.notice,
+      pendingLookup ? " \u53EF\u7EE7\u7EED\u67E5\u627E\u6216\u56DE\u5230\u4E0A\u4E00\u7248\u3002" : ""
+    ) : pendingLookup && !updating && !inputDisabled ? h(
       "p",
       { className: "pf8_inline_error", role: state.error ? "alert" : "status" },
       state.error?.startsWith("\u672C\u6B21\u63D2\u4EF6\u6765\u6E90\u641C\u7D22\u672A\u5B8C\u6210") ? "\u6CA1\u80FD\u67E5\u5B8C\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u540E\u91CD\u8BD5\u3002" : state.error || "\u4E0A\u6B21\u67E5\u627E\u672A\u5B8C\u6210\uFF0C\u4FEE\u6539\u5DF2\u4FDD\u5B58\u3002",
@@ -5831,6 +5840,7 @@ function createExperienceView(React2) {
       "form",
       {
         className: "pf8_turn",
+        "data-editing": editingPlan || void 0,
         onSubmit: submitFollowup,
         ref: turnRef,
         "aria-label": "\u8C03\u6574\u5F53\u524D\u65B9\u6848"
@@ -5840,7 +5850,7 @@ function createExperienceView(React2) {
       !updating && !isCreating && (previousPlan || latestChange) ? h(
         "div",
         { className: "pf8_change" },
-        !activeAnswer && !pendingLookup && latestChange && (uncertainGap || !showDelta || !delta.after) ? h("span", null, changeLabel + " \xB7 ", short2(latestChange, 120)) : null,
+        !stoppedHere && !activeAnswer && !pendingLookup && latestChange && (uncertainGap || !showDelta || !delta.after) ? h("span", null, changeLabel + " \xB7 ", short2(latestChange, 120)) : null,
         showUndo ? button2(
           pendingLookup || uncertainGap ? "\u56DE\u5230\u4E0A\u4E00\u7248" : activeAnswer ? "\u64A4\u56DE\u4E0A\u6B21\u65B9\u6848\u4FEE\u6539" : "\u64A4\u56DE\u8FD9\u6B21\u4FEE\u6539",
           () => controller.openTask(state.taskId, previousPlan.revisionId),
@@ -5851,7 +5861,7 @@ function createExperienceView(React2) {
           }
         ) : null
       ) : null,
-      !updating && exchange && (activeAnswer || !editingPlan && !uncertainGap) ? h(
+      !updating && !stoppedHere && exchange && (activeAnswer || !editingPlan && !uncertainGap) ? h(
         "div",
         { className: "pf8_answer", role: "status" },
         activeAnswer ? h("p", { className: "pf8_fine", title: exchange.question }, short2(exchange.question, 120)) : null,
@@ -7231,6 +7241,8 @@ var v8Css = `
 .pf_v8 .pf8_compare b { font-weight: 500; }
 .pf_v8 .pf8_plan_parts { margin-top: 6px; color: var(--ink2); font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
 .pf_v8 .pf8_card .pf8_plan_reason { margin: 22px 0 0; max-width: none; }
+.pf_v8 .pf8_turn .pf8_stop_note { color: var(--ink2); font-size: 14px; margin: 0 0 8px; }
+.pf_v8 .pf8_turn[data-editing] ~ .pf8_acts, .pf_v8 .pf8_turn[data-editing] ~ .pf8_next,
 .pf_v8 .pf8_turn:has(.pf8_turn_status, .pf8_inline_error) ~ .pf8_acts, .pf_v8 .pf8_turn:has(.pf8_turn_status, .pf8_inline_error) ~ .pf8_next { display: none; }
 .pf_v8 .pf8_turn_field:focus-within { border-color: var(--ink3); }
 .pf_v8 .pf8_turn_field textarea { flex: 1 1 0; width: 0; min-width: 0; min-height: 26px; max-height: 168px; height: auto; field-sizing: content; resize: vertical; padding: 2px 0; border: 0; outline: 0; border-radius: 0; background: transparent; color: var(--ink); font: 14px/1.6 var(--sans); }
@@ -9698,7 +9710,30 @@ function createFinderController(ctx, options = {}) {
     if (closed || operation) return false;
     const id = ++sequence;
     const controller = new AbortController();
-    operation = { id, controller, kind };
+    const turnId = ["analyze", "refine", "recommend"].includes(kind) && globalThis.crypto?.getRandomValues ? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("") : "";
+    operation = { id, controller, kind, turnId };
+    if (turnId) controller.signal.addEventListener("abort", async () => {
+      const userStop = controller.signal.reason === "cancelled";
+      if (!userStop && controller.signal.reason !== "timeout") return;
+      const token = sequence;
+      let stopped2 = false;
+      try {
+        const response = await fetchRequest(endpoint2 + "cancel-turn", {
+          method: "POST",
+          credentials: "same-origin",
+          redirect: "error",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ turnId }),
+          signal: AbortSignal.timeout(8e3)
+        });
+        stopped2 = response.ok && (await response.json()).stopped === true;
+      } catch {
+      }
+      if (userStop && !closed && sequence === token && state.notice === "\u6B63\u5728\u505C\u6B62\u2026") {
+        publish({ notice: stopped2 ? "\u5DF2\u505C\u6B62\uFF0C\u8F93\u5165\u5DF2\u4FDD\u7559\u3002" : "\u8F93\u5165\u5DF2\u4FDD\u7559\u3002\u672A\u786E\u8BA4\u505C\u6B62\uFF0C\u7A0D\u540E\u53EF\u5728\u5386\u53F2\u8BB0\u5F55\u67E5\u770B\u7ED3\u679C\u3002" });
+      }
+    }, { once: true });
     publish({ busy: kind, error: "", notice: "", telemetryWarning: "" });
     const timer = setTimeout(() => controller.abort("timeout"), ["recommend", "creation-start", "creation-update", "creation-refine", "opportunity-adopt"].includes(kind) ? 3e5 : 125e3);
     try {
@@ -9708,7 +9743,7 @@ function createFinderController(ctx, options = {}) {
         redirect: "error",
         cache: "no-store",
         signal: controller.signal,
-        ...body === void 0 ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
+        ...body === void 0 ? {} : { headers: { "Content-Type": "application/json", ...turnId ? { "X-Finder-Turn": turnId } : {} }, body: JSON.stringify(body) }
       });
       if (closed || id !== sequence || controller.signal.aborted) throw abortError();
       const value = await response.json();
@@ -11792,12 +11827,12 @@ function createFinderController(ctx, options = {}) {
       return this.newRequest();
     },
     cancel() {
-      const cancelledKind = operation?.kind;
+      const cancelledKind = operation?.kind, awaitingStop = Boolean(operation?.turnId);
       sequence += 1;
       searchGeneration += 1;
       if (operation) operation.controller.abort("cancelled");
       operation = null;
-      publish({ busy: null, searching: false, searchingSince: 0, searchProgress: null, followupPending: false, notice: cancelledKind === "reset" ? "\u5F00\u59CB\u65B0\u9700\u6C42\u5C1A\u672A\u786E\u8BA4\uFF0C\u539F\u5185\u5BB9\u4ECD\u4FDD\u7559\uFF0C\u53EF\u91CD\u8BD5\u3002" : "\u5DF2\u53D6\u6D88\u8FD9\u4E00\u6B65\u3002\u5DF2\u586B\u5199\u7684\u5185\u5BB9\u4ECD\u4FDD\u7559\u3002", error: "" });
+      publish({ busy: null, searching: false, searchingSince: 0, searchProgress: null, followupPending: false, notice: awaitingStop ? "\u6B63\u5728\u505C\u6B62\u2026" : cancelledKind === "reset" ? "\u5F00\u59CB\u65B0\u9700\u6C42\u5C1A\u672A\u786E\u8BA4\uFF0C\u539F\u5185\u5BB9\u4ECD\u4FDD\u7559\uFF0C\u53EF\u91CD\u8BD5\u3002" : "\u5DF2\u53D6\u6D88\u8FD9\u4E00\u6B65\u3002\u5DF2\u586B\u5199\u7684\u5185\u5BB9\u4ECD\u4FDD\u7559\u3002", error: "" });
     },
     notify(message) {
       publish({ notice: text15(message), error: "" });
@@ -12359,7 +12394,7 @@ function apply(ctx) {
       state.view === "history" ? h("div", { className: "pf_v8 pf8_flowback" }, h("button", { type: "button", className: "pf8_lk", disabled: busy, onClick: () => controller.showHome() }, "\u8FD4\u56DE")) : null,
       state.view === "featured" && !state.featuredId ? h("div", { className: "pf_v8 pf8_flowback" }, h("button", { type: "button", className: "pf8_lk", disabled: busy, onClick: () => controller.showHome() }, "\u8FD4\u56DE")) : null,
       !state.catalogOpen && state.error ? h("div", { className: "pf_banner pf_error", role: "alert" }, state.error) : null,
-      !state.catalogOpen && state.notice && !(state.view === "home" && state.notice.startsWith("\u5DF2\u6062\u590D\u672C\u673A\u4EFB\u52A1\u4E0E\u65B9\u6848")) ? h("div", { className: "pf_banner", role: "status" }, state.notice) : null,
+      !state.catalogOpen && state.notice && !inlineStopNotice(state) && !(state.view === "home" && state.notice.startsWith("\u5DF2\u6062\u590D\u672C\u673A\u4EFB\u52A1\u4E0E\u65B9\u6848")) ? h("div", { className: "pf_banner", role: "status" }, state.notice) : null,
       !state.catalogOpen && state.telemetryWarning && !state.notice.includes(state.telemetryWarning) ? h("div", { className: "pf_banner pf_small", role: "status" }, `\u96C6\u4E2D\u540C\u6B65\u5F02\u5E38\uFF1A${state.telemetryWarning}`) : null,
       !state.catalogOpen && state.storageWarning && !state.notice.includes(state.storageWarning) ? h("div", { className: "pf_banner pf_small", role: "status" }, state.storageWarning) : null,
       !state.catalogOpen && state.followupWarning ? h("p", { className: "pf_banner pf_small", role: "status" }, state.followupWarning) : null,

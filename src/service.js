@@ -349,17 +349,17 @@ export function createFinderService(options={}){
       const result=await core.analyze({request,signal,communityEntryId:selection});ensure();
       if(base)base=await exactContext({taskId,revisionId});
       const intent=preserveConstraints(result.intent,base);
-      const selected=await history.append({stage:'understand',request:base?.task.originalRequest??text(request),intent,candidates:[],model:result.model,...(localOnly||opportunityOrigin?{localOnly:true}:{}),...(opportunityOrigin?{opportunityOrigin}:{}),...(selection?{communityEntryId:selection}:{}),...(result.analysisWarning?{analysisWarning:result.analysisWarning}:{})},base);
+      const selected=await history.append({stage:'understand',request:base?.task.originalRequest??text(request),intent,candidates:[],model:result.model,...(localOnly||opportunityOrigin?{localOnly:true}:{}),...(opportunityOrigin?{opportunityOrigin}:{}),...(selection?{communityEntryId:selection}:{}),...(result.analysisWarning?{analysisWarning:result.analysisWarning}:{})},base,{signal});
       return response(selected,{...result,intent});
     }),
     recommend:({intent:raw,taskId,revisionId,signal}={})=>run(async context=>{
-      let base=await exactContext({taskId,revisionId});
+      let base=await liveContext({taskId,revisionId,signal});
       const intent=preserveConstraints(parseIntent(raw),base);
       base=await history.recordTelemetry(base,{context,type:'intent_confirmed',revision:{...base.revision,workflow:{...base.revision.workflow,intent}},key:base.revision.id+':'+createHash('sha256').update(JSON.stringify(intent)).digest('hex')});
       if(base.telemetryWarning)telemetryWarning=base.telemetryWarning;
       const result=await core.recommend({intent,signal,communityEntryId:base.revision.workflow.communityEntryId??null,userFeedbackContext:recommendationFeedback(base),...(base.revision.workflow.localOnly?{sourceRequest:base.task.originalRequest}:{}),beforeModel:()=>exactContext({taskId,revisionId})});ensure();
       base=await liveContext({taskId,revisionId,signal});
-      const selected=await history.append({stage:'plan',request:base?.task.originalRequest??intent.goal,...result},base,{telemetryContext:context});
+      const selected=await history.append({stage:'plan',request:base?.task.originalRequest??intent.goal,...result},base,{telemetryContext:context,signal});
       await recordSearch(buildSearchRecord({request:base?.task.originalRequest??intent.goal,searchedAt:result.discovery?.searchedAt??clock().toISOString(),sources:result.discovery?.sources??[],plan:result.plan,candidates:result.candidates}));
       return response(selected,{...result,searchHistory:await readSearchHistory()});
     }),
@@ -431,7 +431,7 @@ export function createFinderService(options={}){
       const refusals=note.split(/[，,；;。.!！?？\n]/u).map(item=>item.trim()).filter(item=>extractEligibility([item]).nativeOnly);
       if(refusals.some(item=>item.length>350))fail('CONSTRAINT_CAPACITY');
       const intent=preserveConstraints({...parsed.intent,constraints:[...parsed.intent.constraints,...refusals]},base);
-      const selected=await history.append({stage:'understand',request:base.task.originalRequest,intent,candidates:[],model:result.model,...(expertAdoption?{expertAdoption}:{}),...(expertAdoption||inline?{localOnly:true}:{}),...(selectedCommunityEntry?{communityEntryId:selectedCommunityEntry.id}: {}),...(parsed.analysisWarning?{analysisWarning:parsed.analysisWarning}:{})},base,{feedbackText:note,telemetryContext:context});
+      const selected=await history.append({stage:'understand',request:base.task.originalRequest,intent,candidates:[],model:result.model,...(expertAdoption?{expertAdoption}:{}),...(expertAdoption||inline?{localOnly:true}:{}),...(selectedCommunityEntry?{communityEntryId:selectedCommunityEntry.id}: {}),...(parsed.analysisWarning?{analysisWarning:parsed.analysisWarning}:{})},base,{feedbackText:note,telemetryContext:context,signal});
       return response(selected,{intent,model:result.model,...(turn?{action:turn.action,reply:turn.reply}:{}),...(parsed.analysisWarning?{analysisWarning:parsed.analysisWarning}:{})});
     }),
     creationStart:(input={})=>run(async()=>{

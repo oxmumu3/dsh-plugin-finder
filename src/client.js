@@ -15,7 +15,7 @@ import { renderFeaturedView } from './featured-view.js';
 import { renderCreationGuide } from './creation-guide.js';
 import { createHistoryView } from './v8-history-view.js';
 import { finderCss } from './client-style.js';
-import { createExperienceView } from './experience-view.js';
+import { createExperienceView, inlineStopNotice } from './experience-view.js';
 import { createConfirmDialog, createMoreMenu, createTokenLedgerDialog } from './v8-menu.js';
 import { normalizeTokenSavings } from './token-savings.js';
 import { experienceCss } from './experience-style.js';
@@ -222,13 +222,32 @@ export function createFinderController(ctx, options = {}) {
     if (closed || operation) return false;
     const id = ++sequence;
     const controller = new AbortController();
-    operation = { id, controller, kind };
+    const turnId = ['analyze', 'refine', 'recommend'].includes(kind) && globalThis.crypto?.getRandomValues
+      ? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('') : '';
+    operation = { id, controller, kind, turnId };
+    if (turnId) controller.signal.addEventListener('abort', async () => {
+      const userStop = controller.signal.reason === 'cancelled';
+      if (!userStop && controller.signal.reason !== 'timeout') return;
+      const token = sequence;
+      let stopped = false;
+      try {
+        const response = await fetchRequest(endpoint + 'cancel-turn', {
+          method: 'POST', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ turnId }),
+          signal: AbortSignal.timeout(8000),
+        });
+        stopped = response.ok && (await response.json()).stopped === true;
+      } catch { /* Do not claim a remote cancellation without an acknowledgement. */ }
+      if (userStop && !closed && sequence === token && state.notice === '正在停止…') {
+        publish({ notice: stopped ? '已停止，输入已保留。' : '输入已保留。未确认停止，稍后可在历史记录查看结果。' });
+      }
+    }, { once: true });
     publish({ busy: kind, error: '', notice: '', telemetryWarning: '' });
     const timer = setTimeout(() => controller.abort('timeout'), ['recommend', 'creation-start', 'creation-update', 'creation-refine', 'opportunity-adopt'].includes(kind) ? 300000 : 125000);
     try {
       const response = await fetchRequest(endpoint + path, {
         method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal: controller.signal,
-        ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+        ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json', ...(turnId ? { 'X-Finder-Turn': turnId } : {}) }, body: JSON.stringify(body) }),
       });
       if (closed || id !== sequence || controller.signal.aborted) throw abortError();
       const value = await response.json();
@@ -1884,11 +1903,11 @@ export function createFinderController(ctx, options = {}) {
     },
     reset() { return this.newRequest(); },
     cancel() {
-      const cancelledKind = operation?.kind;
+      const cancelledKind = operation?.kind, awaitingStop = Boolean(operation?.turnId);
       sequence += 1; searchGeneration += 1;
       if (operation) operation.controller.abort('cancelled');
       operation = null;
-      publish({ busy: null, searching: false, searchingSince: 0, searchProgress: null, followupPending: false, notice: cancelledKind === 'reset' ? '开始新需求尚未确认，原内容仍保留，可重试。' : '已取消这一步。已填写的内容仍保留。', error: '' });
+      publish({ busy: null, searching: false, searchingSince: 0, searchProgress: null, followupPending: false, notice: awaitingStop ? '正在停止…' : cancelledKind === 'reset' ? '开始新需求尚未确认，原内容仍保留，可重试。' : '已取消这一步。已填写的内容仍保留。', error: '' });
     },
     notify(message) { publish({ notice: text(message), error: '' }); },
     reportError(message) { publish({ error: text(message).slice(0, 600), notice: '' }); },
@@ -2255,7 +2274,7 @@ export function apply(ctx) {
       state.view === 'history' ? h('div', { className: 'pf_v8 pf8_flowback' }, h('button', { type: 'button', className: 'pf8_lk', disabled: busy, onClick: () => controller.showHome() }, '返回')) : null,
       state.view === 'featured' && !state.featuredId ? h('div', { className: 'pf_v8 pf8_flowback' }, h('button', { type: 'button', className: 'pf8_lk', disabled: busy, onClick: () => controller.showHome() }, '返回')) : null,
       !state.catalogOpen && state.error ? h('div', { className: 'pf_banner pf_error', role: 'alert' }, state.error) : null,
-      !state.catalogOpen && state.notice && !(state.view === 'home' && state.notice.startsWith('已恢复本机任务与方案')) ? h('div', { className: 'pf_banner', role: 'status' }, state.notice) : null,
+      !state.catalogOpen && state.notice && !inlineStopNotice(state) && !(state.view === 'home' && state.notice.startsWith('已恢复本机任务与方案')) ? h('div', { className: 'pf_banner', role: 'status' }, state.notice) : null,
       !state.catalogOpen && state.telemetryWarning && !state.notice.includes(state.telemetryWarning) ? h('div', { className: 'pf_banner pf_small', role: 'status' }, `集中同步异常：${state.telemetryWarning}`) : null,
       !state.catalogOpen && state.storageWarning && !state.notice.includes(state.storageWarning) ? h('div', { className: 'pf_banner pf_small', role: 'status' }, state.storageWarning) : null,
       !state.catalogOpen && state.followupWarning ? h('p', { className: 'pf_banner pf_small', role: 'status' }, state.followupWarning) : null,

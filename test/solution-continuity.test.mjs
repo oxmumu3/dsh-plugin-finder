@@ -26,7 +26,7 @@ const button = (tree,label) => buttons(tree).find(item=>text(item).trim()===labe
 const render = (controller, onRequestConfirm) => createExperienceView(react)({state:controller.getSnapshot(),controller,modelReady:true,onRequestConfirm});
 const home = controller => createHomeView(react)({state:controller.getSnapshot(),controller,overview:{},featured:[]});
 
-function fixture({ hybrid=false, clarify=false, changed=false, full=false, planTurn }={}) {
+function fixture({ hybrid=false, clarify=false, changed=false, full=false, detached=false, planTurn }={}) {
   const calls=[], installs=[], prompts=[], creates=[], rows=new Map(), expertRows=new Map(), drafts=new Map(), bindings=new Map();
   let searches=0, pointer=null;
   const store = {
@@ -100,7 +100,7 @@ function fixture({ hybrid=false, clarify=false, changed=false, full=false, planT
   };
   const connect=()=>createFinderController(ctx,{waitForExecutionUI:async()=>{},
     draftStorage:{getItem:key=>drafts.get(key)??null,setItem:(key,value)=>drafts.set(key,value),removeItem:key=>drafts.delete(key)},
-    fetch:(url,options)=>routes.find(route=>url.endsWith(route.path)).fetch(new Request('http://local'+url,options)),
+    fetch:(url,options)=>routes.find(route=>url.endsWith(route.path)).fetch(new Request('http://local'+url,detached?{...options,signal:undefined}:options)),
   });
   async function open(){
     const a=await service.analyze({request});
@@ -554,4 +554,20 @@ test('rolling back an already reviewed proposal allows discussion without granti
   assert.deepEqual(f.installs,[]);
   await f.experts.updatePlan(sessionId,{title:'再次更改',summary:ban});
   await assert.rejects(f.service.refine({...source,inline:true,feedback:edit}),{code:'STALE_WORKFLOW'});
+});
+
+test('stop reaches the host even when the desktop transport does not propagate fetch aborts',async t=>{
+  let finish,start;
+  const ready=new Promise(resolve=>{start=resolve;});
+  const f=fixture({detached:true,planTurn:(_,intent)=>new Promise(resolve=>{
+    finish=()=>resolve({action:'revise',reply:'改为本机处理。',intent});start();
+  })});
+  const c=await f.open();t.after(()=>{c.close();f.service.close();});
+  const source=ids(c.getSnapshot());
+  const pending=sendTurn(c,'只用本地文件');
+  await ready;c.cancel();await tick();finish();await pending;
+  const cold=f.connect();t.after(()=>cold.close());await cold.bootstrap();
+  assert.deepEqual(ids(cold.getSnapshot()),source);
+  assert.equal(cold.getSnapshot().followupText,'只用本地文件');
+  assert.equal(cold.getSnapshot().revisions.length,2);
 });
