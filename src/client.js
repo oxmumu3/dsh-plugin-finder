@@ -189,7 +189,7 @@ export function createFinderController(ctx, options = {}) {
     conversation: [], planExchange: null, planQaHistory: [], followupText: '', followupWarning: '', followupPending: false, followupRetry: null, pendingOutcome: null, turnReceipt: null,
     stage: 'describe', request: '', communityEntryId: null, homeCommunityEntryId: null, communityOverview: null, installedPlugins: [], bootstrap: null, bootstrapLoaded: false,
     intent: null, plan: null, candidates: [], catalogUpdatedAt: '', discovery: null, warnings: [],
-    busy: null, error: '', lastErrorCode: '', lastErrorDetails: null, notice: '', workspaceId: '', workspaces: [],
+    busy: null, actionPending: '', lastFailedAction: '', turnStartedAt: 0, clock: 0, searchProgress: null, error: '', lastErrorCode: '', lastErrorDetails: null, notice: '', workspaceId: '', workspaces: [],
     workspacePhase: 'pending', feedbackSaved: false, handoffRequested: false, preservedTarget: null,
     modelLabel: '', resetPending: false, storageWarning: '', telemetryWarning: '',
     view: 'home', homeRequest: '', homeWarning: '', searching: false, featuredId: null, featuredPreferences: normalizeFeaturedPreferences(null), featuredHistory: [], featuredDrafts: [], featuredWarning: '', scenarioSeed: '', history: [], historyTotal: 0, historyOffset: 0, unlinkedFeedback: [], searchHistory: [],
@@ -224,8 +224,10 @@ export function createFinderController(ctx, options = {}) {
     if (closed || operation) return false;
     const id = ++sequence;
     const controller = new AbortController();
-    const turnId = ['analyze', 'refine', 'recommend'].includes(kind) && globalThis.crypto?.getRandomValues
-      ? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('') : '';
+    const turnId = ['analyze', 'refine', 'recommend', 'creation-start', 'creation-update', 'creation-refine'].includes(kind) && globalThis.crypto?.getRandomValues
+      ? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
+      : '';
+    const isActionTurn = ['creation-start', 'creation-update'].includes(kind);
     operation = { id, controller, kind, turnId };
     if (turnId) controller.signal.addEventListener('abort', async () => {
       const userStop = controller.signal.reason === 'cancelled';
@@ -246,7 +248,7 @@ export function createFinderController(ctx, options = {}) {
         }
       } catch { /* Do not claim a remote cancellation without an acknowledgement. */ }
       if (userStop && !closed && sequence === token && state.notice === '正在停止…') {
-        if (!stopped && lateCommitted && state.taskId && !operation) {
+        if (!isActionTurn && !stopped && lateCommitted && state.taskId && !operation) {
           const preservedDraft = state.followupText;
           const synced = await run('open', 'open', { taskId: state.taskId }, value => {
             if (!validSavedWorkflow(value?.workflow) || value.workflow.taskId !== state.taskId) throw handoffFailure('结果同步未确认');
@@ -258,11 +260,16 @@ export function createFinderController(ctx, options = {}) {
           });
           if (synced) return;
         }
+        if (isActionTurn && !state.followupText.trim()) {
+          publish({ notice: stopped ? '已停止准备，当前方案未执行，可随时重试。' : '已取消准备；若后台刚完成保存，当前方案未自动执行。' });
+          return;
+        }
         publish({ notice: stopped ? '已停止，输入已保留。' : '输入已保留。未确认停止，稍后可在历史记录查看结果。' });
       }
     }, { once: true });
     publish({ busy: kind, error: '', lastErrorCode: '', lastErrorDetails: null, notice: '', telemetryWarning: '' });
     const timer = setTimeout(() => controller.abort('timeout'), ['recommend', 'creation-start', 'creation-update', 'creation-refine', 'opportunity-adopt'].includes(kind) ? 300000 : 125000);
+    timer?.unref?.();
     try {
       const response = await fetchRequest(endpoint + path, {
         method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal: controller.signal,
@@ -706,7 +713,7 @@ export function createFinderController(ctx, options = {}) {
       executions: Array.isArray(workflow.executions) ? workflow.executions : [],
       planChange: workflow.planChange ?? null, reviewedProposal: workflow.reviewedProposal ?? null,
       expertAdoption: workflow.expertAdoption ?? null,
-      ...(changed ? { execution: null, executionReference: null, scopeChange: '', transitionKind: '', transitionMeta: null, turnReceipt: null } : {}),
+      ...(changed ? { execution: null, executionReference: null, scopeChange: '', transitionKind: '', transitionMeta: null, turnReceipt: null, lastFailedAction: '' } : {}),
       creation: workflow.creation ?? null, creationForm: editor ?? creationForm(workflow.creation), creationDirty: !!editor, localOnly: workflow.localOnly === true, creatorAttempts: workflow.creatorAttempts ?? [], creatorHandoff: workflow.creatorHandoff ?? null,
       origin: workflow.origin ?? null, modelLabel: text(workflow.model?.label) || state.modelLabel,
       ...(changed ? { feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, pendingCreatorRecord: null, followupRetry: null, pendingOutcome: null, planExchange: readExchange(workflow.taskId, workflow.revisionId), planQaHistory: readQaHistory(workflow.taskId, workflow.revisionId), ...readFollowup(workflow.taskId, workflow.revisionId), ...(workflow.stage === 'understand' ? readFollowupRecovery(workflow) : {}) } : {}), pendingCreatorRecord: recoveryFor(workflow), ...statePatch,
@@ -723,7 +730,7 @@ export function createFinderController(ctx, options = {}) {
     if (!validSavedWorkflow(value?.workflow)) throw handoffFailure('本机方案格式无法恢复，当前内容已保留。');
     applyWorkflow(value.workflow, { ...historyPatch(value), ...extra });
   };
-  const blank = () => ({ reviewedProposal: null, planChange: null, communityEntryId: null, execution: null, executionReference: null, executions: [], conversation: [], planExchange: null, planQaHistory: [], followupText: '', followupWarning: '', followupPending: false, followupRetry: null, pendingOutcome: null, turnReceipt: null, scenarioSeed: '', creation: null, creationForm: null, creationDirty: false, localOnly: false, creatorAttempts: [], creatorHandoff: null, pendingCreatorRecord: null, stage: 'describe', request: '', intent: null, plan: null, candidates: [], discovery: null, warnings: [], workspaceId: '', feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, storageWarning: '', taskId: null, revisionId: null, revisionNumber: null, planVersion: null, lastValidPlanRevisionId: null, revisions: [], planRevisions: [], transitionKind: '', transitionMeta: null, feedback: [], handoff: null, origin: null, restoredFrom: '', view: 'find' });
+  const blank = () => ({ reviewedProposal: null, planChange: null, communityEntryId: null, execution: null, executionReference: null, executions: [], conversation: [], planExchange: null, planQaHistory: [], followupText: '', followupWarning: '', followupPending: false, followupRetry: null, pendingOutcome: null, turnReceipt: null, actionPending: '', lastFailedAction: '', scenarioSeed: '', creation: null, creationForm: null, creationDirty: false, localOnly: false, creatorAttempts: [], creatorHandoff: null, pendingCreatorRecord: null, stage: 'describe', request: '', intent: null, plan: null, candidates: [], discovery: null, warnings: [], workspaceId: '', feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, storageWarning: '', taskId: null, revisionId: null, revisionNumber: null, planVersion: null, lastValidPlanRevisionId: null, revisions: [], planRevisions: [], transitionKind: '', transitionMeta: null, feedback: [], handoff: null, origin: null, restoredFrom: '', view: 'find' });
   const clearStoredWorkflow = () => run('reset', 'reset', identity(), value => {
     if (value?.cleared !== true) throw handoffFailure('开始新需求尚未确认，当前方案已保留，请重试。');
     const shouldClear = resetRevision === draftRevision;
@@ -802,7 +809,7 @@ export function createFinderController(ctx, options = {}) {
     if (view !== state.view) publish({ view });
     return startExecution(attempt.kind, attempt);
   };
-  const startExecution = async (kind, resumeAttempt = null, continueCreated = false) => {
+  const startExecution = async (kind, resumeAttempt = null, continueCreated = false, targetView = '') => {
     if (closed || operation || executionStarting || !state.taskId || !state.revisionId) return false;
     if (kind === 'use' && (!state.plan || ['gap', 'hybrid'].includes(state.plan.kind))) return false;
     if ((!resumeAttempt || continueCreated) && expertPending()) return false;
@@ -826,8 +833,14 @@ export function createFinderController(ctx, options = {}) {
     executionSource = source;
     const id = ++sequence, controller = new AbortController();
     operation = { id, controller, kind: 'execution' };
-    publish({ busy: 'execution', notice: '', error: '', executionReference: null, executionWorkspaceLabel: state.workspaces.find(item => item.workspaceId === workspaceId)?.title || '',
-      execution: { phase: 'preparing', kind, summary: kind === 'create' ? '正在准备创建你的插件。' : '正在准备使用这份方案。' } });
+    publish({
+      busy: 'execution',
+      ...(targetView ? { view: targetView } : {}),
+      ...(!state.turnStartedAt ? { turnStartedAt: Date.now(), clock: Date.now() } : {}),
+      notice: '', error: '', lastFailedAction: '', executionReference: null,
+      executionWorkspaceLabel: state.workspaces.find(item => item.workspaceId === workspaceId)?.title || '',
+      execution: { phase: 'preparing', kind, summary: kind === 'create' ? '正在准备创建你的插件。' : '正在准备使用这份方案。' },
+    });
     const current = () => !closed && executionSource === source && state.taskId === source.taskId && state.revisionId === source.revisionId;
     try {
       const claim = resumeAttempt ? { claim: 'existing', attempt: resumeAttempt } : await executionPost('execution-claim', source, controller.signal);
@@ -1047,6 +1060,53 @@ export function createFinderController(ctx, options = {}) {
       if (communityRefreshTimer) clearTimeout(communityRefreshTimer);
       communityRefreshTimer = setTimeout(() => { communityRefreshTimer = null; void fetchCommunitySnapshot(); }, 2500);
       communityRefreshTimer?.unref?.();
+    }
+  };
+  const withActionProgress = async (actionKind, fn) => {
+    const ownOuter = !state.actionPending;
+    const generation = ++searchGeneration;
+    const current = () => !closed && generation === searchGeneration;
+    if (ownOuter) {
+      publish({
+        actionPending: actionKind,
+        lastFailedAction: '',
+        turnStartedAt: Date.now(),
+        clock: Date.now(),
+        searchProgress: null,
+        error: '',
+        lastErrorCode: '',
+        lastErrorDetails: null,
+      });
+    }
+    const pollProgress = async () => {
+      if (typeof progressFetch !== 'function' || !['creation-start', 'creation-update', 'creation-refine', 'recommend', 'analyze'].includes(state.busy)) return;
+      try {
+        const response = await progressFetch(endpoint + 'search-progress', { headers: { accept: 'application/json' } });
+        if (!response?.ok || !current()) return;
+        const data = await response.json();
+        if (data && current()) publish({ searchProgress: data });
+      } catch {}
+    };
+    const scheduleClock = ownOuter && typeof globalThis.setInterval === 'function' ? globalThis.setInterval : null;
+    const clockTimer = scheduleClock ? scheduleClock(() => {
+      if (!current()) return;
+      publish({ clock: Date.now() });
+      void pollProgress();
+    }, 800) : 0;
+    clockTimer?.unref?.();
+    let ok = false;
+    try {
+      ok = Boolean(await fn());
+      return ok;
+    } finally {
+      if (clockTimer && typeof globalThis.clearInterval === 'function') globalThis.clearInterval(clockTimer);
+      if (ownOuter && !closed) {
+        publish({
+          actionPending: '',
+          searchProgress: null,
+          ...(!ok && state.error ? { lastFailedAction: actionKind } : {}),
+        });
+      }
     }
   };
   return {
@@ -1641,24 +1701,36 @@ export function createFinderController(ctx, options = {}) {
         publish({ stage: 'plan', intent, plan, candidates: value.candidates, catalogUpdatedAt: text(value.catalogUpdatedAt), discovery: value.discovery && typeof value.discovery === 'object' ? value.discovery : null, warnings: strings(value.warnings), modelLabel: text(value.model?.label) || state.modelLabel, transitionKind: nextTransition, transitionMeta: nextTransitionMeta, turnReceipt: null, feedbackSaved: false, handoffRequested: false, preservedTarget: null, storageWarning: warning, notice: warning });
       });
     },
-    startCreation(reason = '我希望围绕这份需求一起定制插件。', trigger = 'user-customization') {
+    startCreation(reason = '我希望围绕这份需求一起定制插件。', trigger = 'user-customization', options = {}) {
       if (expertPending()) return Promise.resolve(false);
-      if (!state.taskId || !state.revisionId || !state.plan) { publish({ error: '请先确认需求并完成一次插件匹配。' }); return Promise.resolve(false); }
-      return run('creation-start', 'creation-start', { ...identity(), trigger, reason }, value => {
+      if (!state.taskId || !state.revisionId || !state.plan) { publish({ error: '请先确认需求并完成一次插件匹配。', lastFailedAction: 'create' }); return Promise.resolve(false); }
+      const stayOnFind = options?.stayOnFind === true;
+      return withActionProgress(stayOnFind ? 'hybrid' : 'create', () => run('creation-start', 'creation-start', { ...identity(), trigger, reason }, value => {
         ensureResponseIdentity(value); if (!value.workflow?.creation) throw handoffFailure('共创草案尚未生成，原方案仍已保存。');
-        applyEnvelope(value, { view: 'create', notice: '' });
-      });
+        applyEnvelope(value, { view: stayOnFind ? state.view : 'create', ...(stayOnFind ? { stayOnPlanCard: true } : {}), notice: '' });
+      }));
     },
     async completeHybridPlan() {
-      if (closed || operation || executionStarting || state.plan?.kind !== 'hybrid' || !state.taskId || !state.revisionId) return false;
-      const taskId = state.taskId, approved = state;
-      if (!await this.startCreation(hybridReason, 'hybrid-completion')) return false;
-      if (closed || operation || state.taskId !== taskId || !state.creation) return false;
-      const answered = new Set((state.creation.answers || []).filter(answer => text(answer.answer).trim()).map(answer => answer.id));
-      if ((state.creation.questions || []).some(question => !answered.has(question.id))) {
-        publish({ view: 'create', notice: '还差一项会影响结果的信息，在这里补充即可。' }); return false;
+      if (closed || operation || executionStarting) return false;
+      if (state.plan?.kind !== 'hybrid' || !state.taskId || !state.revisionId) {
+        publish({ error: '当前方案不是混合补齐方案，请刷新后重试。', lastFailedAction: 'hybrid' });
+        return false;
       }
-      return this.createInWorkspace({ preferExisting: true, approved });
+      if (state.followupPending || state.followupText.trim()) {
+        publish({ error: '还有未提交的补充。请先发送或清空，再补齐并使用当前方案。', lastFailedAction: 'hybrid' });
+        return false;
+      }
+      return withActionProgress('hybrid', async () => {
+        const taskId = state.taskId, approved = state;
+        const reuseExistingDraft = Boolean(state.creation && prefersExisting(state.creation) && !state.creationDirty);
+        if (!reuseExistingDraft && !await this.startCreation(hybridReason, 'hybrid-completion', { stayOnFind: true })) return false;
+        if (closed || operation || state.taskId !== taskId || !state.creation) return false;
+        const answered = new Set((state.creation.answers || []).filter(answer => text(answer.answer).trim()).map(answer => answer.id));
+        if ((state.creation.questions || []).some(question => !answered.has(question.id))) {
+          publish({ view: 'create', notice: '还差一项会影响结果的信息，在这里补充即可。' }); return false;
+        }
+        return this.createInWorkspace({ preferExisting: true, approved, stayOnFind: true });
+      });
     },
     showCreation() { if (!closed && !operation && state.creation) { publish({ view: 'create' }); void resumeSavedExecution(); } },
     showCreationGuide() { if (!closed && !operation && !state.searching && state.plan) publish({ view: 'creation-guide', notice: '' }); },
@@ -1670,18 +1742,17 @@ export function createFinderController(ctx, options = {}) {
       let warning = ''; try { draftStorage?.setItem(key, JSON.stringify(cached)); } catch { warning = '编辑仍在当前窗口，请点击保存；浏览器本地草稿暂时无法持久保存。'; }
       publish({ creationForm: form, creationDirty: true, error: '', notice: warning });
     },
-    updateCreation(confirm = false, regenerate = false) {
+    updateCreation(confirm = false, regenerate = false, options = {}) {
       if (!state.creationForm) return Promise.resolve(false);
+      const stayOnFind = options?.stayOnFind === true;
       const key = editorKey(state.taskId, state.revisionId);
-      return run('creation-update', 'creation-update', { ...identity(), ...state.creationForm, assumptions: state.creationForm.assumptions.map(x => x.trim()).filter(Boolean).map(x => x.slice(0, 1000)), answers: state.creationForm.answers.filter(x => x.answer.trim()), confirm, regenerate }, value => {
+      return withActionProgress(stayOnFind ? 'hybrid' : 'creation-workspace', () => run('creation-update', 'creation-update', { ...identity(), ...state.creationForm, assumptions: state.creationForm.assumptions.map(x => x.trim()).filter(Boolean).map(x => x.slice(0, 1000)), answers: state.creationForm.answers.filter(x => x.answer.trim()), confirm, regenerate }, value => {
         ensureResponseIdentity(value); if (!value.workflow?.creation) throw handoffFailure('共创版本尚未保存，编辑内容仍保留。');
-        // Model-driven updates may rewrite unrelated manual fields. Keep the
-        // exact source edit recoverable, as the conversational path does.
         if (!confirm && !regenerate) {
           editorCache.delete(key); try { draftStorage?.removeItem(key); } catch { /* saved revision remains authoritative */ }
         }
-        applyEnvelope(value, { view: 'create', notice: '' });
-      });
+        applyEnvelope(value, { view: stayOnFind ? state.view : 'create', ...(stayOnFind ? { stayOnPlanCard: true } : {}), notice: '' });
+      }));
     },
     async answerCreation(id, answer) {
       if (closed || operation || !state.creationForm || !text(answer).trim()) return false;
@@ -1690,30 +1761,28 @@ export function createFinderController(ctx, options = {}) {
       this.editCreation({ answers: [...state.creationForm.answers.filter(item => item.id !== id), { id, answer: text(answer), assumed: false }] });
       return this.updateCreation(false, false);
     },
-    async createInWorkspace({ preferExisting = prefersExisting(state.creation), approved = state } = {}) {
+    async createInWorkspace({ preferExisting = prefersExisting(state.creation), approved = state, stayOnFind = false } = {}) {
       if (closed || operation || executionStarting || !state.creation) return false;
-      // One user action performs the internal save and supply check. A truly
-      // missing answer stays on this page and does not submit an incomplete plan.
-      if (state.creationDirty || state.creation.status !== 'ready' || state.creation.supply?.status !== 'current') {
-        if (!await this.updateCreation(true, false)) return false;
-      }
-      if (state.creation?.status !== 'ready' || state.creation.supply?.status !== 'current') {
-        publish({ error: '还有影响创建的事项需要补充，请在这里回答。' }); return false;
-      }
-      if (closed || operation || state.taskId !== approved.taskId) return false;
-      const useExisting = preferExisting && ['native', 'single', 'combo'].includes(state.plan?.kind);
-      const change = changedInstallation(approved, state);
-      if (change) {
-        publish({ view: 'create', notice: change + ' 尚未安装或执行。', scopeChange: change });
-        return false;
-      }
-      if (useExisting) {
-        publish({ view: 'find' });
-        return startExecution('use');
-      }
-      return startExecution('create');
+      return withActionProgress(stayOnFind ? 'hybrid' : 'creation-workspace', async () => {
+        // One user action performs the internal save and supply check. A truly
+        // missing answer stays on this page and does not submit an incomplete plan.
+        if (state.creationDirty || state.creation.status !== 'ready' || state.creation.supply?.status !== 'current') {
+          if (!await this.updateCreation(true, false, { stayOnFind })) return false;
+        }
+        if (state.creation?.status !== 'ready' || state.creation.supply?.status !== 'current') {
+          publish({ view: 'create', error: '还有影响创建的事项需要补充，请在这里回答。' }); return false;
+        }
+        if (closed || operation || state.taskId !== approved.taskId) return false;
+        const useExisting = preferExisting && ['native', 'single', 'combo'].includes(state.plan?.kind);
+        const change = changedInstallation(approved, state);
+        if (change) {
+          publish({ view: 'create', notice: change + ' 尚未安装或执行。', scopeChange: change });
+          return false;
+        }
+        return startExecution(useExisting ? 'use' : 'create', null, false, useExisting ? 'find' : 'create');
+      });
     },
-    runCurrentPlan() { return startExecution('use'); },
+    runCurrentPlan() { return withActionProgress('use', () => startExecution('use')); },
     continueExecution() {
       if (!state.execution?.canContinue || executionAttempt?.status !== 'created' || executionAttempt.provenance !== 'local' || !executionAttempt.sessionId || executionAttempt.taskId !== state.taskId || executionAttempt.revisionId !== state.revisionId) return Promise.resolve(false);
       return startExecution(executionAttempt.kind, executionAttempt, true);
@@ -1725,6 +1794,15 @@ export function createFinderController(ctx, options = {}) {
       if (executionHandle) return executionHandle.cancel();
       if (operation?.kind === 'execution') operation.controller.abort('cancelled');
       return false;
+    },
+    stopAction() {
+      if (executionHandle || operation?.kind === 'execution') {
+        void this.cancelExecution();
+        if (!executionHandle) this.cancel();
+        return true;
+      }
+      this.cancel();
+      return true;
     },
     async creatorHandoff() {
       if (closed || operation) return false;
@@ -1780,10 +1858,10 @@ export function createFinderController(ctx, options = {}) {
       });
     },
     selectWorkspace(workspaceId) {
-      if (!closed && !operation) {
+      if (!closed && !['execution', 'handoff', 'creator'].includes(operation?.kind)) {
         const nextId = state.workspaces.some(item => item.workspaceId === workspaceId) ? workspaceId : '';
         chosenWorkspace = { taskId: state.taskId, workspaceId: nextId };
-        publish({ workspaceId: nextId, executionWorkspaceLabel: state.workspaces.find(item => item.workspaceId === nextId)?.title || '', error: '', notice: '', handoffRequested: false, preservedTarget: nextId === state.workspaceId ? state.preservedTarget : null });
+        publish({ workspaceId: nextId, executionWorkspaceLabel: state.workspaces.find(item => item.workspaceId === nextId)?.title || '', error: '', lastFailedAction: '', notice: '', handoffRequested: false, preservedTarget: nextId === state.workspaceId ? state.preservedTarget : null });
       }
     },
     async handoff() {
@@ -2173,10 +2251,30 @@ export function createFinderController(ctx, options = {}) {
     reset() { return this.newRequest(); },
     cancel() {
       const cancelledKind = operation?.kind, awaitingStop = Boolean(operation?.turnId);
+      const isActionCancel = ['creation-start', 'creation-update'].includes(cancelledKind) && !state.followupText.trim();
       sequence += 1; searchGeneration += 1;
       if (operation) operation.controller.abort('cancelled');
       operation = null;
-      publish({ busy: null, searching: false, searchingSince: 0, searchProgress: null, turnReceipt: null, followupPending: false, focusFollowupNonce: state.focusFollowupNonce + 1, notice: awaitingStop ? '正在停止…' : cancelledKind === 'reset' ? '开始新需求尚未确认，原内容仍保留，可重试。' : '已取消这一步。已填写的内容仍保留。', error: '' });
+      publish({
+        busy: null,
+        actionPending: '',
+        lastFailedAction: '',
+        searching: false,
+        searchingSince: 0,
+        turnStartedAt: 0,
+        searchProgress: null,
+        turnReceipt: null,
+        followupPending: false,
+        focusFollowupNonce: state.focusFollowupNonce + 1,
+        notice: awaitingStop
+          ? '正在停止…'
+          : cancelledKind === 'reset'
+            ? '开始新需求尚未确认，原内容仍保留，可重试。'
+            : isActionCancel
+              ? '已停止准备，当前方案未执行，可随时重试。'
+              : '已取消这一步。已填写的内容仍保留。',
+        error: '',
+      });
     },
     notify(message) { publish({ notice: text(message), error: '' }); },
     reportError(message) { publish({ error: text(message).slice(0, 600), notice: '' }); },

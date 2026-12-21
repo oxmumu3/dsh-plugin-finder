@@ -436,7 +436,7 @@ export const v8Css = `
 .pf_v8 .pf8_turn { margin: 22px 0 0; min-width: 0; }
 .pf_v8 .pf8_inline_error { margin: 8px 0; font-size: 14px; line-height: 1.6; color: var(--dsw-alias-state-warn-primary, var(--ink)); }
 .pf_v8 .pf8_turn_field { display: flex; min-width: 0; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--subtle); }
-.pf_root.pf_v2:has(.pf8_turn .pf8_inline_error[role="alert"]) > .pf_inner > .pf_banner.pf_error { display: none; }
+.pf_root.pf_v2:has(.pf8_turn .pf8_inline_error[role="alert"], .pf8_dock_error[role="alert"]) > .pf_inner > .pf_banner.pf_error { display: none; }
 .pf_v8 .pf8_turn_field[hidden] { display: none; }
 .pf_v8 .pf8_turn_status, .pf_v8 .pf8_diff { display: flex; gap: 6px 16px; align-items: baseline; flex-wrap: wrap; padding: 12px 15px; background: var(--subtle); border-left: 3px solid var(--have); font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
 .pf_v8 .pf8_turn_status { align-items: center; flex-wrap: nowrap; }
@@ -833,10 +833,13 @@ dialog.pf8_dialog::backdrop { background: rgba(15, 17, 21, .42); }
 }
 
 .pf_v8.pf8_findpage:has(.pfv_result_grid) .pf8_top,
-.pf_v8.pf8_findpage:has(.pf8_planwrap) .pf8_top { margin-bottom: 10px; }
-.pf_v8 .pf8_card:has(.pf8_protagonist) { padding: 16px 24px 14px; border-radius: 20px; }
+.pf_v8.pf8_findpage:has(.pf8_planwrap) .pf8_top { margin-bottom: 8px; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) { padding: 14px 22px 12px; border-radius: 20px; }
+@container finder (max-width: 1080px) and (min-width: 701px) {
+  .pf_v8.pf8_findpage:has(.pf8_planwrap) .pf8_wrap { padding-inline: 24px; }
+}
 @container finder (max-width: 700px) {
-  .pf_v8 .pf8_card:has(.pf8_protagonist) { padding: 16px 15px 14px; border-radius: 18px; }
+  .pf_v8 .pf8_card:has(.pf8_protagonist) { padding: 14px 15px 12px; border-radius: 18px; }
 }
 
 .pf_v8 .pf8_protagonist { position: relative; transition: opacity .18s var(--ease); }
@@ -849,7 +852,7 @@ dialog.pf8_dialog::backdrop { background: rgba(15, 17, 21, .42); }
 .pf_v8 .pf8_goal_main { flex: 1 1 320px; min-width: 0; display: grid; gap: 3px; }
 .pf_v8 .pf8_goal_bar .pf8_q { margin: 0; font-size: 12px; line-height: 1.45; color: var(--ink3); }
 .pf_v8 .pf8_goal_origin { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pf_v8 .pf8_goal_active { color: var(--ink2); font-size: 12.5px; }
+.pf_v8 .pf8_goal_active { color: var(--ink2); font-size: 12.5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .pf_v8 .pf8_goal_active b { color: var(--ink); font-weight: 500; }
 .pf_v8 .pf8_goal_kicker { display: inline-block; margin-right: 6px; padding: 1px 6px; border-radius: 5px; background: var(--subtle); color: var(--ink3); font-size: 11px; font-weight: 500; vertical-align: baseline; }
 .pf_v8 .pf8_goal_chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 1px; }
@@ -864,7 +867,7 @@ dialog.pf8_dialog::backdrop { background: rgba(15, 17, 21, .42); }
 .pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_plan_hero { gap: 14px; align-items: center; }
 .pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_verdict { font: 400 clamp(20px, 2.35cqw, 24px)/1.32 var(--serif); letter-spacing: .01em; text-wrap: balance; line-break: strict; word-break: normal; overflow-wrap: break-word; }
 .pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_why,
-.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_plan_parts { margin-top: 2px; font-size: 12.5px; line-height: 1.45; color: var(--ink2); max-width: 52em; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_plan_parts { margin-top: 2px; font-size: 12.5px; line-height: 1.42; color: var(--ink2); max-width: 52em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_plan_iso_box { padding: 5px 9px; border-radius: 12px; }
 .pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_plan_iso_box .pf8_iso_stack { max-height: 50px; width: auto; }
 
@@ -884,8 +887,10 @@ dialog.pf8_dialog::backdrop { background: rgba(15, 17, 21, .42); }
 .pf_v8 .pf8_dchip.is_removed,
 .pf_v8 .pf8_dchip.is_gap_rem,
 .pf_v8 .pf8_dchip.is_cap_rem { border-style: dashed; color: var(--ink3); background: var(--subtle); }
-.pf_v8 .pf8_protagonist .pf8_compare { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 12px; line-height: 1.45; }
+.pf_v8 .pf8_protagonist .pf8_compare { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 12px; line-height: 1.42; }
 .pf_v8 .pf8_protagonist .pf8_compare > span { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; }
+.pf_v8 .pf8_compare b,
+.pf_v8 .pf8_protagonist .pf8_compare > span > b { white-space: nowrap; flex-shrink: 0; }
 .pf_v8 .pf8_diff_constraints { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 11.5px; color: var(--ink2); }
 .pf_v8 .pf8_dc_rem { color: color-mix(in srgb, var(--build) 82%, var(--ink)); font-weight: 500; }
 .pf_v8 .pf8_dc_add { color: color-mix(in srgb, var(--have) 86%, var(--ink)); font-weight: 500; }
@@ -899,23 +904,24 @@ dialog.pf8_dialog::backdrop { background: rgba(15, 17, 21, .42); }
 .pf_v8 .pf8_restore_acts { display: flex; align-items: center; gap: 10px; flex: none; }
 
 /* Zone [C]: 积木组成（亮色高对比虚线琥珀框）、3-4 步怎么做与真实前提 */
-.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_fit_wrap { margin-top: 9px; }
-.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_blk { padding: 8px 12px; border-radius: 12px; gap: 1px; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_fit_wrap { margin-top: 8px; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_blk { padding: 7px 11px; border-radius: 12px; gap: 1px; }
 .pf_v8 .pf8_blk.build { background: color-mix(in srgb, var(--build) 9%, var(--card)); border: 1.5px dashed color-mix(in srgb, var(--build) 82%, var(--ink)); }
 .pf_v8 .pf8_blk.build .pf8_bstat,
 .pf_v8 .pf8_blk.build code { color: color-mix(in srgb, var(--build) 82%, var(--ink)); }
 .pf_v8 .pf8_blk_alias { display: block; font-size: 11.5px; font-weight: 500; color: var(--ink); }
-.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_blk code { font-size: 13px; line-height: 1.35; }
-.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_blk span { font-size: 12px; line-height: 1.38; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_blk code { font-size: 13px; line-height: 1.32; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_blk span { font-size: 12px; line-height: 1.36; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_blk_note { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_blk .pf8_blk_ver { font-size: 11px; }
 
-.pf_v8 .pf8_how_box { margin-top: 8px; padding: 6px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--subtle); display: grid; gap: 3px; }
+.pf_v8 .pf8_how_box { margin-top: 7px; padding: 5px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--subtle); display: grid; gap: 2px; }
 .pf_v8 .pf8_sec_kicker { font-size: 11px; font-weight: 600; color: var(--ink3); line-height: 1.25; }
 .pf_v8 .pf8_how_list { counter-reset: pf8how; display: grid; gap: 2px; }
-.pf_v8 .pf8_how_list li { counter-increment: pf8how; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 7px; font-size: 12px; line-height: 1.42; color: var(--ink); }
-.pf_v8 .pf8_how_list li::before { content: counter(pf8how) "."; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink3); flex: none; }
+.pf_v8 .pf8_how_list li { counter-increment: pf8how; display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; column-gap: 6px; font-size: 12px; line-height: 1.4; color: var(--ink); }
+.pf_v8 .pf8_how_list li::before { content: counter(pf8how) "."; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink3); }
 .pf_v8 .pf8_how_main { min-width: 0; }
-.pf_v8 .pf8_how_owner { font-style: normal; font-size: 10.5px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line2); color: var(--ink3); background: var(--card); white-space: nowrap; }
+.pf_v8 .pf8_how_owner { display: inline-block; margin-left: 6px; vertical-align: baseline; font-style: normal; font-size: 10.5px; line-height: 1.35; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line2); color: var(--ink3); background: var(--card); white-space: nowrap; }
 .pf_v8 .pf8_how_owner.is_have { border-color: color-mix(in srgb, var(--have) 42%, var(--line)); color: color-mix(in srgb, var(--have) 86%, var(--ink)); }
 .pf_v8 .pf8_how_owner.is_build { border-color: color-mix(in srgb, var(--build) 55%, var(--line)); color: color-mix(in srgb, var(--build) 82%, var(--ink)); }
 
@@ -957,7 +963,15 @@ dialog.pf8_dialog::backdrop { background: rgba(15, 17, 21, .42); }
 .pf_v8 .pf8_beat1_events li::before { content: "· "; }
 .pf_v8 .pf8_turn_quote { font-size: 11.5px; color: var(--ink3); }
 
-.pf_v8 .pf8_dock_footer { margin-top: 8px; display: grid; gap: 4px; }
+.pf_v8 .pf8_dock_footer { margin-top: 8px; display: grid; gap: 6px; }
+.pf_v8 .pf8_dock_status { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 8px 12px; border-radius: 0 10px 10px 0; border-left: 3px solid var(--build); background: color-mix(in srgb, var(--build) 8%, var(--subtle)); font-size: 12.5px; line-height: 1.48; }
+.pf_v8 .pf8_dock_status_main { display: grid; gap: 3px; flex: 1 1 auto; min-width: 0; }
+.pf_v8 .pf8_dock_status .pf8_pulse_dot { background: var(--build); }
+.pf_v8 .pf8_dock_stop,
+.pf_v8 .pf8_dock_retry { flex: none; background: var(--card); }
+.pf_v8 .pf8_dock_error { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border-radius: 0 10px 10px 0; border-left: 3px solid var(--err); background: color-mix(in srgb, var(--err) 7%, var(--card)); font-size: 12.5px; line-height: 1.5; color: var(--ink); }
+.pf_v8 .pf8_dock_error_msg { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.pf_v8 .pf8_dock_notice { margin: 0; padding: 5px 10px; border-radius: 0 8px 8px 0; border-left: 2.5px solid var(--ink3); background: var(--subtle); color: var(--ink2); }
 .pf_v8 .pf8_acts_row { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; }
 .pf_v8 .pf8_dock_footer .pf8_acts { margin-top: 0; gap: 8px; }
 .pf_v8 .pf8_dock_footer .pf8_btn.pf8_big { height: 35px; border-radius: 18px; padding: 0 17px; font-size: 13.5px; }

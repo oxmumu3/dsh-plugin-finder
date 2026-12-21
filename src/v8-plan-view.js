@@ -256,7 +256,7 @@ export function createPlanSurface(React) {
   const solution = ({
     request, understanding, quoteLabel = '你说：', plan, candidates, actions = [], discovery, followup = null,
     searchedAt, note = '', tag = '', savings = null, installedPlugins = [], showSignature = true, compact = false, embedded = false,
-    constraints = [], versionControl = null, changeBanner = null, qaBubble = null,
+    constraints = [], versionControl = null, changeBanner = null, qaBubble = null, dockStatus = null,
     stalePreview = false, staleLabel = '', workflowSteps = [], caveats = [], provenanceExtras = null,
   }) => {
     const blocks = planBlocks({ plan, candidates, request, installedPlugins });
@@ -294,7 +294,7 @@ export function createPlanSurface(React) {
         block.friendlyTitle && block.friendlyTitle !== text(block.name)
           ? h('small', { className: 'pf8_blk_alias' }, block.friendlyTitle)
           : null,
-        block.note ? h('span', null, text(block.note)) : null,
+        block.note ? h('span', { className: 'pf8_blk_note' }, text(block.note)) : null,
         block.local ? h('span', { className: 'pf8_blk_ver' }, '本机 ' + (block.local.version || '版本待核')) : null,
         block.kind === 'have' ? h('span', { className: 'pf8_blk_ver' }, '方案 ' + (block.version || '版本待核')) : null));
     });
@@ -359,8 +359,9 @@ export function createPlanSurface(React) {
         h('span', { className: 'pf8_sec_kicker' }, '怎么做'),
         h('ol', { className: 'pf8_how_list' },
           ...items(workflowSteps).slice(0, 4).map((step, idx) => h('li', { key: idx },
-            h('span', { className: 'pf8_how_main' }, step.text),
-            step.ownerLabel ? h('em', { className: `pf8_how_owner is_${step.ownerTone || 'neutral'}` }, step.ownerLabel) : null))))
+            h('span', { className: 'pf8_how_main' },
+              step.text,
+              step.ownerLabel ? h('em', { className: `pf8_how_owner is_${step.ownerTone || 'neutral'}` }, step.ownerLabel) : null)))))
       : null;
 
     const conciseCaveats = items(caveats).length
@@ -380,8 +381,9 @@ export function createPlanSurface(React) {
       conciseCaveats);
 
     const visibleActions = actions.filter(action => action && text(action.label));
-    const actionDock = (visibleActions.length || text(note) || savings || tag)
+    const actionDock = (dockStatus || visibleActions.length || text(note) || savings || tag)
       ? h('div', { className: 'pf8_dock_footer' },
+        dockStatus,
         visibleActions.length || savings
           ? h('div', { className: 'pf8_acts_row' },
             visibleActions.length ? h('div', { className: 'pf8_acts' }, ...visibleActions.map(actionButton)) : null,

@@ -28,9 +28,9 @@ export const formatConfirmationPlugin = (item, installedStatus = '') => {
   const displayName = String(item?.title || item?.name || source.packageName || item?.id || '未命名插件').trim();
   const pkgName = String(source.packageName || item?.name || item?.id || '').trim();
   const version = String(source.version || item?.version || '').trim();
+  const titleWithPkg = pkgName && pkgName !== displayName ? `${displayName} (${pkgName})` : displayName;
   const head = [
-    displayName,
-    pkgName && pkgName !== displayName ? `(${pkgName})` : '',
+    titleWithPkg,
     version ? `v${version.replace(/^v/i, '')}` : '版本待核',
     installedStatus || '',
   ].filter(Boolean).join(' · ');

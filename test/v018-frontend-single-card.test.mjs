@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import path from 'node:path';
 import test from 'node:test';
 import React from 'react';
 import { createExperienceView } from '../src/experience-view.js';
@@ -579,7 +578,7 @@ test('ConfirmDialog formats plugins in human language and folds 40-char commit S
     },
     repository: 'https://github.com/example/dsh-bookkeeping',
   }, '待安装');
-  assert.equal(formatted.summary, '记账核心 · (@oxmumu3/dsh-bookkeeping) · v1.4.2 · 待安装');
+  assert.equal(formatted.summary, '记账核心 (@oxmumu3/dsh-bookkeeping) · v1.4.2 · 待安装');
   assert.doesNotMatch(formatted.summary, /a1b2c3d4e5f6a1b2c3d4e5f6/);
   assert.match(formatted.detail, /a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2/);
 
@@ -656,7 +655,7 @@ test('DESIGN.md design-guard static check passes across all owned frontend sourc
     'src/execution-preparation.js',
   ];
   for (const rel of files) {
-    const src = await fs.readFile(path.join('/tmp/finder-wt-frontend', rel), 'utf8');
+    const src = await fs.readFile(new URL(`../${rel}`, import.meta.url), 'utf8');
     assert.doesNotMatch(src, /text-transform\s*:\s*uppercase/i, `Forbidden uppercase in ${rel}`);
     assert.doesNotMatch(src, /账本与算法/, `Forbidden internal metaphor leak in ${rel}`);
     if (rel !== 'src/v8-style.js') {
@@ -668,3 +667,328 @@ test('DESIGN.md design-guard static check passes across all owned frontend sourc
     }
   }
 });
+
+test('clicking 补齐并使用 -> Confirm renders inline dock progress + timer + live milestones + 停止, cancels cleanly via X-Finder-Turn, and surfaces inline error + 重试 on failure', async () => {
+  let creationStartGate = null;
+  let creationUpdateGate = null;
+  const seenTurns = [];
+  const cancelledTurns = [];
+  let failCreationStart = false;
+  let completeAttempts = 0;
+
+  const hybridWorkflow = {
+    stage: 'plan',
+    taskId: 'task-hyb',
+    revisionId: 'rev-h1',
+    revisionNumber: 1,
+    planVersion: 1,
+    request: '一家人微信记账并区分记账人',
+    intent: {
+      goal: '三人家庭账本记录并区分记账人',
+      input: '日常消费消息',
+      output: '按成员区分的家庭月报',
+      constraints: ['区分记账人'],
+      capabilities: ['记账核心', '家庭成员消息接待', '区分记账人'],
+      queries: ['family bookkeeping'],
+    },
+    candidates: [
+      { id: 'c-book', name: 'dsh-bookkeeping', capabilities: ['记账核心'], install: { spec: 'dsh-bookkeeping@1.4.2', version: '1.4.2' } },
+      { id: 'c-fam', name: '@oxmumu3/dsh-family-assistant', capabilities: ['家庭成员消息接待'], install: { spec: '@oxmumu3/dsh-family-assistant@0.5.0', version: '0.5.0' } },
+    ],
+    plan: {
+      kind: 'hybrid',
+      title: '复用现成插件，再补齐 1 项缺失能力',
+      rationale: '现成记账与家庭助手可用，只补区分记账人。',
+      pluginIds: ['c-book', 'c-fam'],
+      gaps: [{ capability: '区分记账人', reason: '需按发送者身份写入成员标签' }],
+      steps: [
+        { capability: '家庭成员消息接待', owner: 'c-fam', sourceCapability: '家庭成员消息接待', action: '接收消息', input: '消息', output: '文本' },
+        { capability: '区分记账人', owner: 'create', sourceCapability: null, action: '绑定成员标签', input: '文本', output: '带成员流水' },
+        { capability: '记账核心', owner: 'c-book', sourceCapability: '记账核心', action: '写入账本', input: '带成员流水', output: '家庭月报' },
+      ],
+      limits: [],
+    },
+    revisions: [{ revisionId: 'rev-h1', revisionNumber: 1, stage: 'plan', title: '复用现成插件，再补齐 1 项缺失能力' }],
+  };
+
+  const blueprint = Object.fromEntries(
+    ['name', 'purpose', 'workflow', 'inputs', 'outputs', 'ui', 'data', 'tools', 'runtime', 'scope', 'acceptance']
+      .map(k => [k, '补齐区分记账人']),
+  );
+
+  const ctx = {
+    workspaces: {
+      list: {
+        getSnapshot: () => ({ phase: 'ready', items: [{ workspaceId: 'ws-fam', title: '家庭工作区', sessionIds: ['s0'] }] }),
+        subscribe: () => () => {},
+      },
+    },
+    sessions: {
+      list: {
+        getSnapshot: () => ({ phase: 'ready', ids: ['s0'], byId: { s0: { id: 's0', retainedBy: { mainView: 1 } } } }),
+        subscribe: () => () => {},
+      },
+    },
+    uiSession: { sessionStatus: { getSnapshot: () => ({}) } },
+  };
+
+  let currentWf = hybridWorkflow;
+  let execStarted = 0;
+  const mockFetch = async (url, init = {}) => {
+    const endpointName = url.split('/').at(-1);
+    const turnHeader = init.headers?.['X-Finder-Turn'] || '';
+    if (endpointName === 'bootstrap') {
+      return { ok: true, json: async () => ({ model: { configured: true, label: 'DeepSeek' }, hostVersion: '0.3.0-rc.4', workflow: currentWf, history: [], historyTotal: 1 }) };
+    }
+    if (endpointName === 'cancel-turn') {
+      const body = JSON.parse(init.body);
+      cancelledTurns.push(body.turnId);
+      return { ok: true, json: async () => ({ stopped: true }) };
+    }
+    if (endpointName === 'creation-start') {
+      completeAttempts += 1;
+      seenTurns.push({ endpointName, turnHeader });
+      if (failCreationStart) {
+        return { ok: false, json: async () => ({ error: { code: 'MODEL_TIMEOUT', message: '补齐蓝图生成超时，未改动任何插件，可直接重试。' } }) };
+      }
+      if (creationStartGate) await creationStartGate.promise;
+      currentWf = {
+        ...currentWf,
+        revisionId: 'rev-h2',
+        creation: { status: 'draft', contentHash: 'h-bp', trigger: { kind: 'hybrid-completion', reason: '保留现成能力' }, blueprint, questions: [], answers: [], assumptions: [], supply: { status: 'current' } },
+      };
+      return { ok: true, json: async () => ({ workflow: currentWf, history: [], historyTotal: 1 }) };
+    }
+    if (endpointName === 'creation-update') {
+      seenTurns.push({ endpointName, turnHeader });
+      if (creationUpdateGate) await creationUpdateGate.promise;
+      currentWf = {
+        ...currentWf,
+        revisionId: 'rev-h3',
+        creation: { ...currentWf.creation, status: 'ready', supply: { status: 'current' } },
+      };
+      return { ok: true, json: async () => ({ workflow: currentWf, history: [], historyTotal: 1 }) };
+    }
+    if (endpointName === 'execution-claim') {
+      const body = JSON.parse(init.body);
+      return {
+        ok: true,
+        json: async () => ({
+          claim: 'acquired',
+          attempt: { ...body, attemptId: 'att-h1', requestId: 'req-h1', status: 'claimed', provenance: 'local', sessionId: null, prompt: '补齐并执行' },
+          workflow: currentWf,
+        }),
+      };
+    }
+    throw new Error('Unexpected fetch: ' + url);
+  };
+
+  const progressFetch = async () => ({
+    ok: true,
+    json: async () => ({ events: [{ seq: 1, text: '正在根据缺口整理补齐蓝图…' }] }),
+  });
+
+  const controller = createFinderController(ctx, {
+    fetch: mockFetch,
+    progressFetch,
+    waitForExecutionUI: async () => {},
+    executeInWorkspace: async () => { execStarted += 1; return { dispose() {}, cancel: async () => true, completion: new Promise(() => {}) }; },
+  });
+  await controller.bootstrap();
+  controller.showFind();
+
+  const ExperienceView = createExperienceView(reactMock);
+  let capturedConfirmSpec = null;
+  const renderDock = () => {
+    const snap = controller.getSnapshot();
+    const busy = snap.busy !== null || snap.searching === true || snap.followupPending === true || Boolean(snap.actionPending);
+    return ExperienceView({
+      state: snap,
+      controller,
+      busy,
+      modelReady: true,
+      copyText: () => {},
+      onRequestConfirm: spec => { capturedConfirmSpec = spec; },
+    });
+  };
+
+  // (a) Click 补齐并使用 -> opens ConfirmDialog -> click Confirm -> immediately renders inline dock progress + timer + [停止]!
+  const initialTree = renderDock();
+  const primaryBtn = findNode(initialTree, n => n.type === 'button' && textContent(n) === '补齐并使用');
+  assert.ok(primaryBtn && !primaryBtn.props.disabled);
+  primaryBtn.props.onClick();
+  assert.ok(capturedConfirmSpec, 'ConfirmDialog spec requested');
+
+  let resolveStart;
+  creationStartGate = { promise: new Promise(r => { resolveStart = r; }) };
+  const inFlightPromise = capturedConfirmSpec.onConfirm();
+  await new Promise(r => setTimeout(r, 15));
+
+  assert.equal(controller.getSnapshot().busy, 'creation-start');
+  assert.equal(controller.getSnapshot().view, 'find', 'Stays on Single-Protagonist Plan Card during Step 1/2 instead of stranding status off-screen');
+  assert.ok(seenTurns[0]?.turnHeader.length >= 16, 'creation-start sends X-Finder-Turn header for backend cancellation');
+
+  const waitingDockTree = renderDock();
+  const dockFooter = findNode(waitingDockTree, n => hasClass(n, 'pf8_dock_footer'));
+  assert.ok(dockFooter, 'Bottom Action Dock is mounted');
+  const dockStatus = findNode(dockFooter, n => hasClass(n, 'pf8_dock_status'));
+  assert.ok(dockStatus, 'Inline progress card renders directly inside .pf8_dock_footer');
+  assert.match(textContent(dockStatus), /正在整理待补缺口的创建蓝图（第 1\/2 步）/);
+  assert.match(textContent(dockStatus), /已等待 \d+ 秒/);
+  const stopBtn = findNode(dockStatus, n => n.type === 'button' && textContent(n) === '停止');
+  assert.ok(stopBtn, 'Real [停止] button is rendered right inside .pf8_dock_status');
+  assert.equal(findNode(waitingDockTree, n => hasClass(n, 'pfv_progress')), undefined, 'No duplicate off-screen top statusLine');
+
+  // (b) Clicking [停止] inside the dock sends /cancel-turn, aborts cleanly, and immediately re-enables [补齐并使用]!
+  stopBtn.props.onClick();
+  resolveStart();
+  assert.equal(await inFlightPromise, false);
+  await new Promise(r => setTimeout(r, 20));
+
+  assert.deepEqual(cancelledTurns, [seenTurns[0].turnHeader], 'Stop sent exact turnId to /cancel-turn');
+  assert.equal(controller.getSnapshot().busy, null);
+  assert.equal(controller.getSnapshot().actionPending, '');
+  const afterStopTree = renderDock();
+  const reenabledBtn = findNode(afterStopTree, n => n.type === 'button' && textContent(n) === '补齐并使用');
+  assert.ok(reenabledBtn && !reenabledBtn.props.disabled, '[补齐并使用] immediately re-enables after Stop');
+  const dockNotice = findNode(afterStopTree, n => hasClass(n, 'pf8_dock_notice'));
+  assert.ok(dockNotice && /已停止准备/.test(textContent(dockNotice)));
+
+  // (c) Simulated failure renders plain-Chinese error + [重试] right inside .pf8_dock_footer with zero stuck disabled button!
+  creationStartGate = null;
+  failCreationStart = true;
+  assert.equal(await controller.completeHybridPlan(), false);
+  const failedTree = renderDock();
+  const failedFooter = findNode(failedTree, n => hasClass(n, 'pf8_dock_footer'));
+  const dockErr = findNode(failedFooter, n => hasClass(n, 'pf8_dock_error'));
+  assert.ok(dockErr, 'Failure renders .pf8_dock_error directly inside .pf8_dock_footer');
+  assert.match(textContent(dockErr), /补齐蓝图生成超时/);
+  const retryBtn = findNode(dockErr, n => n.type === 'button' && textContent(n) === '重试');
+  assert.ok(retryBtn && !retryBtn.props.disabled, 'Inline [重试] button is enabled inside the dock');
+  const btnAfterFail = findNode(failedFooter, n => n.type === 'button' && textContent(n) === '补齐并使用');
+  assert.ok(btnAfterFail && !btnAfterFail.props.disabled, '[补齐并使用] is never stuck grey/disabled after failure');
+
+  // Clicking [重试] recovers through Step 1 -> Step 2 (with X-Finder-Turn) -> startExecution!
+  failCreationStart = false;
+  let resolveUpdate;
+  creationUpdateGate = { promise: new Promise(r => { resolveUpdate = r; }) };
+  const retryPromise = retryBtn.props.onClick();
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(controller.getSnapshot().busy, 'creation-update');
+  const step2Dock = findNode(renderDock(), n => hasClass(n, 'pf8_dock_status'));
+  assert.match(textContent(step2Dock), /正在核对现成插件与补齐范围（第 2\/2 步）/);
+  assert.ok(seenTurns.find(t => t.endpointName === 'creation-update')?.turnHeader.length >= 16);
+
+  resolveUpdate();
+  assert.equal(await retryPromise, true);
+  assert.equal(execStarted, 1);
+
+  controller.close();
+});
+
+test('single-candidate HTTP 404 demotes into provenance fold on valid plans, ConfirmDialog focuses 先不执行, and CSS prevents 1. / 之前 vertical wrap', () => {
+  const ExperienceView = createExperienceView(reactMock);
+
+  // 1. Single candidate HTTP 404 on a valid matched plan -> no top .pf8_warn_note, tucked into .pf8_prov_fold
+  const validWith404 = ExperienceView({
+    state: makeSamePluginCsvState({
+      discovery: {
+        searchedAt: '2026-12-20T05:00:00Z',
+        sources: [{ id: 'market', title: '社区目录', status: 'live', total: 42 }],
+        coverage: { total: 42, matched: 5, inspected: 4, returned: 4, uninspected: 0, excludedReasons: { 'author-missing': 1 } },
+        sourceCoverage: [{ id: 'market', status: 'live', total: 42, matched: 5, inspected: 4, returned: 4, uninspected: 0 }],
+      },
+    }),
+    controller: noopController(),
+    busy: false,
+    modelReady: true,
+    sections: {},
+  });
+  assert.equal(findNode(validWith404, n => hasClass(n, 'pf8_warn_note')), undefined, 'Single-candidate HTTP 404 must not show top amber banner above valid plan');
+  const fold404 = findNode(validWith404, n => n.type === 'details' && hasClass(n, 'pf8_prov_fold'));
+  assert.ok(fold404);
+  assert.match(textContent(fold404), /HTTP 404/);
+
+  // 2. When the plan is an uncertain gap (0 matched plan), HTTP 404 MUST remain a visible top warning!
+  const gapWith404 = ExperienceView({
+    state: makeSamePluginCsvState({
+      plan: { kind: 'gap', title: '暂未找到现成插件', rationale: '候选资料无法读取', pluginIds: [], steps: [], limits: [] },
+      candidates: [],
+      discovery: {
+        searchedAt: '2026-12-20T05:00:00Z',
+        sources: [{ id: 'market', title: '社区目录', status: 'live', total: 42 }],
+        coverage: { total: 42, matched: 1, inspected: 0, returned: 0, uninspected: 0, excludedReasons: { 'author-missing': 1 } },
+      },
+    }),
+    controller: noopController(),
+    busy: false,
+    modelReady: true,
+    sections: {},
+  });
+  const gapText = textContent(gapWith404);
+  assert.match(gapText, /这次没查完，先不给你结论/, 'Gap plan with HTTP 404 renders incomplete card rather than burying failure');
+  assert.match(gapText, /HTTP 404/);
+  assert.ok(findNode(gapWith404, n => n.type === 'button' && textContent(n) === '重试查找'));
+
+  // 2b. Genuine index-source failure on a valid plan still keeps top .pf8_warn_note visible
+  const sourceFailedValid = ExperienceView({
+    state: makeSamePluginCsvState({
+      discovery: {
+        searchedAt: '2026-12-20T05:00:00Z',
+        sources: [{ id: 'market', title: '社区目录', status: 'failed', error: 'timeout' }],
+      },
+    }),
+    controller: noopController(),
+    busy: false,
+    modelReady: true,
+    sections: {},
+  });
+  const topWarnFailed = findNode(sourceFailedValid, n => hasClass(n, 'pf8_warn_note'));
+  assert.ok(topWarnFailed, 'Genuine index-source failure keeps visible top .pf8_warn_note');
+  assert.match(textContent(topWarnFailed), /部分来源尚未查完/);
+
+  // 3. ConfirmDialog sets autofocus attribute and focuses [先不执行] right after showModal()
+  const effects = [];
+  const refs = [];
+  const effectMock = {
+    ...reactMock,
+    useRef: val => { const r = { current: val }; refs.push(r); return r; },
+    useEffect: fn => { effects.push(fn); },
+  };
+  const ConfirmDialog = createConfirmDialog(effectMock);
+  const dlg = ConfirmDialog({
+    modal: { title: '确认执行', confirmLabel: '确认继续', onConfirm: () => {} },
+    workspaceId: 'ws-1',
+    workspaces: [{ workspaceId: 'ws-1', title: '工作区' }],
+    onDismiss: () => {},
+  });
+  let modalOpened = false;
+  let focusedCancel = false;
+  const attrs = {};
+  refs[0].current = {
+    open: false,
+    setAttribute: () => {},
+    showModal() { this.open = true; modalOpened = true; },
+    close() { this.open = false; },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  refs[1].current = {
+    setAttribute: (k, v) => { attrs[k] = v; },
+    focus: () => { focusedCancel = modalOpened; },
+  };
+  const cancelNode = findNode(dlg, n => n.type === 'button' && textContent(n) === '先不执行');
+  assert.equal(cancelNode.props.ref, refs[1]);
+  effects[0]();
+  assert.equal(attrs.autofocus, '');
+  assert.equal(focusedCancel, true, 'ConfirmDialog focuses [先不执行] after showModal()');
+
+  // 4. .pf8_how_owner sits inside .pf8_how_main & CSS enforces 2-col grid + nowrap on 之前/现在
+  const howStep = findNode(validWith404, n => n.type === 'span' && hasClass(n, 'pf8_how_main'));
+  assert.ok(howStep && findNode(howStep, n => n.type === 'em' && hasClass(n, 'pf8_how_owner')), 'Owner badge flows inline inside .pf8_how_main');
+  const css = v8Css;
+  assert.match(css, /\.pf_v8 \.pf8_how_list li\s*\{[^}]*display:\s*grid;\s*grid-template-columns:\s*max-content minmax\(0,\s*1fr\)/);
+  assert.match(css, /\.pf_v8 \.pf8_compare b[\s\S]*?\{[^}]*white-space:\s*nowrap;\s*flex-shrink:\s*0/);
+});
+
+
