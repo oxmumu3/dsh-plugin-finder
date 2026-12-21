@@ -438,7 +438,7 @@ test('9-turn conversational journey: stageOnly atomic staging, 5-way PLAN_TURN r
   assert.equal(turn3Staged.workflow.revisions.length, 2, 'stageOnly refine must NOT write an orphan understand revision');
 
   nextPlanResponder = arg => {
-    assert.equal(arg.maxTokens, 4500);
+    assert.equal(arg.maxTokens, 12000);
     // Selected prior plugin gets 3500-char README budget
     assert.ok(arg.data.candidates.length >= 2);
     return {
@@ -1003,9 +1003,9 @@ test('hybrid creation-start and creation-update support X-Finder-Turn cancellati
   assert.equal(progDuringStart.events[0]?.text, '根据缺口整理补齐蓝图');
   assert.match(progDuringStart.events.at(-1)?.text ?? '', /创建蓝图/);
 
-  // Check compact tiered READMEs & maxTokens on CREATION_SYSTEM call
+  // Check compact tiered READMEs & 12000 reasoning headroom maxTokens on CREATION_SYSTEM call
   const creationCall = modelCalls.at(-1);
-  assert.equal(creationCall.maxTokens, 5000);
+  assert.equal(creationCall.maxTokens, 12000);
   assert.equal(creationCall.data.candidates[0].documentation.text.length, 2800);
   assert.equal(creationCall.data.candidates[2].documentation.text.length, 600);
 
@@ -1073,4 +1073,100 @@ test('hybrid creation-start and creation-update support X-Finder-Turn cancellati
   assert.equal(readyWorkflow.creation.status, 'ready');
   assert.equal(readyWorkflow.creation.supply.status, 'current');
   assert.ok(discoveryCalls.at(-1).seedCandidates.some(c => c.id === 'dsh-bookkeeping'), 'confirm search must reuse verified seedCandidates');
+});
+
+test('service.recommend pins baseRevision selected plugins ahead of 6 tangential lexical matches while respecting excludedPackages and nativeOnly', async () => {
+  const mem = createMemoryHistory();
+  const distractors = Array.from({ length: 6 }, (_, i) => ({
+    id: `distractor-${i}`,
+    name: `distractor-${i}`,
+    summary: '无关候选插件',
+    capabilities: ['无关能力'],
+    requirements: { extraApiKey: 'not-required' },
+    install: { type: 'npm', packageName: `distractor-${i}`, spec: `distractor-${i}@1.0.0`, version: '1.0.0' },
+    evidence: { metadata: 'manifest-checked', installation: 'not-tested', task: 'not-tested', sources: [] },
+  }));
+
+  let turnCount = 0;
+  let seenRecommendArgs = null;
+  const baseIntent = {
+    goal: '家庭共享账本与微信记账',
+    input: '微信消息',
+    output: '月度汇总',
+    constraints: [],
+    capabilities: ['家人微信消息接入', '记录家庭收支账目', '按月统计各分类合计'],
+    queries: ['family bookkeeping'],
+  };
+  const comboPlan = {
+    kind: 'combo',
+    title: '家庭账本 + 乐乐助手',
+    rationale: '组合复用',
+    pluginIds: ['dsh-bookkeeping', '@oxmumu3/dsh-family-assistant'],
+    steps: [
+      { capability: '家人微信消息接入', owner: '@oxmumu3/dsh-family-assistant', sourceCapability: '家人微信消息接入', action: '接收微信', input: '微信消息', output: '条目' },
+      { capability: '记录家庭收支账目', owner: 'dsh-bookkeeping', sourceCapability: '记录家庭收支账目', action: '记账', input: '条目', output: '账本' },
+      { capability: '按月统计各分类合计', owner: 'dsh-bookkeeping', sourceCapability: '按月统计各分类合计', action: '汇总', input: '账本', output: '月度汇总' },
+    ],
+    limits: ['待核验'],
+  };
+
+  const service = createFinderService({
+    historyStore: mem.historyStore,
+    hostVersion: '0.3.0-rc.4',
+    discovery: {
+      search: async () => {
+        turnCount++;
+        // Turn 1 returns real bookkeeping + family assistant; Turn 2+ lexical search misses both and returns 6 tangential distractors!
+        return {
+          candidates: turnCount === 1 ? [copy(BOOKKEEPING_CANDIDATE), copy(FAMILY_ASSISTANT_CANDIDATE)] : copy(distractors),
+          sources: [{ id: 'awesome-full', status: 'cached', total: 16552 }],
+          warnings: [],
+          searchedAt: '2026-12-20T05:00:00.000Z',
+        };
+      },
+    },
+    model: {
+      status: () => ({ configured: true }),
+      call: async arg => {
+        if (arg.system.includes('仅允许 {"kind"')) {
+          seenRecommendArgs = arg;
+          if (turnCount === 1) return { text: JSON.stringify(comboPlan) };
+          return {
+            text: JSON.stringify({
+              kind: 'hybrid',
+              title: '保留 dsh-bookkeeping + 离线 CSV 汇总',
+              rationale: '继续复用 dsh-bookkeeping',
+              pluginIds: ['dsh-bookkeeping'],
+              gaps: [{ capability: '家人微信消息接入', reason: '改为离线 CSV 导入层' }],
+              steps: [
+                { capability: '家人微信消息接入', owner: 'create', sourceCapability: null, action: '补齐 CSV 导入', input: 'CSV', output: '条目' },
+                { capability: '记录家庭收支账目', owner: 'dsh-bookkeeping', sourceCapability: '记录家庭收支账目', action: '记账', input: '条目', output: '账本' },
+                { capability: '按月统计各分类合计', owner: 'dsh-bookkeeping', sourceCapability: '按月统计各分类合计', action: '汇总', input: '账本', output: '月度汇总' },
+              ],
+              limits: ['待核验'],
+            }),
+          };
+        }
+        return { text: JSON.stringify(baseIntent) };
+      },
+    },
+  });
+
+  const a = await service.analyze({ request: '家庭微信记账' });
+  const t1 = await service.recommend({ taskId: a.workflow.taskId, revisionId: a.workflow.revisionId, intent: a.intent });
+  assert.deepEqual(t1.workflow.plan.pluginIds, ['dsh-bookkeeping', '@oxmumu3/dsh-family-assistant']);
+
+  // Turn 2: lexical search returns 6 distractors, and user explicitly excludes @oxmumu3/dsh-family-assistant while keeping dsh-bookkeeping
+  const t2 = await service.recommend({
+    taskId: t1.workflow.taskId,
+    revisionId: t1.workflow.revisionId,
+    intent: { ...baseIntent, goal: '改为离线 CSV 记账并保留账本汇总' },
+    feedbackText: '不要用乐乐家庭助手了，改成离线 CSV 汇总',
+    excludedPackages: ['@oxmumu3/dsh-family-assistant'],
+  });
+  assert.equal(seenRecommendArgs.maxTokens, 12000);
+  assert.equal(seenRecommendArgs.data.candidates[0].id, 'dsh-bookkeeping', 'non-excluded baseRevision plugin must stay pinned at slot 0');
+  assert.equal(seenRecommendArgs.data.candidates[0].previouslySelected, true);
+  assert.equal(seenRecommendArgs.data.candidates.some(c => c.id === '@oxmumu3/dsh-family-assistant'), false, 'excludedPackages must still filter out rejected baseRevision plugin');
+  assert.deepEqual(t2.workflow.plan.pluginIds, ['dsh-bookkeeping']);
 });
