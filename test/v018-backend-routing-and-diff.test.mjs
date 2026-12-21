@@ -438,7 +438,7 @@ test('9-turn conversational journey: stageOnly atomic staging, 5-way PLAN_TURN r
   assert.equal(turn3Staged.workflow.revisions.length, 2, 'stageOnly refine must NOT write an orphan understand revision');
 
   nextPlanResponder = arg => {
-    assert.equal(arg.maxTokens, 4500);
+    assert.equal(arg.maxTokens, 12000);
     // Selected prior plugin gets 3500-char README budget
     assert.ok(arg.data.candidates.length >= 2);
     return {
@@ -850,4 +850,323 @@ test('guided PLAN_CORRECTION hint preserves untrusted boundary and routes surfac
   assert.equal(listed.history[0].latestPlanKind, 'single');
   assert.equal(listed.history[0].latestPlanTitle, '修复完整覆盖后的方案');
   assert.equal(listed.history[0].latestPlanRevisionId, repaired.workflow.revisionId);
+});
+
+test('hybrid creation-start and creation-update support X-Finder-Turn cancellation, zero late writes, live search-progress, compact tiered READMEs, and Chinese error reasons', async t => {
+  const mem = createMemoryHistory();
+  const modelCalls = [];
+  const discoveryCalls = [];
+  const longSelectedCandidate = {
+    ...BOOKKEEPING_CANDIDATE,
+    documentation: { ...BOOKKEEPING_CANDIDATE.documentation, text: '记'.repeat(6000) },
+  };
+  const longUnselectedA = {
+    ...FAMILY_ASSISTANT_CANDIDATE,
+    id: 'extra-cand-a',
+    name: 'extra-cand-a',
+    install: { ...FAMILY_ASSISTANT_CANDIDATE.install, packageName: 'extra-cand-a', spec: 'extra-cand-a@1.0.0' },
+    documentation: { ...FAMILY_ASSISTANT_CANDIDATE.documentation, text: '甲'.repeat(6000) },
+  };
+  const longUnselectedB = {
+    ...FAMILY_ASSISTANT_CANDIDATE,
+    id: 'extra-cand-b',
+    name: 'extra-cand-b',
+    install: { ...FAMILY_ASSISTANT_CANDIDATE.install, packageName: 'extra-cand-b', spec: 'extra-cand-b@1.0.0' },
+    documentation: { ...FAMILY_ASSISTANT_CANDIDATE.documentation, text: '乙'.repeat(6000) },
+  };
+
+  const hybridIntent = {
+    goal: '家庭账本与区分记账人',
+    input: '家人记账消息',
+    output: '带记账人标签的月度汇总',
+    constraints: ['不要共享账号密码'],
+    capabilities: ['区分不同家人记账身份', '记录家庭收支账目', '按月统计各分类合计'],
+    queries: ['family bookkeeping member tag'],
+  };
+  const hybridPlan = {
+    kind: 'hybrid',
+    title: 'dsh-bookkeeping + 区分记账人补件',
+    rationale: '复用账本插件，只补记账人区分',
+    pluginIds: ['dsh-bookkeeping'],
+    gaps: [{ capability: '区分不同家人记账身份', reason: '现成插件无多人身份标签字段' }],
+    steps: [
+      { capability: '区分不同家人记账身份', owner: 'create', sourceCapability: null, action: '补齐家人身份标记', input: '家人记账消息', output: '带成员标记流水' },
+      { capability: '记录家庭收支账目', owner: 'dsh-bookkeeping', sourceCapability: '记录家庭收支账目', action: '写入账本', input: '带成员标记流水', output: '账本记录' },
+      { capability: '按月统计各分类合计', owner: 'dsh-bookkeeping', sourceCapability: '按月统计各分类合计', action: '输出月度汇总', input: '账本记录', output: '带记账人标签的月度汇总' },
+    ],
+    limits: ['待核验'],
+  };
+  const validBlueprint = {
+    name: '家庭记账人区分补件',
+    purpose: '在不共享账号前提下区分三位家人记账记录并汇总',
+    workflow: '按家人入口标记记账人后写入共享账本并查看月度汇总',
+    inputs: '家人记账消息',
+    outputs: '带记账人标签的月度汇总',
+    ui: '无需额外复杂界面，在会话与账本摘要展示',
+    data: '仅在当前工作区保存成员标签映射',
+    tools: '衔接 dsh-bookkeeping 现成记账接口',
+    runtime: '当前宿主工作区与官方 Creator 会话',
+    scope: '不要共享账号密码；不重写 dsh-bookkeeping',
+    acceptance: '三位家人的记录可区分成员并正确计入月度分类合计',
+  };
+  const validCreation = {
+    strategy: 'extend',
+    reuseAssessment: '保留 dsh-bookkeeping@1.0.0，仅补齐区分记账人薄层。',
+    candidateDecisions: [{ pluginId: 'dsh-bookkeeping', decision: 'reuse', reason: '负责账本与分类合计' }],
+    questions: [],
+    assumptions: ['在当前工作区核对插件启用状态'],
+    blueprint: validBlueprint,
+  };
+
+  let holdCreationStart = null;
+  let holdCreationConfirm = null;
+  let returnMalformedBlueprint = false;
+
+  const service = createFinderService({
+    historyStore: mem.historyStore,
+    hostVersion: '0.3.0-rc.4',
+    discovery: {
+      search: async arg => {
+        discoveryCalls.push(arg);
+        return {
+          candidates: [copy(longSelectedCandidate), copy(longUnselectedA), copy(longUnselectedB)],
+          sources: [{ id: 'awesome-full', status: 'cached', total: 16552 }],
+          warnings: [],
+          searchedAt: '2026-12-20T04:00:00.000Z',
+        };
+      },
+    },
+    model: {
+      status: () => ({ configured: true }),
+      call: async arg => {
+        modelCalls.push(arg);
+        if (arg.system.includes('CREATION_CONFIRM_SCHEMA')) {
+          if (holdCreationConfirm) await holdCreationConfirm(arg.signal);
+          return { text: '```json\n' + JSON.stringify({ intent: hybridIntent, blueprint: arg.data.creation.blueprint }) + '\n```' };
+        }
+        if (arg.system.includes('CREATION_SCHEMA')) {
+          if (holdCreationStart) await holdCreationStart(arg.signal);
+          if (returnMalformedBlueprint) return { text: '{"strategy":"extend","blueprint":{}' };
+          // Return fenced JSON with trailing comma to verify normalizeModelCreationDraft
+          return { text: '好的，蓝图如下：\n```json\n' + JSON.stringify(validCreation).replace(/\}$/, ',}') + '\n```' };
+        }
+        if (arg.system.includes('仅允许 {"kind"')) {
+          return { text: JSON.stringify(hybridPlan) };
+        }
+        return { text: JSON.stringify(hybridIntent) };
+      },
+    },
+  });
+
+  const handlers = new Map();
+  const dispose = registerFinderRoutes(
+    { get: () => ({ fetch: { register: r => { handlers.set(r.path, r.fetch); return () => {}; } } }), effect: () => {} },
+    service,
+  );
+  t.after(dispose);
+
+  const post = (endpoint, body, turnId) => handlers.get('/api/plugin_finder/' + endpoint)(
+    new Request('http://local/api/plugin_finder/' + endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(turnId ? { 'X-Finder-Turn': turnId } : {}) },
+      body: JSON.stringify(body),
+    }),
+  );
+  const getProgress = async () => (await handlers.get('/api/plugin_finder/search-progress')(
+    new Request('http://local/api/plugin_finder/search-progress'),
+  )).json();
+
+  const analyzed = await service.analyze({ request: '和家人记账，区分记账人，不要共享账号密码' });
+  const planned = await service.recommend({
+    taskId: analyzed.workflow.taskId,
+    revisionId: analyzed.workflow.revisionId,
+    intent: analyzed.intent,
+  });
+  const baseIds = { taskId: planned.workflow.taskId, revisionId: planned.workflow.revisionId };
+
+  // 1) Start creation-start with X-Finder-Turn, verify live search-progress & compact READMEs, then cancel mid-flight!
+  let releaseLateStart;
+  let startEntered;
+  const enteredPromise = new Promise(resolve => { startEntered = resolve; });
+  holdCreationStart = signal => new Promise(resolve => {
+    releaseLateStart = resolve;
+    signal?.addEventListener('abort', () => resolve(), { once: true });
+    startEntered();
+  });
+
+  const turnStartCancel = '1'.repeat(32);
+  const pendingStart = post('creation-start', { ...baseIds, trigger: 'hybrid-completion', reason: '补齐区分记账人' }, turnStartCancel);
+  await enteredPromise;
+
+  const progDuringStart = await getProgress();
+  assert.equal(progDuringStart.running, true);
+  assert.equal(progDuringStart.events[0]?.text, '根据缺口整理补齐蓝图');
+  assert.match(progDuringStart.events.at(-1)?.text ?? '', /创建蓝图/);
+
+  // Check compact tiered READMEs & 12000 reasoning headroom maxTokens on CREATION_SYSTEM call
+  const creationCall = modelCalls.at(-1);
+  assert.equal(creationCall.maxTokens, 12000);
+  assert.equal(creationCall.data.candidates[0].documentation.text.length, 2800);
+  assert.equal(creationCall.data.candidates[2].documentation.text.length, 600);
+
+  const cancelStartRes = await (await post('cancel-turn', { turnId: turnStartCancel })).json();
+  assert.equal(cancelStartRes.stopped, true);
+  releaseLateStart?.();
+  const abortedStartHttp = await pendingStart;
+  assert.equal(abortedStartHttp.status, 499);
+  assert.equal((await abortedStartHttp.json()).error.code, 'MODEL_ABORTED');
+  assert.equal((await getProgress()).outcome, 'stopped');
+  assert.equal((await service.bootstrap()).workflow.revisionId, planned.workflow.revisionId, 'cancelled creation-start must write 0 revisions');
+
+  // 2) Plain-Chinese actionable error when model returns malformed blueprint JSON
+  holdCreationStart = null;
+  returnMalformedBlueprint = true;
+  const badStartHttp = await post('creation-start', { ...baseIds, trigger: 'hybrid-completion', reason: '补齐区分记账人' });
+  assert.equal(badStartHttp.status, 502);
+  const badStartBody = await badStartHttp.json();
+  assert.equal(badStartBody.error.code, 'MODEL_INVALID_OUTPUT');
+  assert.match(badStartBody.error.message, /补齐蓝图格式未通过校验/);
+  assert.match(badStartBody.error.message, /原方案已完整保留/);
+  returnMalformedBlueprint = false;
+
+  // 3) Succeed on creation-start, then test X-Finder-Turn cancellation & zero late write on creation-update (confirm: true)
+  const okStartHttp = await post('creation-start', { ...baseIds, trigger: 'hybrid-completion', reason: '补齐区分记账人' }, '2'.repeat(32));
+  assert.equal(okStartHttp.status, 200);
+  const draftWorkflow = (await okStartHttp.json()).workflow;
+  assert.equal(draftWorkflow.creation.status, 'draft');
+
+  let confirmEntered;
+  const confirmEnteredPromise = new Promise(resolve => { confirmEntered = resolve; });
+  holdCreationConfirm = signal => new Promise(resolve => {
+    signal?.addEventListener('abort', () => resolve(), { once: true });
+    confirmEntered();
+  });
+
+  const turnConfirmCancel = '3'.repeat(32);
+  const pendingConfirm = post('creation-update', {
+    taskId: draftWorkflow.taskId,
+    revisionId: draftWorkflow.revisionId,
+    confirm: true,
+  }, turnConfirmCancel);
+  await confirmEnteredPromise;
+
+  const progDuringConfirm = await getProgress();
+  assert.equal(progDuringConfirm.running, true);
+  assert.equal(progDuringConfirm.events[0]?.text, '核对插件供应与工作区前提');
+  assert.match(progDuringConfirm.events.at(-1)?.text ?? '', /确认补齐蓝图范围/);
+
+  const cancelConfirmRes = await (await post('cancel-turn', { turnId: turnConfirmCancel })).json();
+  assert.equal(cancelConfirmRes.stopped, true);
+  const abortedConfirmHttp = await pendingConfirm;
+  assert.equal(abortedConfirmHttp.status, 499);
+  assert.equal((await service.bootstrap()).workflow.revisionId, draftWorkflow.revisionId, 'cancelled creation-update must write 0 revisions');
+
+  // 4) Succeed on creation-update (confirm: true) with seedCandidates reuse
+  holdCreationConfirm = null;
+  const okConfirmHttp = await post('creation-update', {
+    taskId: draftWorkflow.taskId,
+    revisionId: draftWorkflow.revisionId,
+    confirm: true,
+  }, '4'.repeat(32));
+  assert.equal(okConfirmHttp.status, 200);
+  const readyWorkflow = (await okConfirmHttp.json()).workflow;
+  assert.equal(readyWorkflow.creation.status, 'ready');
+  assert.equal(readyWorkflow.creation.supply.status, 'current');
+  assert.ok(discoveryCalls.at(-1).seedCandidates.some(c => c.id === 'dsh-bookkeeping'), 'confirm search must reuse verified seedCandidates');
+});
+
+test('service.recommend pins baseRevision selected plugins ahead of 6 tangential lexical matches while respecting excludedPackages and nativeOnly', async () => {
+  const mem = createMemoryHistory();
+  const distractors = Array.from({ length: 6 }, (_, i) => ({
+    id: `distractor-${i}`,
+    name: `distractor-${i}`,
+    summary: '无关候选插件',
+    capabilities: ['无关能力'],
+    requirements: { extraApiKey: 'not-required' },
+    install: { type: 'npm', packageName: `distractor-${i}`, spec: `distractor-${i}@1.0.0`, version: '1.0.0' },
+    evidence: { metadata: 'manifest-checked', installation: 'not-tested', task: 'not-tested', sources: [] },
+  }));
+
+  let turnCount = 0;
+  let seenRecommendArgs = null;
+  const baseIntent = {
+    goal: '家庭共享账本与微信记账',
+    input: '微信消息',
+    output: '月度汇总',
+    constraints: [],
+    capabilities: ['家人微信消息接入', '记录家庭收支账目', '按月统计各分类合计'],
+    queries: ['family bookkeeping'],
+  };
+  const comboPlan = {
+    kind: 'combo',
+    title: '家庭账本 + 乐乐助手',
+    rationale: '组合复用',
+    pluginIds: ['dsh-bookkeeping', '@oxmumu3/dsh-family-assistant'],
+    steps: [
+      { capability: '家人微信消息接入', owner: '@oxmumu3/dsh-family-assistant', sourceCapability: '家人微信消息接入', action: '接收微信', input: '微信消息', output: '条目' },
+      { capability: '记录家庭收支账目', owner: 'dsh-bookkeeping', sourceCapability: '记录家庭收支账目', action: '记账', input: '条目', output: '账本' },
+      { capability: '按月统计各分类合计', owner: 'dsh-bookkeeping', sourceCapability: '按月统计各分类合计', action: '汇总', input: '账本', output: '月度汇总' },
+    ],
+    limits: ['待核验'],
+  };
+
+  const service = createFinderService({
+    historyStore: mem.historyStore,
+    hostVersion: '0.3.0-rc.4',
+    discovery: {
+      search: async () => {
+        turnCount++;
+        // Turn 1 returns real bookkeeping + family assistant; Turn 2+ lexical search misses both and returns 6 tangential distractors!
+        return {
+          candidates: turnCount === 1 ? [copy(BOOKKEEPING_CANDIDATE), copy(FAMILY_ASSISTANT_CANDIDATE)] : copy(distractors),
+          sources: [{ id: 'awesome-full', status: 'cached', total: 16552 }],
+          warnings: [],
+          searchedAt: '2026-12-20T05:00:00.000Z',
+        };
+      },
+    },
+    model: {
+      status: () => ({ configured: true }),
+      call: async arg => {
+        if (arg.system.includes('仅允许 {"kind"')) {
+          seenRecommendArgs = arg;
+          if (turnCount === 1) return { text: JSON.stringify(comboPlan) };
+          return {
+            text: JSON.stringify({
+              kind: 'hybrid',
+              title: '保留 dsh-bookkeeping + 离线 CSV 汇总',
+              rationale: '继续复用 dsh-bookkeeping',
+              pluginIds: ['dsh-bookkeeping'],
+              gaps: [{ capability: '家人微信消息接入', reason: '改为离线 CSV 导入层' }],
+              steps: [
+                { capability: '家人微信消息接入', owner: 'create', sourceCapability: null, action: '补齐 CSV 导入', input: 'CSV', output: '条目' },
+                { capability: '记录家庭收支账目', owner: 'dsh-bookkeeping', sourceCapability: '记录家庭收支账目', action: '记账', input: '条目', output: '账本' },
+                { capability: '按月统计各分类合计', owner: 'dsh-bookkeeping', sourceCapability: '按月统计各分类合计', action: '汇总', input: '账本', output: '月度汇总' },
+              ],
+              limits: ['待核验'],
+            }),
+          };
+        }
+        return { text: JSON.stringify(baseIntent) };
+      },
+    },
+  });
+
+  const a = await service.analyze({ request: '家庭微信记账' });
+  const t1 = await service.recommend({ taskId: a.workflow.taskId, revisionId: a.workflow.revisionId, intent: a.intent });
+  assert.deepEqual(t1.workflow.plan.pluginIds, ['dsh-bookkeeping', '@oxmumu3/dsh-family-assistant']);
+
+  // Turn 2: lexical search returns 6 distractors, and user explicitly excludes @oxmumu3/dsh-family-assistant while keeping dsh-bookkeeping
+  const t2 = await service.recommend({
+    taskId: t1.workflow.taskId,
+    revisionId: t1.workflow.revisionId,
+    intent: { ...baseIntent, goal: '改为离线 CSV 记账并保留账本汇总' },
+    feedbackText: '不要用乐乐家庭助手了，改成离线 CSV 汇总',
+    excludedPackages: ['@oxmumu3/dsh-family-assistant'],
+  });
+  assert.equal(seenRecommendArgs.maxTokens, 12000);
+  assert.equal(seenRecommendArgs.data.candidates[0].id, 'dsh-bookkeeping', 'non-excluded baseRevision plugin must stay pinned at slot 0');
+  assert.equal(seenRecommendArgs.data.candidates[0].previouslySelected, true);
+  assert.equal(seenRecommendArgs.data.candidates.some(c => c.id === '@oxmumu3/dsh-family-assistant'), false, 'excludedPackages must still filter out rejected baseRevision plugin');
+  assert.deepEqual(t2.workflow.plan.pluginIds, ['dsh-bookkeeping']);
 });

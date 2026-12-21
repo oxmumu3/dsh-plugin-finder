@@ -36,8 +36,16 @@ export function registerFinderRoutes(ctx,service){
         const bytes=await request.arrayBuffer();if(bytes.byteLength>bodyLimit)return reply({error:{code:'BODY_TOO_LARGE',message:endpoint==='import'?'备份文件过大，请分任务导入。':'请求过长，请缩短。'}},413);
         try{body=JSON.parse(new TextDecoder().decode(bytes));if(!body||typeof body!=='object'||Array.isArray(body))throw Error();}catch{return reply({error:{code:'INVALID_INPUT',message:'请求不是有效 JSON 对象。'}},400);}
       }
-      const tracked=endpoint==='analyze'||endpoint==='recommend';
-      const turnId=(tracked||endpoint==='refine')?request.headers.get('X-Finder-Turn'):null;
+      const progressPhase=endpoint==='analyze'?'理解目标与约束'
+        :endpoint==='recommend'?'查找来源并整理方案'
+        :endpoint==='creation-start'?'根据缺口整理补齐蓝图'
+        :endpoint==='creation-refine'?'按你的意见调整补齐蓝图'
+        :endpoint==='creation-update'&&Boolean(body?.confirm||body?.regenerate)?'核对插件供应与工作区前提'
+        :endpoint==='execution-prepare'?'准备现成插件与工作区环境'
+        :'';
+      const tracked=Boolean(progressPhase);
+      const cancellable=tracked||['refine','creation-update','execution-claim'].includes(endpoint);
+      const turnId=cancellable?request.headers.get('X-Finder-Turn'):null;
       let owner,signal=request.signal;
       if(turnId!==null){
         if(!validTurn(turnId))return reply({error:{code:'INVALID_INPUT',message:'无效的请求标识。'}},400);
@@ -47,7 +55,7 @@ export function registerFinderRoutes(ctx,service){
         running.set(turnId,owner);
         signal=AbortSignal.any([request.signal,owner.signal]);
       }
-      const progressId=tracked?beginProgress(endpoint==='analyze'?'理解目标与约束':'查找来源并整理方案'):0;
+      const progressId=tracked?beginProgress(progressPhase):0;
       let outcome='done';
       try{return reply(await action({...body,signal}));}catch(error){outcome=signal?.aborted?'stopped':'failed';const safe=error instanceof FinderError?error:new FinderError('MODEL_REQUEST_FAILED');return reply({error:{code:safe.code,message:safe.message,...(safe.details?{details:safe.details}:{})}},safe.status);}finally{
         if(owner){running.delete(turnId);remember(turnId,signal.aborted);}
