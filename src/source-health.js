@@ -31,7 +31,7 @@ export function experienceSourceHealth(discovery) {
   if (excluded['author-source-limited']) return { incomplete: true, message: `有 ${excluded['author-source-limited']} 个候选的来源这次返回限流（HTTP 429），这些没算进结果；${extra}${tail}` };
   if (excluded['author-unauthorized']) return { incomplete: true, message: `有 ${excluded['author-unauthorized']} 个候选的来源这次需要授权（HTTP 401），这些没算进结果；${extra}${tail}` };
   if (excluded['author-forbidden']) return { incomplete: true, message: `有 ${excluded['author-forbidden']} 个候选的来源这次拒绝访问（HTTP 403），这些没算进结果；${extra}${tail}` };
-  if (excluded['author-missing']) return { incomplete: true, message: `有 ${excluded['author-missing']} 个候选的作者资料这次打不开（HTTP 404），这些没算进结果；${extra}${tail}` };
+  if (excluded['author-missing']) return { incomplete: Boolean(sourceTrouble || !(Number.isFinite(returned) && returned >= 6)), message: `有 ${excluded['author-missing']} 个候选的作者资料这次打不开（HTTP 404），这些没算进结果；${extra}${tail}` };
   if (excluded['author-incompatible']) return { incomplete: false, message: `另有 ${excluded['author-incompatible']} 个候选已判为和当前宿主不兼容，没有列进结果；它们当前不能装。${noneBack ? '这次一个都没找到，但不代表没有合适的插件。' : ''}` };
   if (sourceTrouble) return { incomplete: true, message: `部分来源尚未查完。${noneBack ? noneTail : returned > 0 ? foundTail : unknownTail}` };
   // A live index does not mean every match was read or its requirements verified.
