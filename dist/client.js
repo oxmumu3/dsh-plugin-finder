@@ -6184,7 +6184,8 @@ function createExperienceView(React2) {
       }
       return null;
     })();
-    const stoppedHere = !updating && inlineStopNotice(state);
+    const isActionStopNotice = !hasDraft && (/^(已停止准备，当前方案未执行|已取消准备)/u.test(text13(state.notice)) || state.notice === "\u6B63\u5728\u505C\u6B62\u2026");
+    const stoppedHere = !updating && inlineStopNotice(state) && !isActionStopNotice;
     const activeQaEntries = activeAnswer ? qaList.length ? qaList : [{ action: exchange.action, question: exchange.question, reply: exchange.reply }] : qaList;
     const latestQa = activeQaEntries.at(-1) || null;
     const earlierQa = activeQaEntries.length > 1 ? activeQaEntries.slice(0, -1) : [];

@@ -853,6 +853,7 @@ test('clicking 补齐并使用 -> Confirm renders inline dock progress + timer +
   assert.ok(reenabledBtn && !reenabledBtn.props.disabled, '[补齐并使用] immediately re-enables after Stop');
   const dockNotice = findNode(afterStopTree, n => hasClass(n, 'pf8_dock_notice'));
   assert.ok(dockNotice && /已停止准备/.test(textContent(dockNotice)));
+  assert.equal(findNode(afterStopTree, n => hasClass(n, 'pf8_stop_note')), undefined, 'Post-stop dock notice renders only once inside .pf8_dock_footer');
 
   // (c) Simulated failure renders plain-Chinese error + [重试] right inside .pf8_dock_footer with zero stuck disabled button!
   creationStartGate = null;

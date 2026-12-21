@@ -495,7 +495,11 @@ export function createExperienceView(React) {
       return null;
     })();
 
-    const stoppedHere = !updating && inlineStopNotice(state);
+    const isActionStopNotice = !hasDraft && (
+      /^(已停止准备，当前方案未执行|已取消准备)/u.test(text(state.notice)) ||
+      state.notice === '正在停止…'
+    );
+    const stoppedHere = !updating && inlineStopNotice(state) && !isActionStopNotice;
     const activeQaEntries = activeAnswer
       ? (qaList.length ? qaList : [{ action: exchange.action, question: exchange.question, reply: exchange.reply }])
       : qaList;
