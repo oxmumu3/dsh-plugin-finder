@@ -111,7 +111,7 @@ export async function buildMarketIndex() {
         versions: [
           versionEntry({
             version: finderPkg.version,
-            publishedAt: '2026-12-20T01:18:17.588Z',
+            publishedAt: '2026-12-21T05:56:01.541Z',
             dsh: finderPkg.engines.dsh,
           }),
         ],
