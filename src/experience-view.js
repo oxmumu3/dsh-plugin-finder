@@ -72,6 +72,9 @@ function realTaskCaveats(plan, candidates) {
 }
 
 export function inlineStopNotice(state) {
+  if (!['find', 'create'].includes(state.view)) return false;
+  if (/^(已停止准备，当前方案未执行|已取消准备)/.test(text(state.notice))) return true;
+  if (state.notice === '正在停止…' && !text(state.followupText).trim()) return true;
   return state.view === 'find' && Boolean(text(state.followupText).trim()) &&
     /^(正在停止…|已停止，输入已保留。|输入已保留。未确认停止|修改在停止前已完成)/u.test(state.notice);
 }
@@ -91,13 +94,13 @@ export function createExperienceView(React) {
   const short = (value, limit = 210) => text(value).length > limit ? `${text(value).slice(0, limit).trim()}…` : text(value);
 
   // Keep timer updates local to the label, never re-render the whole catalog.
-  const WaitTime = ({ since }) => {
+  const WaitTime = ({ since, minSeconds = 2 }) => {
     const [elapsed, setElapsed] = React.useState(() => Math.max(0, Math.floor((Date.now() - since) / 1000)));
     React.useEffect(() => {
       const timer = setInterval(() => setElapsed(Math.max(0, Math.floor((Date.now() - since) / 1000))), 1000);
       return () => clearInterval(timer);
     }, [since]);
-    return elapsed >= 2 ? h('span', { className: 'pf8_fine pf8_wait_sec' }, ` · 已等待 ${elapsed} 秒`) : null;
+    return elapsed >= minSeconds ? h('span', { className: 'pf8_fine pf8_wait_sec' }, ` · 已等待 ${elapsed} 秒`) : null;
   };
 
   // Enter sends directly (!shiftKey && !isComposing); Shift+Enter inserts newline; Cmd/Ctrl+Enter also sends.
@@ -116,6 +119,7 @@ export function createExperienceView(React) {
     const handledConfirmRef = React.useRef(state.pendingConfirmRequest || 0);
     const userScrolledDuringWaitRef = React.useRef(false);
     const prevTurnIdentityRef = React.useRef('');
+    const prevOutcomeRevIdRef = React.useRef('');
 
     const startingNew = Boolean(state.searching);
     const isCreating = !startingNew && ['create', 'creation-guide'].includes(state.view);
@@ -127,10 +131,14 @@ export function createExperienceView(React) {
     const blueprint = form?.blueprint || creation?.blueprint || {};
     const discovery = startingNew ? null : previousOutcome ? outcome.discovery : state.discovery;
     const health = experienceSourceHealth(discovery);
-    const isBenignIncompatibleOnly = Boolean(health && /^另有 \d+ 个候选已判为和当前宿主不兼容/u.test(text(health.message)) &&
-      !['failed', 'partial', 'incomplete'].includes(text(discovery?.status)) &&
-      ![...records(discovery?.sources), ...records(discovery?.sourceCoverage)].some(s => ['failed', 'stale', 'partial'].includes(text(s.status))));
-    const effectiveHealth = health && isBenignIncompatibleOnly ? { ...health, incomplete: false } : health;
+    const hasSourceTrouble = ['failed', 'partial', 'incomplete'].includes(text(discovery?.status)) ||
+      [...records(discovery?.sources), ...records(discovery?.sourceCoverage)].some(s => ['failed', 'stale', 'partial'].includes(text(s.status)));
+    const isBenignCandidateExclusionOnly = Boolean(health &&
+      /^(?:另有 \d+ 个候选已判为和当前宿主不兼容|有 \d+ 个候选的作者资料这次打不开（HTTP 404）)/u.test(text(health.message)) &&
+      !hasSourceTrouble);
+    const effectiveHealth = health && isBenignCandidateExclusionOnly && (!plan || !needsSearchRetry(plan, discovery, health))
+      ? { ...health, incomplete: false }
+      : health;
     const uncertainGap = needsSearchRetry(plan, discovery, effectiveHealth);
 
     // Sequential human plan versions (1..N), falling back cleanly when running against legacy workflows.
@@ -188,45 +196,48 @@ export function createExperienceView(React) {
       return () => root.removeEventListener?.('scroll', saveScroll);
     }, [updating, state.view, state.taskId, state.revisionId]);
 
-    // Smart viewport framing: never hijack mid-wait stage changes, never clip .pf8_top when card fits,
-    // and restore exact scrollTop when returning from another tab/view to the same revision.
+    // Smart viewport framing: always frame top (scrollTop = 0) when a new/restored plan revision arrives,
+    // never hijack mid-wait stage changes, and restore exact scrollTop when returning to the same revision.
     React.useLayoutEffect?.(() => {
       const form = turnRef.current;
       const root = form?.closest?.('.pf_root');
       if (!root?.clientHeight || isCreating || execution || state.view !== 'find') return;
-      const turnIdentity = `${state.taskId || ''}:${previousOutcome ? activeOutcomeRevId : (state.revisionId || '')}:${updating ? 'wait' : 'idle'}:${state.planExchange?.question || ''}:${state.transitionKind || ''}:${state.error || ''}`;
+      const currentRevKey = previousOutcome ? activeOutcomeRevId : (state.revisionId || '');
+      const turnIdentity = `${state.taskId || ''}:${currentRevKey}:${updating ? 'wait' : 'idle'}:${state.planExchange?.question || ''}:${state.transitionKind || ''}:${state.error || ''}:${state.notice || ''}`;
       const sameTurnRemount = prevTurnIdentityRef.current === '' && !updating;
       if (sameTurnRemount && typeof controller.readPlanScroll === 'function') {
         const savedTop = controller.readPlanScroll(state.taskId, state.revisionId);
         if (typeof savedTop === 'number' && savedTop >= 0) {
           root.scrollTop = savedTop;
           prevTurnIdentityRef.current = turnIdentity;
+          prevOutcomeRevIdRef.current = currentRevKey;
           return;
         }
       }
       if (prevTurnIdentityRef.current === turnIdentity) return;
       const wasWaiting = prevTurnIdentityRef.current.includes(':wait:');
+      const revisionChanged = currentRevKey !== prevOutcomeRevIdRef.current;
       prevTurnIdentityRef.current = turnIdentity;
       if (updating && wasWaiting) return; // Never jump mid-wait on Beat 0 -> Beat 1 transition!
       if (!updating && wasWaiting && userScrolledDuringWaitRef.current) {
         userScrolledDuringWaitRef.current = false;
+        prevOutcomeRevIdRef.current = currentRevKey;
         return;
       }
 
       const frame = root.getBoundingClientRect();
       const card = form.closest('article');
       if (!updating && card) {
-        const cardRect = card.getBoundingClientRect();
-        // If the newly arrived protagonist card fits comfortably in the window from scrollTop=0,
-        // frame cleanly at scrollTop=0 so .pf8_top ('返回首页') is NEVER clipped off-screen!
-        const naturalBottomFromTop = (cardRect.bottom - frame.top) + root.scrollTop;
-        if (!state.planExchange || state.planExchange.action === 'revise' || state.planExchange.action === 'restore') {
-          if (naturalBottomFromTop <= frame.height + 36) {
-            root.scrollTop = 0;
-            return;
-          }
-          const safeTopOffset = frame.width <= 1120 ? 48 : 16;
-          root.scrollTop = Math.max(0, root.scrollTop + (cardRect.top - frame.top) - safeTopOffset);
+        prevOutcomeRevIdRef.current = currentRevKey;
+        const stoppedNotice = /已停止|已取消|未确认停止/u.test(text(state.notice));
+        const hasActiveQaOnThisRevision = Boolean(
+          !revisionChanged &&
+          state.planExchange &&
+          ['answer', 'clarify'].includes(state.planExchange.action) &&
+          (!state.planExchange.revisionId || state.planExchange.revisionId === state.revisionId),
+        );
+        if (!state.error && !stoppedNotice && !hasActiveQaOnThisRevision) {
+          root.scrollTop = 0;
           return;
         }
       }
@@ -241,7 +252,7 @@ export function createExperienceView(React) {
       } else {
         root.scrollTop = Math.max(0, root.scrollTop + top - safeTop);
       }
-    }, [state.view, state.taskId, state.revisionId, state.planExchange, state.transitionKind, updating, state.error, state.catalogOpen]);
+    }, [state.view, state.taskId, state.revisionId, state.planExchange, state.transitionKind, updating, state.error, state.notice, state.catalogOpen]);
 
     // Restore keyboard focus to #pfv_followup_input after Q&A reply, Stop, or Error.
     React.useEffect?.(() => {
@@ -653,7 +664,14 @@ export function createExperienceView(React) {
     const confirmOrRun = (spec, run) => {
       if (typeof onRequestConfirm === 'function') return onRequestConfirm({ ...spec, requireWorkspace: true, onConfirm: () => {
         const latest = controller.getSnapshot?.();
-        if (latest && (latest.taskId !== state.taskId || latest.revisionId !== state.revisionId || text(latest.followupText).trim())) return false;
+        if (latest && (latest.taskId !== state.taskId || latest.revisionId !== state.revisionId)) {
+          controller.reportError?.('当前方案版本已变化，请核对最新卡片后再确认执行。');
+          return false;
+        }
+        if (latest && text(latest.followupText).trim()) {
+          controller.reportError?.('输入框还有未发送的补充，请先发送或清空后再开始执行。');
+          return false;
+        }
         return run();
       } });
       return run();
@@ -799,13 +817,59 @@ export function createExperienceView(React) {
         sections.searchEvidence,
         sections.selectedInstallGuide);
 
+      const actionDockBusy = !updating && !execution && (['creation-start', 'creation-update', 'execution', 'handoff', 'creator'].includes(state.busy) || Boolean(state.actionPending));
+      const actionStepLabel = (() => {
+        const isHybridFlow = state.actionPending === 'hybrid' || plan?.kind === 'hybrid';
+        if (state.busy === 'creation-start') return isHybridFlow ? '正在整理待补缺口的创建蓝图（第 1/2 步）…' : '正在整理插件创建蓝图…';
+        if (state.busy === 'creation-update') return isHybridFlow ? '正在核对现成插件与补齐范围（第 2/2 步）…' : '正在保存并核对插件创建蓝图…';
+        if (state.busy === 'execution') return '正在准备执行会话与工作区…';
+        if (state.busy === 'handoff') return '正在连接工作区并准备会话草稿…';
+        if (state.busy === 'creator') return '正在连接官方创造模式会话…';
+        return isHybridFlow ? '正在准备补齐并使用当前方案…' : '正在准备当前方案…';
+      })();
+      const stopDockAction = () => (typeof controller.stopAction === 'function' ? controller.stopAction() : controller.cancel?.());
+      const retryFailedAction = () => {
+        if (state.lastFailedAction === 'hybrid' && typeof controller.completeHybridPlan === 'function') return controller.completeHybridPlan();
+        if (state.lastFailedAction === 'create' && typeof controller.startCreation === 'function') return controller.startCreation();
+        if (state.lastFailedAction === 'creation-workspace' && typeof controller.createInWorkspace === 'function') return controller.createInWorkspace();
+        if (state.lastFailedAction === 'use' && typeof controller.runCurrentPlan === 'function') return controller.runCurrentPlan();
+        return primaryChoice?.onClick?.();
+      };
+      const dockActionStopped = !actionDockBusy && !updating && !hasDraft && /^(正在停止…|已停止准备，当前方案未执行|已取消准备)/u.test(text(state.notice));
+      const dockActionError = !actionDockBusy && !updating && !editingPlan && !pendingLookup && Boolean(text(state.error));
+      const dockStatus = actionDockBusy
+        ? h('div', { className: 'pf8_dock_status', role: 'status', 'aria-live': 'polite' },
+          h('div', { className: 'pf8_dock_status_main' },
+            h('div', { className: 'pf8_turn_status_line' },
+              h('i', { className: 'pf8_pulse_dot', 'aria-hidden': 'true' }),
+              h('strong', null, actionStepLabel),
+              state.turnStartedAt ? h(WaitTime, { key: state.turnStartedAt, since: state.turnStartedAt, minSeconds: 0 }) : null),
+            liveEvents.length
+              ? h('ul', { className: 'pf8_beat1_events' },
+                ...liveEvents.map((ev, idx) => h('li', { key: text(ev.seq) || idx }, text(ev.text))))
+              : h('p', { className: 'pf8_turn_quote' }, '正在调用模型准备，通常需 15–30 秒；也可随时点右侧停止。')),
+          h('button', { type: 'button', className: 'pf8_btn pf8_sm pf8_dock_stop', onClick: stopDockAction }, '停止'))
+        : dockActionError
+          ? h('div', { className: 'pf8_dock_error', role: 'alert' },
+            h('span', { className: 'pf8_dock_error_msg' }, text(state.error)),
+            h('button', {
+              type: 'button', className: 'pf8_btn pf8_sm pf8_dock_retry',
+              disabled: !modelReady || workspacePending,
+              onClick: retryFailedAction,
+            }, '重试'))
+          : dockActionStopped
+            ? h('p', { className: 'pf8_dock_notice pf8_fine', role: 'status' }, text(state.notice))
+            : null;
+
       const dockNote = revisiting && actions.length
         ? '已回到旧方案。可以继续提问或修改，使用前需重新查找。'
-        : hasDraft && !updating && !pendingLookup
-          ? '输入框中有未发送的内容，发送或清空后可执行当前方案。'
-          : actions.length && actionNote(primaryChoice.label)
-            ? `开始后会这样：${actionNote(primaryChoice.label)}`
-            : '';
+        : workspacePending && actions.length
+          ? '正在读取工作区列表，就绪后即可点击执行…'
+          : hasDraft && !updating && !pendingLookup
+            ? '输入框中有未发送的内容，发送或清空后可执行当前方案。'
+            : actions.length && actionNote(primaryChoice.label)
+              ? `开始后会这样：${actionNote(primaryChoice.label)}`
+              : '';
 
       return planSurface.solution({
         request,
@@ -814,6 +878,7 @@ export function createExperienceView(React) {
         versionControl,
         changeBanner,
         qaBubble,
+        dockStatus,
         stalePreview: updating,
         staleLabel: previousOutcome ? '' : staleVersionBadge,
         workflowSteps,
@@ -918,6 +983,28 @@ export function createExperienceView(React) {
         !busy ? h('div', { className: 'pf8_acts' }, v8Action({ label: '创建自己的插件', primary: true, onClick: () => controller.startCreation(), disabled: !modelReady || !state.plan })) : null);
       const summaryRows = creationSummaryRows();
       const capabilities = capabilityMap();
+      const bpBusy = !execution && (['creation-start', 'creation-update', 'execution', 'creator'].includes(state.busy) || Boolean(state.actionPending));
+      const bpStepLabel = state.busy === 'creation-update'
+        ? (maintainReuse ? '正在核对现成插件与补齐范围（第 2/2 步）…' : '正在保存并核对插件创建蓝图…')
+        : state.busy === 'execution'
+          ? '正在准备执行会话与工作区…'
+          : '正在整理插件创建蓝图…';
+      const bpDockStatus = bpBusy
+        ? h('div', { className: 'pf8_dock_status', role: 'status', 'aria-live': 'polite' },
+          h('div', { className: 'pf8_dock_status_main' },
+            h('div', { className: 'pf8_turn_status_line' },
+              h('i', { className: 'pf8_pulse_dot', 'aria-hidden': 'true' }),
+              h('strong', null, bpStepLabel),
+              state.turnStartedAt ? h(WaitTime, { key: state.turnStartedAt, since: state.turnStartedAt, minSeconds: 0 }) : null),
+            liveEvents.length
+              ? h('ul', { className: 'pf8_beat1_events' }, ...liveEvents.map((ev, idx) => h('li', { key: text(ev.seq) || idx }, text(ev.text))))
+              : null),
+          h('button', { type: 'button', className: 'pf8_btn pf8_sm pf8_dock_stop', onClick: () => (typeof controller.stopAction === 'function' ? controller.stopAction() : controller.cancel?.()) }, '停止'))
+        : (!updating && !editingPlan && Boolean(text(state.error)))
+          ? h('div', { className: 'pf8_dock_error', role: 'alert' },
+            h('span', { className: 'pf8_dock_error_msg' }, text(state.error)),
+            h('button', { type: 'button', className: 'pf8_btn pf8_sm pf8_dock_retry', disabled: !modelReady || workspacePending || Boolean(question), onClick: () => controller.createInWorkspace() }, '重试'))
+          : null;
       return h('article', { className: 'pf8_card', 'aria-label': '插件方案' },
         h('p', { className: 'pf8_q' }, reuseReady ? '已有现成方案' : maintainReuse ? '先复用，再补齐' : '创建自己的插件'),
         h('h1', { className: 'pf8_verdict' }, text(blueprint.name) || '我的插件'),
@@ -930,6 +1017,7 @@ export function createExperienceView(React) {
         showActions ? h(React.Fragment, null,
           createSavings ? planSurface.savingsStrip(createSavings) : null,
           workspacePicker, workspaceStatus,
+          bpDockStatus,
           h('div', { className: 'pf8_acts' },
             v8Action(startBlueprintAction()),
             v8Action({ label: '回看方案', onClick: () => controller.showFind(), disabled: locked })),
@@ -1047,7 +1135,7 @@ export function createExperienceView(React) {
           Number.isInteger(planVersion) && Number.isInteger(revision) && planVersion !== revision
             ? h('span', { className: 'pf8_sr' }, `版本 ${revision}`)
             : null) : null,
-        !startingNew && !execution && !showFindCard && !(updating && followup) ? statusLine : null,
+        !startingNew && !execution && !showFindCard && !(updating && followup) && !((plan || creation) && ['creation-start', 'creation-update', 'execution', 'handoff', 'creator'].includes(state.busy)) ? statusLine : null,
         !execution && !showFindCard && (isCreating || !uncertainGap) ? sourceNotice : null,
         h('div', { className: 'pf8_body', 'aria-busy': Boolean(followupBusy) }, body),
         startingNew ? null : evidenceFolds));

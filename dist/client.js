@@ -1165,9 +1165,9 @@ var formatConfirmationPlugin = (item, installedStatus = "") => {
   const displayName3 = String(item?.title || item?.name || source.packageName || item?.id || "\u672A\u547D\u540D\u63D2\u4EF6").trim();
   const pkgName = String(source.packageName || item?.name || item?.id || "").trim();
   const version = String(source.version || item?.version || "").trim();
+  const titleWithPkg = pkgName && pkgName !== displayName3 ? `${displayName3} (${pkgName})` : displayName3;
   const head = [
-    displayName3,
-    pkgName && pkgName !== displayName3 ? `(${pkgName})` : "",
+    titleWithPkg,
     version ? `v${version.replace(/^v/i, "")}` : "\u7248\u672C\u5F85\u6838",
     installedStatus || ""
   ].filter(Boolean).join(" \xB7 ");
@@ -5310,6 +5310,7 @@ function createPlanSurface(React2) {
     versionControl = null,
     changeBanner = null,
     qaBubble = null,
+    dockStatus = null,
     stalePreview = false,
     staleLabel = "",
     workflowSteps = [],
@@ -5350,7 +5351,7 @@ function createPlanSurface(React2) {
         ),
         h("code", null, text12(block.name)),
         block.friendlyTitle && block.friendlyTitle !== text12(block.name) ? h("small", { className: "pf8_blk_alias" }, block.friendlyTitle) : null,
-        block.note ? h("span", null, text12(block.note)) : null,
+        block.note ? h("span", { className: "pf8_blk_note" }, text12(block.note)) : null,
         block.local ? h("span", { className: "pf8_blk_ver" }, "\u672C\u673A " + (block.local.version || "\u7248\u672C\u5F85\u6838")) : null,
         block.kind === "have" ? h("span", { className: "pf8_blk_ver" }, "\u65B9\u6848 " + (block.version || "\u7248\u672C\u5F85\u6838")) : null
       ));
@@ -5429,8 +5430,12 @@ function createPlanSurface(React2) {
         ...items7(workflowSteps).slice(0, 4).map((step, idx) => h(
           "li",
           { key: idx },
-          h("span", { className: "pf8_how_main" }, step.text),
-          step.ownerLabel ? h("em", { className: `pf8_how_owner is_${step.ownerTone || "neutral"}` }, step.ownerLabel) : null
+          h(
+            "span",
+            { className: "pf8_how_main" },
+            step.text,
+            step.ownerLabel ? h("em", { className: `pf8_how_owner is_${step.ownerTone || "neutral"}` }, step.ownerLabel) : null
+          )
         ))
       )
     ) : null;
@@ -5456,9 +5461,10 @@ function createPlanSurface(React2) {
       conciseCaveats
     );
     const visibleActions = actions.filter((action) => action && text12(action.label));
-    const actionDock = visibleActions.length || text12(note) || savings || tag ? h(
+    const actionDock = dockStatus || visibleActions.length || text12(note) || savings || tag ? h(
       "div",
       { className: "pf8_dock_footer" },
+      dockStatus,
       visibleActions.length || savings ? h(
         "div",
         { className: "pf8_acts_row" },
@@ -5725,6 +5731,9 @@ function realTaskCaveats(plan, candidates) {
   return prerequisites(plan, candidates).map((item) => sanitizeOwnerProse(item).trim()).filter((item) => item && !DEFENSIVE_LIMIT_RE.test(item));
 }
 function inlineStopNotice(state) {
+  if (!["find", "create"].includes(state.view)) return false;
+  if (/^(已停止准备，当前方案未执行|已取消准备)/.test(text13(state.notice))) return true;
+  if (state.notice === "\u6B63\u5728\u505C\u6B62\u2026" && !text13(state.followupText).trim()) return true;
   return state.view === "find" && Boolean(text13(state.followupText).trim()) && /^(正在停止…|已停止，输入已保留。|输入已保留。未确认停止|修改在停止前已完成)/u.test(state.notice);
 }
 function createExperienceView(React2) {
@@ -5740,13 +5749,13 @@ function createExperienceView(React2) {
   const paragraph = (value, attrs = {}) => text13(value) ? h("p", { className: "pfv_prose", ...attrs }, text13(value)) : null;
   const list3 = (values) => values.length ? h("ul", { className: "pfv_list" }, ...values.map((value, index) => h("li", { key: index }, value))) : null;
   const short2 = (value, limit = 210) => text13(value).length > limit ? `${text13(value).slice(0, limit).trim()}\u2026` : text13(value);
-  const WaitTime = ({ since }) => {
+  const WaitTime = ({ since, minSeconds = 2 }) => {
     const [elapsed, setElapsed] = React2.useState(() => Math.max(0, Math.floor((Date.now() - since) / 1e3)));
     React2.useEffect(() => {
       const timer = setInterval(() => setElapsed(Math.max(0, Math.floor((Date.now() - since) / 1e3))), 1e3);
       return () => clearInterval(timer);
     }, [since]);
-    return elapsed >= 2 ? h("span", { className: "pf8_fine pf8_wait_sec" }, ` \xB7 \u5DF2\u7B49\u5F85 ${elapsed} \u79D2`) : null;
+    return elapsed >= minSeconds ? h("span", { className: "pf8_fine pf8_wait_sec" }, ` \xB7 \u5DF2\u7B49\u5F85 ${elapsed} \u79D2`) : null;
   };
   const shortcut = (event) => {
     if (event.key === "Enter" && !event.shiftKey && !event.altKey && !event.nativeEvent?.isComposing && !event.isComposing) {
@@ -5762,6 +5771,7 @@ function createExperienceView(React2) {
     const handledConfirmRef = React2.useRef(state.pendingConfirmRequest || 0);
     const userScrolledDuringWaitRef = React2.useRef(false);
     const prevTurnIdentityRef = React2.useRef("");
+    const prevOutcomeRevIdRef = React2.useRef("");
     const startingNew = Boolean(state.searching);
     const isCreating = !startingNew && ["create", "creation-guide"].includes(state.view);
     const previousOutcome = !startingNew && !state.plan && Boolean(state.pendingOutcome?.plan);
@@ -5772,8 +5782,9 @@ function createExperienceView(React2) {
     const blueprint = form?.blueprint || creation?.blueprint || {};
     const discovery = startingNew ? null : previousOutcome ? outcome.discovery : state.discovery;
     const health = experienceSourceHealth(discovery);
-    const isBenignIncompatibleOnly = Boolean(health && /^另有 \d+ 个候选已判为和当前宿主不兼容/u.test(text13(health.message)) && !["failed", "partial", "incomplete"].includes(text13(discovery?.status)) && ![...records3(discovery?.sources), ...records3(discovery?.sourceCoverage)].some((s) => ["failed", "stale", "partial"].includes(text13(s.status))));
-    const effectiveHealth = health && isBenignIncompatibleOnly ? { ...health, incomplete: false } : health;
+    const hasSourceTrouble = ["failed", "partial", "incomplete"].includes(text13(discovery?.status)) || [...records3(discovery?.sources), ...records3(discovery?.sourceCoverage)].some((s) => ["failed", "stale", "partial"].includes(text13(s.status)));
+    const isBenignCandidateExclusionOnly = Boolean(health && /^(?:另有 \d+ 个候选已判为和当前宿主不兼容|有 \d+ 个候选的作者资料这次打不开（HTTP 404）)/u.test(text13(health.message)) && !hasSourceTrouble);
+    const effectiveHealth = health && isBenignCandidateExclusionOnly && (!plan || !needsSearchRetry(plan, discovery, health)) ? { ...health, incomplete: false } : health;
     const uncertainGap = needsSearchRetry(plan, discovery, effectiveHealth);
     const planRevisions = (() => {
       const explicit = records3(state.planRevisions);
@@ -5827,36 +5838,38 @@ function createExperienceView(React2) {
       const form2 = turnRef.current;
       const root = form2?.closest?.(".pf_root");
       if (!root?.clientHeight || isCreating || execution || state.view !== "find") return;
-      const turnIdentity = `${state.taskId || ""}:${previousOutcome ? activeOutcomeRevId : state.revisionId || ""}:${updating ? "wait" : "idle"}:${state.planExchange?.question || ""}:${state.transitionKind || ""}:${state.error || ""}`;
+      const currentRevKey = previousOutcome ? activeOutcomeRevId : state.revisionId || "";
+      const turnIdentity = `${state.taskId || ""}:${currentRevKey}:${updating ? "wait" : "idle"}:${state.planExchange?.question || ""}:${state.transitionKind || ""}:${state.error || ""}:${state.notice || ""}`;
       const sameTurnRemount = prevTurnIdentityRef.current === "" && !updating;
       if (sameTurnRemount && typeof controller.readPlanScroll === "function") {
         const savedTop = controller.readPlanScroll(state.taskId, state.revisionId);
         if (typeof savedTop === "number" && savedTop >= 0) {
           root.scrollTop = savedTop;
           prevTurnIdentityRef.current = turnIdentity;
+          prevOutcomeRevIdRef.current = currentRevKey;
           return;
         }
       }
       if (prevTurnIdentityRef.current === turnIdentity) return;
       const wasWaiting = prevTurnIdentityRef.current.includes(":wait:");
+      const revisionChanged = currentRevKey !== prevOutcomeRevIdRef.current;
       prevTurnIdentityRef.current = turnIdentity;
       if (updating && wasWaiting) return;
       if (!updating && wasWaiting && userScrolledDuringWaitRef.current) {
         userScrolledDuringWaitRef.current = false;
+        prevOutcomeRevIdRef.current = currentRevKey;
         return;
       }
       const frame = root.getBoundingClientRect();
       const card = form2.closest("article");
       if (!updating && card) {
-        const cardRect = card.getBoundingClientRect();
-        const naturalBottomFromTop = cardRect.bottom - frame.top + root.scrollTop;
-        if (!state.planExchange || state.planExchange.action === "revise" || state.planExchange.action === "restore") {
-          if (naturalBottomFromTop <= frame.height + 36) {
-            root.scrollTop = 0;
-            return;
-          }
-          const safeTopOffset = frame.width <= 1120 ? 48 : 16;
-          root.scrollTop = Math.max(0, root.scrollTop + (cardRect.top - frame.top) - safeTopOffset);
+        prevOutcomeRevIdRef.current = currentRevKey;
+        const stoppedNotice = /已停止|已取消|未确认停止/u.test(text13(state.notice));
+        const hasActiveQaOnThisRevision = Boolean(
+          !revisionChanged && state.planExchange && ["answer", "clarify"].includes(state.planExchange.action) && (!state.planExchange.revisionId || state.planExchange.revisionId === state.revisionId)
+        );
+        if (!state.error && !stoppedNotice && !hasActiveQaOnThisRevision) {
+          root.scrollTop = 0;
           return;
         }
       }
@@ -5870,7 +5883,7 @@ function createExperienceView(React2) {
       } else {
         root.scrollTop = Math.max(0, root.scrollTop + top - safeTop);
       }
-    }, [state.view, state.taskId, state.revisionId, state.planExchange, state.transitionKind, updating, state.error, state.catalogOpen]);
+    }, [state.view, state.taskId, state.revisionId, state.planExchange, state.transitionKind, updating, state.error, state.notice, state.catalogOpen]);
     React2.useEffect?.(() => {
       if (!state.focusFollowupNonce || updating || isCreating || execution || state.view !== "find") return;
       followupInputRef.current?.focus?.({ preventScroll: true });
@@ -6391,7 +6404,14 @@ function createExperienceView(React2) {
     const confirmOrRun = (spec, run) => {
       if (typeof onRequestConfirm === "function") return onRequestConfirm({ ...spec, requireWorkspace: true, onConfirm: () => {
         const latest = controller.getSnapshot?.();
-        if (latest && (latest.taskId !== state.taskId || latest.revisionId !== state.revisionId || text13(latest.followupText).trim())) return false;
+        if (latest && (latest.taskId !== state.taskId || latest.revisionId !== state.revisionId)) {
+          controller.reportError?.("\u5F53\u524D\u65B9\u6848\u7248\u672C\u5DF2\u53D8\u5316\uFF0C\u8BF7\u6838\u5BF9\u6700\u65B0\u5361\u7247\u540E\u518D\u786E\u8BA4\u6267\u884C\u3002");
+          return false;
+        }
+        if (latest && text13(latest.followupText).trim()) {
+          controller.reportError?.("\u8F93\u5165\u6846\u8FD8\u6709\u672A\u53D1\u9001\u7684\u8865\u5145\uFF0C\u8BF7\u5148\u53D1\u9001\u6216\u6E05\u7A7A\u540E\u518D\u5F00\u59CB\u6267\u884C\u3002");
+          return false;
+        }
         return run();
       } });
       return run();
@@ -6551,7 +6571,58 @@ function createExperienceView(React2) {
         sections.searchEvidence,
         sections.selectedInstallGuide
       );
-      const dockNote = revisiting && actions.length ? "\u5DF2\u56DE\u5230\u65E7\u65B9\u6848\u3002\u53EF\u4EE5\u7EE7\u7EED\u63D0\u95EE\u6216\u4FEE\u6539\uFF0C\u4F7F\u7528\u524D\u9700\u91CD\u65B0\u67E5\u627E\u3002" : hasDraft && !updating && !pendingLookup ? "\u8F93\u5165\u6846\u4E2D\u6709\u672A\u53D1\u9001\u7684\u5185\u5BB9\uFF0C\u53D1\u9001\u6216\u6E05\u7A7A\u540E\u53EF\u6267\u884C\u5F53\u524D\u65B9\u6848\u3002" : actions.length && actionNote(primaryChoice.label) ? `\u5F00\u59CB\u540E\u4F1A\u8FD9\u6837\uFF1A${actionNote(primaryChoice.label)}` : "";
+      const actionDockBusy = !updating && !execution && (["creation-start", "creation-update", "execution", "handoff", "creator"].includes(state.busy) || Boolean(state.actionPending));
+      const actionStepLabel = (() => {
+        const isHybridFlow = state.actionPending === "hybrid" || plan?.kind === "hybrid";
+        if (state.busy === "creation-start") return isHybridFlow ? "\u6B63\u5728\u6574\u7406\u5F85\u8865\u7F3A\u53E3\u7684\u521B\u5EFA\u84DD\u56FE\uFF08\u7B2C 1/2 \u6B65\uFF09\u2026" : "\u6B63\u5728\u6574\u7406\u63D2\u4EF6\u521B\u5EFA\u84DD\u56FE\u2026";
+        if (state.busy === "creation-update") return isHybridFlow ? "\u6B63\u5728\u6838\u5BF9\u73B0\u6210\u63D2\u4EF6\u4E0E\u8865\u9F50\u8303\u56F4\uFF08\u7B2C 2/2 \u6B65\uFF09\u2026" : "\u6B63\u5728\u4FDD\u5B58\u5E76\u6838\u5BF9\u63D2\u4EF6\u521B\u5EFA\u84DD\u56FE\u2026";
+        if (state.busy === "execution") return "\u6B63\u5728\u51C6\u5907\u6267\u884C\u4F1A\u8BDD\u4E0E\u5DE5\u4F5C\u533A\u2026";
+        if (state.busy === "handoff") return "\u6B63\u5728\u8FDE\u63A5\u5DE5\u4F5C\u533A\u5E76\u51C6\u5907\u4F1A\u8BDD\u8349\u7A3F\u2026";
+        if (state.busy === "creator") return "\u6B63\u5728\u8FDE\u63A5\u5B98\u65B9\u521B\u9020\u6A21\u5F0F\u4F1A\u8BDD\u2026";
+        return isHybridFlow ? "\u6B63\u5728\u51C6\u5907\u8865\u9F50\u5E76\u4F7F\u7528\u5F53\u524D\u65B9\u6848\u2026" : "\u6B63\u5728\u51C6\u5907\u5F53\u524D\u65B9\u6848\u2026";
+      })();
+      const stopDockAction = () => typeof controller.stopAction === "function" ? controller.stopAction() : controller.cancel?.();
+      const retryFailedAction = () => {
+        if (state.lastFailedAction === "hybrid" && typeof controller.completeHybridPlan === "function") return controller.completeHybridPlan();
+        if (state.lastFailedAction === "create" && typeof controller.startCreation === "function") return controller.startCreation();
+        if (state.lastFailedAction === "creation-workspace" && typeof controller.createInWorkspace === "function") return controller.createInWorkspace();
+        if (state.lastFailedAction === "use" && typeof controller.runCurrentPlan === "function") return controller.runCurrentPlan();
+        return primaryChoice?.onClick?.();
+      };
+      const dockActionStopped = !actionDockBusy && !updating && !hasDraft && /^(正在停止…|已停止准备，当前方案未执行|已取消准备)/u.test(text13(state.notice));
+      const dockActionError = !actionDockBusy && !updating && !editingPlan && !pendingLookup && Boolean(text13(state.error));
+      const dockStatus = actionDockBusy ? h(
+        "div",
+        { className: "pf8_dock_status", role: "status", "aria-live": "polite" },
+        h(
+          "div",
+          { className: "pf8_dock_status_main" },
+          h(
+            "div",
+            { className: "pf8_turn_status_line" },
+            h("i", { className: "pf8_pulse_dot", "aria-hidden": "true" }),
+            h("strong", null, actionStepLabel),
+            state.turnStartedAt ? h(WaitTime, { key: state.turnStartedAt, since: state.turnStartedAt, minSeconds: 0 }) : null
+          ),
+          liveEvents.length ? h(
+            "ul",
+            { className: "pf8_beat1_events" },
+            ...liveEvents.map((ev, idx) => h("li", { key: text13(ev.seq) || idx }, text13(ev.text)))
+          ) : h("p", { className: "pf8_turn_quote" }, "\u6B63\u5728\u8C03\u7528\u6A21\u578B\u51C6\u5907\uFF0C\u901A\u5E38\u9700 15\u201330 \u79D2\uFF1B\u4E5F\u53EF\u968F\u65F6\u70B9\u53F3\u4FA7\u505C\u6B62\u3002")
+        ),
+        h("button", { type: "button", className: "pf8_btn pf8_sm pf8_dock_stop", onClick: stopDockAction }, "\u505C\u6B62")
+      ) : dockActionError ? h(
+        "div",
+        { className: "pf8_dock_error", role: "alert" },
+        h("span", { className: "pf8_dock_error_msg" }, text13(state.error)),
+        h("button", {
+          type: "button",
+          className: "pf8_btn pf8_sm pf8_dock_retry",
+          disabled: !modelReady || workspacePending,
+          onClick: retryFailedAction
+        }, "\u91CD\u8BD5")
+      ) : dockActionStopped ? h("p", { className: "pf8_dock_notice pf8_fine", role: "status" }, text13(state.notice)) : null;
+      const dockNote = revisiting && actions.length ? "\u5DF2\u56DE\u5230\u65E7\u65B9\u6848\u3002\u53EF\u4EE5\u7EE7\u7EED\u63D0\u95EE\u6216\u4FEE\u6539\uFF0C\u4F7F\u7528\u524D\u9700\u91CD\u65B0\u67E5\u627E\u3002" : workspacePending && actions.length ? "\u6B63\u5728\u8BFB\u53D6\u5DE5\u4F5C\u533A\u5217\u8868\uFF0C\u5C31\u7EEA\u540E\u5373\u53EF\u70B9\u51FB\u6267\u884C\u2026" : hasDraft && !updating && !pendingLookup ? "\u8F93\u5165\u6846\u4E2D\u6709\u672A\u53D1\u9001\u7684\u5185\u5BB9\uFF0C\u53D1\u9001\u6216\u6E05\u7A7A\u540E\u53EF\u6267\u884C\u5F53\u524D\u65B9\u6848\u3002" : actions.length && actionNote(primaryChoice.label) ? `\u5F00\u59CB\u540E\u4F1A\u8FD9\u6837\uFF1A${actionNote(primaryChoice.label)}` : "";
       return planSurface.solution({
         request,
         understanding,
@@ -6559,6 +6630,7 @@ function createExperienceView(React2) {
         versionControl,
         changeBanner,
         qaBubble,
+        dockStatus,
         stalePreview: updating,
         staleLabel: previousOutcome ? "" : staleVersionBadge,
         workflowSteps,
@@ -6691,6 +6763,30 @@ function createExperienceView(React2) {
       );
       const summaryRows = creationSummaryRows();
       const capabilities = capabilityMap();
+      const bpBusy = !execution && (["creation-start", "creation-update", "execution", "creator"].includes(state.busy) || Boolean(state.actionPending));
+      const bpStepLabel = state.busy === "creation-update" ? maintainReuse ? "\u6B63\u5728\u6838\u5BF9\u73B0\u6210\u63D2\u4EF6\u4E0E\u8865\u9F50\u8303\u56F4\uFF08\u7B2C 2/2 \u6B65\uFF09\u2026" : "\u6B63\u5728\u4FDD\u5B58\u5E76\u6838\u5BF9\u63D2\u4EF6\u521B\u5EFA\u84DD\u56FE\u2026" : state.busy === "execution" ? "\u6B63\u5728\u51C6\u5907\u6267\u884C\u4F1A\u8BDD\u4E0E\u5DE5\u4F5C\u533A\u2026" : "\u6B63\u5728\u6574\u7406\u63D2\u4EF6\u521B\u5EFA\u84DD\u56FE\u2026";
+      const bpDockStatus = bpBusy ? h(
+        "div",
+        { className: "pf8_dock_status", role: "status", "aria-live": "polite" },
+        h(
+          "div",
+          { className: "pf8_dock_status_main" },
+          h(
+            "div",
+            { className: "pf8_turn_status_line" },
+            h("i", { className: "pf8_pulse_dot", "aria-hidden": "true" }),
+            h("strong", null, bpStepLabel),
+            state.turnStartedAt ? h(WaitTime, { key: state.turnStartedAt, since: state.turnStartedAt, minSeconds: 0 }) : null
+          ),
+          liveEvents.length ? h("ul", { className: "pf8_beat1_events" }, ...liveEvents.map((ev, idx) => h("li", { key: text13(ev.seq) || idx }, text13(ev.text)))) : null
+        ),
+        h("button", { type: "button", className: "pf8_btn pf8_sm pf8_dock_stop", onClick: () => typeof controller.stopAction === "function" ? controller.stopAction() : controller.cancel?.() }, "\u505C\u6B62")
+      ) : !updating && !editingPlan && Boolean(text13(state.error)) ? h(
+        "div",
+        { className: "pf8_dock_error", role: "alert" },
+        h("span", { className: "pf8_dock_error_msg" }, text13(state.error)),
+        h("button", { type: "button", className: "pf8_btn pf8_sm pf8_dock_retry", disabled: !modelReady || workspacePending || Boolean(question), onClick: () => controller.createInWorkspace() }, "\u91CD\u8BD5")
+      ) : null;
       return h(
         "article",
         { className: "pf8_card", "aria-label": "\u63D2\u4EF6\u65B9\u6848" },
@@ -6712,6 +6808,7 @@ function createExperienceView(React2) {
           createSavings ? planSurface.savingsStrip(createSavings) : null,
           workspacePicker,
           workspaceStatus,
+          bpDockStatus,
           h(
             "div",
             { className: "pf8_acts" },
@@ -6866,7 +6963,7 @@ function createExperienceView(React2) {
           h("span", { className: "pf8_tag" }, humanVersionLabel),
           Number.isInteger(planVersion) && Number.isInteger(revision) && planVersion !== revision ? h("span", { className: "pf8_sr" }, `\u7248\u672C ${revision}`) : null
         ) : null,
-        !startingNew && !execution && !showFindCard && !(updating && followup) ? statusLine : null,
+        !startingNew && !execution && !showFindCard && !(updating && followup) && !((plan || creation) && ["creation-start", "creation-update", "execution", "handoff", "creator"].includes(state.busy)) ? statusLine : null,
         !execution && !showFindCard && (isCreating || !uncertainGap) ? sourceNotice : null,
         h("div", { className: "pf8_body", "aria-busy": Boolean(followupBusy) }, body),
         startingNew ? null : evidenceFolds
@@ -6945,13 +7042,16 @@ function createConfirmDialog(React2) {
   const h = React2.createElement;
   return function ConfirmDialog({ modal, workspaceId = "", workspaces = [], onSelectWorkspace, onDismiss }) {
     const dialogRef = React2.useRef(null);
+    const cancelBtnRef = React2.useRef(null);
     const closedByAction = React2.useRef("");
     React2.useEffect(() => {
       const dialog = dialogRef.current;
       if (!modal || !dialog) return void 0;
       closedByAction.current = "";
       dialog.setAttribute?.("closedby", "any");
+      cancelBtnRef.current?.setAttribute?.("autofocus", "");
       if (!dialog.open && typeof dialog.showModal === "function") dialog.showModal();
+      cancelBtnRef.current?.focus?.({ preventScroll: true });
       const detach = attachDialogLightDismiss(dialog, () => {
         if (closedByAction.current === "confirm") return;
         onDismiss?.();
@@ -6963,7 +7063,8 @@ function createConfirmDialog(React2) {
     }, [modal]);
     if (!modal) return null;
     const facts = Array.isArray(modal.facts) ? modal.facts.filter((item) => item && item.label && item.value) : [];
-    const needWorkspace = Boolean(modal.requireWorkspace) && Array.isArray(workspaces) && workspaces.length > 0 && !workspaceId;
+    const hasWorkspaces = Array.isArray(workspaces) && workspaces.length > 0;
+    const needWorkspace = Boolean(modal.requireWorkspace) && (!hasWorkspaces || !workspaceId);
     const finishCancel = () => {
       closedByAction.current = "cancel";
       const dialog = dialogRef.current;
@@ -7022,7 +7123,7 @@ function createConfirmDialog(React2) {
           )
         ))
       ) : null,
-      modal.showWorkspacePicker && Array.isArray(workspaces) && workspaces.length ? h(
+      modal.showWorkspacePicker && hasWorkspaces ? h(
         "label",
         { className: "pf_modal_ws" },
         "\u5728\u54EA\u4E2A\u5DE5\u4F5C\u533A\u6267\u884C",
@@ -7036,11 +7137,11 @@ function createConfirmDialog(React2) {
           h("option", { value: "" }, "\u9009\u62E9\u76EE\u6807\u5DE5\u4F5C\u533A"),
           ...workspaces.map((item) => h("option", { key: item.workspaceId, value: item.workspaceId }, item.title))
         )
-      ) : null,
+      ) : modal.showWorkspacePicker && modal.requireWorkspace && !hasWorkspaces ? h("p", { className: "pf_modal_ws pf8_fine", role: "status" }, "\u5F53\u524D DSH \u5C1A\u672A\u6253\u5F00\u4EFB\u4F55\u5DE5\u4F5C\u533A\uFF0C\u8BF7\u5148\u5728\u5DE6\u4FA7\u6DFB\u52A0\u6216\u6253\u5F00\u5DE5\u4F5C\u533A\u540E\u518D\u6267\u884C\u3002") : null,
       h(
         "div",
         { className: "pf_modal_acts" },
-        h("button", { type: "button", className: "pf8_btn", autoFocus: true, onClick: finishCancel }, modal.cancelLabel || "\u5148\u4E0D\u6267\u884C"),
+        h("button", { ref: cancelBtnRef, type: "button", className: "pf8_btn", autoFocus: true, onClick: finishCancel }, modal.cancelLabel || "\u5148\u4E0D\u6267\u884C"),
         h("button", { type: "button", className: "pf8_btn pf8_ink", disabled: needWorkspace, onClick: finishConfirm }, modal.confirmLabel || "\u786E\u8BA4\u7EE7\u7EED")
       )
     );
@@ -7650,7 +7751,7 @@ var v8Css = `
 .pf_v8 .pf8_turn { margin: 22px 0 0; min-width: 0; }
 .pf_v8 .pf8_inline_error { margin: 8px 0; font-size: 14px; line-height: 1.6; color: var(--dsw-alias-state-warn-primary, var(--ink)); }
 .pf_v8 .pf8_turn_field { display: flex; min-width: 0; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--subtle); }
-.pf_root.pf_v2:has(.pf8_turn .pf8_inline_error[role="alert"]) > .pf_inner > .pf_banner.pf_error { display: none; }
+.pf_root.pf_v2:has(.pf8_turn .pf8_inline_error[role="alert"], .pf8_dock_error[role="alert"]) > .pf_inner > .pf_banner.pf_error { display: none; }
 .pf_v8 .pf8_turn_field[hidden] { display: none; }
 .pf_v8 .pf8_turn_status, .pf_v8 .pf8_diff { display: flex; gap: 6px 16px; align-items: baseline; flex-wrap: wrap; padding: 12px 15px; background: var(--subtle); border-left: 3px solid var(--have); font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
 .pf_v8 .pf8_turn_status { align-items: center; flex-wrap: nowrap; }
@@ -8047,10 +8148,13 @@ dialog.pf8_dialog::backdrop { background: rgba(15, 17, 21, .42); }
 }
 
 .pf_v8.pf8_findpage:has(.pfv_result_grid) .pf8_top,
-.pf_v8.pf8_findpage:has(.pf8_planwrap) .pf8_top { margin-bottom: 10px; }
-.pf_v8 .pf8_card:has(.pf8_protagonist) { padding: 16px 24px 14px; border-radius: 20px; }
+.pf_v8.pf8_findpage:has(.pf8_planwrap) .pf8_top { margin-bottom: 8px; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) { padding: 14px 22px 12px; border-radius: 20px; }
+@container finder (max-width: 1080px) and (min-width: 701px) {
+  .pf_v8.pf8_findpage:has(.pf8_planwrap) .pf8_wrap { padding-inline: 24px; }
+}
 @container finder (max-width: 700px) {
-  .pf_v8 .pf8_card:has(.pf8_protagonist) { padding: 16px 15px 14px; border-radius: 18px; }
+  .pf_v8 .pf8_card:has(.pf8_protagonist) { padding: 14px 15px 12px; border-radius: 18px; }
 }
 
 .pf_v8 .pf8_protagonist { position: relative; transition: opacity .18s var(--ease); }
@@ -8063,7 +8167,7 @@ dialog.pf8_dialog::backdrop { background: rgba(15, 17, 21, .42); }
 .pf_v8 .pf8_goal_main { flex: 1 1 320px; min-width: 0; display: grid; gap: 3px; }
 .pf_v8 .pf8_goal_bar .pf8_q { margin: 0; font-size: 12px; line-height: 1.45; color: var(--ink3); }
 .pf_v8 .pf8_goal_origin { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pf_v8 .pf8_goal_active { color: var(--ink2); font-size: 12.5px; }
+.pf_v8 .pf8_goal_active { color: var(--ink2); font-size: 12.5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .pf_v8 .pf8_goal_active b { color: var(--ink); font-weight: 500; }
 .pf_v8 .pf8_goal_kicker { display: inline-block; margin-right: 6px; padding: 1px 6px; border-radius: 5px; background: var(--subtle); color: var(--ink3); font-size: 11px; font-weight: 500; vertical-align: baseline; }
 .pf_v8 .pf8_goal_chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 1px; }
@@ -8078,7 +8182,7 @@ dialog.pf8_dialog::backdrop { background: rgba(15, 17, 21, .42); }
 .pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_plan_hero { gap: 14px; align-items: center; }
 .pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_verdict { font: 400 clamp(20px, 2.35cqw, 24px)/1.32 var(--serif); letter-spacing: .01em; text-wrap: balance; line-break: strict; word-break: normal; overflow-wrap: break-word; }
 .pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_why,
-.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_plan_parts { margin-top: 2px; font-size: 12.5px; line-height: 1.45; color: var(--ink2); max-width: 52em; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_plan_parts { margin-top: 2px; font-size: 12.5px; line-height: 1.42; color: var(--ink2); max-width: 52em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_plan_iso_box { padding: 5px 9px; border-radius: 12px; }
 .pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_plan_iso_box .pf8_iso_stack { max-height: 50px; width: auto; }
 
@@ -8098,8 +8202,10 @@ dialog.pf8_dialog::backdrop { background: rgba(15, 17, 21, .42); }
 .pf_v8 .pf8_dchip.is_removed,
 .pf_v8 .pf8_dchip.is_gap_rem,
 .pf_v8 .pf8_dchip.is_cap_rem { border-style: dashed; color: var(--ink3); background: var(--subtle); }
-.pf_v8 .pf8_protagonist .pf8_compare { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 12px; line-height: 1.45; }
+.pf_v8 .pf8_protagonist .pf8_compare { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 12px; line-height: 1.42; }
 .pf_v8 .pf8_protagonist .pf8_compare > span { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; }
+.pf_v8 .pf8_compare b,
+.pf_v8 .pf8_protagonist .pf8_compare > span > b { white-space: nowrap; flex-shrink: 0; }
 .pf_v8 .pf8_diff_constraints { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 11.5px; color: var(--ink2); }
 .pf_v8 .pf8_dc_rem { color: color-mix(in srgb, var(--build) 82%, var(--ink)); font-weight: 500; }
 .pf_v8 .pf8_dc_add { color: color-mix(in srgb, var(--have) 86%, var(--ink)); font-weight: 500; }
@@ -8113,23 +8219,24 @@ dialog.pf8_dialog::backdrop { background: rgba(15, 17, 21, .42); }
 .pf_v8 .pf8_restore_acts { display: flex; align-items: center; gap: 10px; flex: none; }
 
 /* Zone [C]: \u79EF\u6728\u7EC4\u6210\uFF08\u4EAE\u8272\u9AD8\u5BF9\u6BD4\u865A\u7EBF\u7425\u73C0\u6846\uFF09\u30013-4 \u6B65\u600E\u4E48\u505A\u4E0E\u771F\u5B9E\u524D\u63D0 */
-.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_fit_wrap { margin-top: 9px; }
-.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_blk { padding: 8px 12px; border-radius: 12px; gap: 1px; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_fit_wrap { margin-top: 8px; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_blk { padding: 7px 11px; border-radius: 12px; gap: 1px; }
 .pf_v8 .pf8_blk.build { background: color-mix(in srgb, var(--build) 9%, var(--card)); border: 1.5px dashed color-mix(in srgb, var(--build) 82%, var(--ink)); }
 .pf_v8 .pf8_blk.build .pf8_bstat,
 .pf_v8 .pf8_blk.build code { color: color-mix(in srgb, var(--build) 82%, var(--ink)); }
 .pf_v8 .pf8_blk_alias { display: block; font-size: 11.5px; font-weight: 500; color: var(--ink); }
-.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_blk code { font-size: 13px; line-height: 1.35; }
-.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_blk span { font-size: 12px; line-height: 1.38; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_blk code { font-size: 13px; line-height: 1.32; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_blk span { font-size: 12px; line-height: 1.36; }
+.pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_blk_note { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .pf_v8 .pf8_card:has(.pf8_protagonist) .pf8_blk .pf8_blk_ver { font-size: 11px; }
 
-.pf_v8 .pf8_how_box { margin-top: 8px; padding: 6px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--subtle); display: grid; gap: 3px; }
+.pf_v8 .pf8_how_box { margin-top: 7px; padding: 5px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--subtle); display: grid; gap: 2px; }
 .pf_v8 .pf8_sec_kicker { font-size: 11px; font-weight: 600; color: var(--ink3); line-height: 1.25; }
 .pf_v8 .pf8_how_list { counter-reset: pf8how; display: grid; gap: 2px; }
-.pf_v8 .pf8_how_list li { counter-increment: pf8how; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 7px; font-size: 12px; line-height: 1.42; color: var(--ink); }
-.pf_v8 .pf8_how_list li::before { content: counter(pf8how) "."; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink3); flex: none; }
+.pf_v8 .pf8_how_list li { counter-increment: pf8how; display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; column-gap: 6px; font-size: 12px; line-height: 1.4; color: var(--ink); }
+.pf_v8 .pf8_how_list li::before { content: counter(pf8how) "."; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink3); }
 .pf_v8 .pf8_how_main { min-width: 0; }
-.pf_v8 .pf8_how_owner { font-style: normal; font-size: 10.5px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line2); color: var(--ink3); background: var(--card); white-space: nowrap; }
+.pf_v8 .pf8_how_owner { display: inline-block; margin-left: 6px; vertical-align: baseline; font-style: normal; font-size: 10.5px; line-height: 1.35; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line2); color: var(--ink3); background: var(--card); white-space: nowrap; }
 .pf_v8 .pf8_how_owner.is_have { border-color: color-mix(in srgb, var(--have) 42%, var(--line)); color: color-mix(in srgb, var(--have) 86%, var(--ink)); }
 .pf_v8 .pf8_how_owner.is_build { border-color: color-mix(in srgb, var(--build) 55%, var(--line)); color: color-mix(in srgb, var(--build) 82%, var(--ink)); }
 
@@ -8171,7 +8278,15 @@ dialog.pf8_dialog::backdrop { background: rgba(15, 17, 21, .42); }
 .pf_v8 .pf8_beat1_events li::before { content: "\xB7 "; }
 .pf_v8 .pf8_turn_quote { font-size: 11.5px; color: var(--ink3); }
 
-.pf_v8 .pf8_dock_footer { margin-top: 8px; display: grid; gap: 4px; }
+.pf_v8 .pf8_dock_footer { margin-top: 8px; display: grid; gap: 6px; }
+.pf_v8 .pf8_dock_status { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 8px 12px; border-radius: 0 10px 10px 0; border-left: 3px solid var(--build); background: color-mix(in srgb, var(--build) 8%, var(--subtle)); font-size: 12.5px; line-height: 1.48; }
+.pf_v8 .pf8_dock_status_main { display: grid; gap: 3px; flex: 1 1 auto; min-width: 0; }
+.pf_v8 .pf8_dock_status .pf8_pulse_dot { background: var(--build); }
+.pf_v8 .pf8_dock_stop,
+.pf_v8 .pf8_dock_retry { flex: none; background: var(--card); }
+.pf_v8 .pf8_dock_error { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border-radius: 0 10px 10px 0; border-left: 3px solid var(--err); background: color-mix(in srgb, var(--err) 7%, var(--card)); font-size: 12.5px; line-height: 1.5; color: var(--ink); }
+.pf_v8 .pf8_dock_error_msg { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.pf_v8 .pf8_dock_notice { margin: 0; padding: 5px 10px; border-radius: 0 8px 8px 0; border-left: 2.5px solid var(--ink3); background: var(--subtle); color: var(--ink2); }
 .pf_v8 .pf8_acts_row { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; }
 .pf_v8 .pf8_dock_footer .pf8_acts { margin-top: 0; gap: 8px; }
 .pf_v8 .pf8_dock_footer .pf8_btn.pf8_big { height: 35px; border-radius: 18px; padding: 0 17px; font-size: 13.5px; }
@@ -10229,6 +10344,11 @@ function createFinderController(ctx, options = {}) {
     discovery: null,
     warnings: [],
     busy: null,
+    actionPending: "",
+    lastFailedAction: "",
+    turnStartedAt: 0,
+    clock: 0,
+    searchProgress: null,
     error: "",
     lastErrorCode: "",
     lastErrorDetails: null,
@@ -10317,7 +10437,8 @@ function createFinderController(ctx, options = {}) {
     if (closed || operation) return false;
     const id = ++sequence;
     const controller = new AbortController();
-    const turnId = ["analyze", "refine", "recommend"].includes(kind) && globalThis.crypto?.getRandomValues ? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("") : "";
+    const turnId = ["analyze", "refine", "recommend", "creation-start", "creation-update", "creation-refine"].includes(kind) && globalThis.crypto?.getRandomValues ? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("") : "";
+    const isActionTurn = ["creation-start", "creation-update"].includes(kind);
     operation = { id, controller, kind, turnId };
     if (turnId) controller.signal.addEventListener("abort", async () => {
       const userStop = controller.signal.reason === "cancelled";
@@ -10343,7 +10464,7 @@ function createFinderController(ctx, options = {}) {
       } catch {
       }
       if (userStop && !closed && sequence === token && state.notice === "\u6B63\u5728\u505C\u6B62\u2026") {
-        if (!stopped2 && lateCommitted && state.taskId && !operation) {
+        if (!isActionTurn && !stopped2 && lateCommitted && state.taskId && !operation) {
           const preservedDraft = state.followupText;
           const synced = await run("open", "open", { taskId: state.taskId }, (value) => {
             if (!validSavedWorkflow(value?.workflow) || value.workflow.taskId !== state.taskId) throw handoffFailure("\u7ED3\u679C\u540C\u6B65\u672A\u786E\u8BA4");
@@ -10357,11 +10478,16 @@ function createFinderController(ctx, options = {}) {
           });
           if (synced) return;
         }
+        if (isActionTurn && !state.followupText.trim()) {
+          publish({ notice: stopped2 ? "\u5DF2\u505C\u6B62\u51C6\u5907\uFF0C\u5F53\u524D\u65B9\u6848\u672A\u6267\u884C\uFF0C\u53EF\u968F\u65F6\u91CD\u8BD5\u3002" : "\u5DF2\u53D6\u6D88\u51C6\u5907\uFF1B\u82E5\u540E\u53F0\u521A\u5B8C\u6210\u4FDD\u5B58\uFF0C\u5F53\u524D\u65B9\u6848\u672A\u81EA\u52A8\u6267\u884C\u3002" });
+          return;
+        }
         publish({ notice: stopped2 ? "\u5DF2\u505C\u6B62\uFF0C\u8F93\u5165\u5DF2\u4FDD\u7559\u3002" : "\u8F93\u5165\u5DF2\u4FDD\u7559\u3002\u672A\u786E\u8BA4\u505C\u6B62\uFF0C\u7A0D\u540E\u53EF\u5728\u5386\u53F2\u8BB0\u5F55\u67E5\u770B\u7ED3\u679C\u3002" });
       }
     }, { once: true });
     publish({ busy: kind, error: "", lastErrorCode: "", lastErrorDetails: null, notice: "", telemetryWarning: "" });
     const timer = setTimeout(() => controller.abort("timeout"), ["recommend", "creation-start", "creation-update", "creation-refine", "opportunity-adopt"].includes(kind) ? 3e5 : 125e3);
+    timer?.unref?.();
     try {
       const response = await fetchRequest(endpoint2 + path, {
         method: body === void 0 ? "GET" : "POST",
@@ -10868,7 +10994,7 @@ function createFinderController(ctx, options = {}) {
       planChange: workflow.planChange ?? null,
       reviewedProposal: workflow.reviewedProposal ?? null,
       expertAdoption: workflow.expertAdoption ?? null,
-      ...changed ? { execution: null, executionReference: null, scopeChange: "", transitionKind: "", transitionMeta: null, turnReceipt: null } : {},
+      ...changed ? { execution: null, executionReference: null, scopeChange: "", transitionKind: "", transitionMeta: null, turnReceipt: null, lastFailedAction: "" } : {},
       creation: workflow.creation ?? null,
       creationForm: editor ?? creationForm(workflow.creation),
       creationDirty: !!editor,
@@ -10895,7 +11021,7 @@ function createFinderController(ctx, options = {}) {
     if (!validSavedWorkflow(value?.workflow)) throw handoffFailure("\u672C\u673A\u65B9\u6848\u683C\u5F0F\u65E0\u6CD5\u6062\u590D\uFF0C\u5F53\u524D\u5185\u5BB9\u5DF2\u4FDD\u7559\u3002");
     applyWorkflow(value.workflow, { ...historyPatch(value), ...extra });
   };
-  const blank = () => ({ reviewedProposal: null, planChange: null, communityEntryId: null, execution: null, executionReference: null, executions: [], conversation: [], planExchange: null, planQaHistory: [], followupText: "", followupWarning: "", followupPending: false, followupRetry: null, pendingOutcome: null, turnReceipt: null, scenarioSeed: "", creation: null, creationForm: null, creationDirty: false, localOnly: false, creatorAttempts: [], creatorHandoff: null, pendingCreatorRecord: null, stage: "describe", request: "", intent: null, plan: null, candidates: [], discovery: null, warnings: [], workspaceId: "", feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, storageWarning: "", taskId: null, revisionId: null, revisionNumber: null, planVersion: null, lastValidPlanRevisionId: null, revisions: [], planRevisions: [], transitionKind: "", transitionMeta: null, feedback: [], handoff: null, origin: null, restoredFrom: "", view: "find" });
+  const blank = () => ({ reviewedProposal: null, planChange: null, communityEntryId: null, execution: null, executionReference: null, executions: [], conversation: [], planExchange: null, planQaHistory: [], followupText: "", followupWarning: "", followupPending: false, followupRetry: null, pendingOutcome: null, turnReceipt: null, actionPending: "", lastFailedAction: "", scenarioSeed: "", creation: null, creationForm: null, creationDirty: false, localOnly: false, creatorAttempts: [], creatorHandoff: null, pendingCreatorRecord: null, stage: "describe", request: "", intent: null, plan: null, candidates: [], discovery: null, warnings: [], workspaceId: "", feedbackSaved: false, handoffRequested: false, preservedTarget: null, pendingHandoff: null, storageWarning: "", taskId: null, revisionId: null, revisionNumber: null, planVersion: null, lastValidPlanRevisionId: null, revisions: [], planRevisions: [], transitionKind: "", transitionMeta: null, feedback: [], handoff: null, origin: null, restoredFrom: "", view: "find" });
   const clearStoredWorkflow = () => run("reset", "reset", identity3(), (value) => {
     if (value?.cleared !== true) throw handoffFailure("\u5F00\u59CB\u65B0\u9700\u6C42\u5C1A\u672A\u786E\u8BA4\uFF0C\u5F53\u524D\u65B9\u6848\u5DF2\u4FDD\u7559\uFF0C\u8BF7\u91CD\u8BD5\u3002");
     const shouldClear = resetRevision === draftRevision;
@@ -10990,7 +11116,7 @@ function createFinderController(ctx, options = {}) {
     if (view !== state.view) publish({ view });
     return startExecution(attempt.kind, attempt);
   };
-  const startExecution = async (kind, resumeAttempt = null, continueCreated = false) => {
+  const startExecution = async (kind, resumeAttempt = null, continueCreated = false, targetView = "") => {
     if (closed || operation || executionStarting || !state.taskId || !state.revisionId) return false;
     if (kind === "use" && (!state.plan || ["gap", "hybrid"].includes(state.plan.kind))) return false;
     if ((!resumeAttempt || continueCreated) && expertPending()) return false;
@@ -11022,8 +11148,11 @@ function createFinderController(ctx, options = {}) {
     operation = { id, controller, kind: "execution" };
     publish({
       busy: "execution",
+      ...targetView ? { view: targetView } : {},
+      ...!state.turnStartedAt ? { turnStartedAt: Date.now(), clock: Date.now() } : {},
       notice: "",
       error: "",
+      lastFailedAction: "",
       executionReference: null,
       executionWorkspaceLabel: state.workspaces.find((item) => item.workspaceId === workspaceId)?.title || "",
       execution: { phase: "preparing", kind, summary: kind === "create" ? "\u6B63\u5728\u51C6\u5907\u521B\u5EFA\u4F60\u7684\u63D2\u4EF6\u3002" : "\u6B63\u5728\u51C6\u5907\u4F7F\u7528\u8FD9\u4EFD\u65B9\u6848\u3002" }
@@ -11301,6 +11430,54 @@ function createFinderController(ctx, options = {}) {
         void fetchCommunitySnapshot();
       }, 2500);
       communityRefreshTimer?.unref?.();
+    }
+  };
+  const withActionProgress = async (actionKind, fn) => {
+    const ownOuter = !state.actionPending;
+    const generation = ++searchGeneration;
+    const current = () => !closed && generation === searchGeneration;
+    if (ownOuter) {
+      publish({
+        actionPending: actionKind,
+        lastFailedAction: "",
+        turnStartedAt: Date.now(),
+        clock: Date.now(),
+        searchProgress: null,
+        error: "",
+        lastErrorCode: "",
+        lastErrorDetails: null
+      });
+    }
+    const pollProgress = async () => {
+      if (typeof progressFetch !== "function" || !["creation-start", "creation-update", "creation-refine", "recommend", "analyze"].includes(state.busy)) return;
+      try {
+        const response = await progressFetch(endpoint2 + "search-progress", { headers: { accept: "application/json" } });
+        if (!response?.ok || !current()) return;
+        const data = await response.json();
+        if (data && current()) publish({ searchProgress: data });
+      } catch {
+      }
+    };
+    const scheduleClock = ownOuter && typeof globalThis.setInterval === "function" ? globalThis.setInterval : null;
+    const clockTimer = scheduleClock ? scheduleClock(() => {
+      if (!current()) return;
+      publish({ clock: Date.now() });
+      void pollProgress();
+    }, 800) : 0;
+    clockTimer?.unref?.();
+    let ok = false;
+    try {
+      ok = Boolean(await fn());
+      return ok;
+    } finally {
+      if (clockTimer && typeof globalThis.clearInterval === "function") globalThis.clearInterval(clockTimer);
+      if (ownOuter && !closed) {
+        publish({
+          actionPending: "",
+          searchProgress: null,
+          ...!ok && state.error ? { lastFailedAction: actionKind } : {}
+        });
+      }
     }
   };
   return {
@@ -11997,29 +12174,41 @@ function createFinderController(ctx, options = {}) {
         publish({ stage: "plan", intent, plan, candidates: value.candidates, catalogUpdatedAt: text15(value.catalogUpdatedAt), discovery: value.discovery && typeof value.discovery === "object" ? value.discovery : null, warnings: strings3(value.warnings), modelLabel: text15(value.model?.label) || state.modelLabel, transitionKind: nextTransition, transitionMeta: nextTransitionMeta, turnReceipt: null, feedbackSaved: false, handoffRequested: false, preservedTarget: null, storageWarning: warning, notice: warning });
       });
     },
-    startCreation(reason = "\u6211\u5E0C\u671B\u56F4\u7ED5\u8FD9\u4EFD\u9700\u6C42\u4E00\u8D77\u5B9A\u5236\u63D2\u4EF6\u3002", trigger = "user-customization") {
+    startCreation(reason = "\u6211\u5E0C\u671B\u56F4\u7ED5\u8FD9\u4EFD\u9700\u6C42\u4E00\u8D77\u5B9A\u5236\u63D2\u4EF6\u3002", trigger = "user-customization", options2 = {}) {
       if (expertPending()) return Promise.resolve(false);
       if (!state.taskId || !state.revisionId || !state.plan) {
-        publish({ error: "\u8BF7\u5148\u786E\u8BA4\u9700\u6C42\u5E76\u5B8C\u6210\u4E00\u6B21\u63D2\u4EF6\u5339\u914D\u3002" });
+        publish({ error: "\u8BF7\u5148\u786E\u8BA4\u9700\u6C42\u5E76\u5B8C\u6210\u4E00\u6B21\u63D2\u4EF6\u5339\u914D\u3002", lastFailedAction: "create" });
         return Promise.resolve(false);
       }
-      return run("creation-start", "creation-start", { ...identity3(), trigger, reason }, (value) => {
+      const stayOnFind = options2?.stayOnFind === true;
+      return withActionProgress(stayOnFind ? "hybrid" : "create", () => run("creation-start", "creation-start", { ...identity3(), trigger, reason }, (value) => {
         ensureResponseIdentity(value);
         if (!value.workflow?.creation) throw handoffFailure("\u5171\u521B\u8349\u6848\u5C1A\u672A\u751F\u6210\uFF0C\u539F\u65B9\u6848\u4ECD\u5DF2\u4FDD\u5B58\u3002");
-        applyEnvelope(value, { view: "create", notice: "" });
-      });
+        applyEnvelope(value, { view: stayOnFind ? state.view : "create", ...stayOnFind ? { stayOnPlanCard: true } : {}, notice: "" });
+      }));
     },
     async completeHybridPlan() {
-      if (closed || operation || executionStarting || state.plan?.kind !== "hybrid" || !state.taskId || !state.revisionId) return false;
-      const taskId = state.taskId, approved = state;
-      if (!await this.startCreation(hybridReason, "hybrid-completion")) return false;
-      if (closed || operation || state.taskId !== taskId || !state.creation) return false;
-      const answered = new Set((state.creation.answers || []).filter((answer) => text15(answer.answer).trim()).map((answer) => answer.id));
-      if ((state.creation.questions || []).some((question) => !answered.has(question.id))) {
-        publish({ view: "create", notice: "\u8FD8\u5DEE\u4E00\u9879\u4F1A\u5F71\u54CD\u7ED3\u679C\u7684\u4FE1\u606F\uFF0C\u5728\u8FD9\u91CC\u8865\u5145\u5373\u53EF\u3002" });
+      if (closed || operation || executionStarting) return false;
+      if (state.plan?.kind !== "hybrid" || !state.taskId || !state.revisionId) {
+        publish({ error: "\u5F53\u524D\u65B9\u6848\u4E0D\u662F\u6DF7\u5408\u8865\u9F50\u65B9\u6848\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5\u3002", lastFailedAction: "hybrid" });
         return false;
       }
-      return this.createInWorkspace({ preferExisting: true, approved });
+      if (state.followupPending || state.followupText.trim()) {
+        publish({ error: "\u8FD8\u6709\u672A\u63D0\u4EA4\u7684\u8865\u5145\u3002\u8BF7\u5148\u53D1\u9001\u6216\u6E05\u7A7A\uFF0C\u518D\u8865\u9F50\u5E76\u4F7F\u7528\u5F53\u524D\u65B9\u6848\u3002", lastFailedAction: "hybrid" });
+        return false;
+      }
+      return withActionProgress("hybrid", async () => {
+        const taskId = state.taskId, approved = state;
+        const reuseExistingDraft = Boolean(state.creation && prefersExisting(state.creation) && !state.creationDirty);
+        if (!reuseExistingDraft && !await this.startCreation(hybridReason, "hybrid-completion", { stayOnFind: true })) return false;
+        if (closed || operation || state.taskId !== taskId || !state.creation) return false;
+        const answered = new Set((state.creation.answers || []).filter((answer) => text15(answer.answer).trim()).map((answer) => answer.id));
+        if ((state.creation.questions || []).some((question) => !answered.has(question.id))) {
+          publish({ view: "create", notice: "\u8FD8\u5DEE\u4E00\u9879\u4F1A\u5F71\u54CD\u7ED3\u679C\u7684\u4FE1\u606F\uFF0C\u5728\u8FD9\u91CC\u8865\u5145\u5373\u53EF\u3002" });
+          return false;
+        }
+        return this.createInWorkspace({ preferExisting: true, approved, stayOnFind: true });
+      });
     },
     showCreation() {
       if (!closed && !operation && state.creation) {
@@ -12045,10 +12234,11 @@ function createFinderController(ctx, options = {}) {
       }
       publish({ creationForm: form, creationDirty: true, error: "", notice: warning });
     },
-    updateCreation(confirm = false, regenerate = false) {
+    updateCreation(confirm = false, regenerate = false, options2 = {}) {
       if (!state.creationForm) return Promise.resolve(false);
+      const stayOnFind = options2?.stayOnFind === true;
       const key = editorKey(state.taskId, state.revisionId);
-      return run("creation-update", "creation-update", { ...identity3(), ...state.creationForm, assumptions: state.creationForm.assumptions.map((x) => x.trim()).filter(Boolean).map((x) => x.slice(0, 1e3)), answers: state.creationForm.answers.filter((x) => x.answer.trim()), confirm, regenerate }, (value) => {
+      return withActionProgress(stayOnFind ? "hybrid" : "creation-workspace", () => run("creation-update", "creation-update", { ...identity3(), ...state.creationForm, assumptions: state.creationForm.assumptions.map((x) => x.trim()).filter(Boolean).map((x) => x.slice(0, 1e3)), answers: state.creationForm.answers.filter((x) => x.answer.trim()), confirm, regenerate }, (value) => {
         ensureResponseIdentity(value);
         if (!value.workflow?.creation) throw handoffFailure("\u5171\u521B\u7248\u672C\u5C1A\u672A\u4FDD\u5B58\uFF0C\u7F16\u8F91\u5185\u5BB9\u4ECD\u4FDD\u7559\u3002");
         if (!confirm && !regenerate) {
@@ -12058,8 +12248,8 @@ function createFinderController(ctx, options = {}) {
           } catch {
           }
         }
-        applyEnvelope(value, { view: "create", notice: "" });
-      });
+        applyEnvelope(value, { view: stayOnFind ? state.view : "create", ...stayOnFind ? { stayOnPlanCard: true } : {}, notice: "" });
+      }));
     },
     async answerCreation(id, answer) {
       if (closed || operation || !state.creationForm || !text15(answer).trim()) return false;
@@ -12068,30 +12258,28 @@ function createFinderController(ctx, options = {}) {
       this.editCreation({ answers: [...state.creationForm.answers.filter((item) => item.id !== id), { id, answer: text15(answer), assumed: false }] });
       return this.updateCreation(false, false);
     },
-    async createInWorkspace({ preferExisting = prefersExisting(state.creation), approved = state } = {}) {
+    async createInWorkspace({ preferExisting = prefersExisting(state.creation), approved = state, stayOnFind = false } = {}) {
       if (closed || operation || executionStarting || !state.creation) return false;
-      if (state.creationDirty || state.creation.status !== "ready" || state.creation.supply?.status !== "current") {
-        if (!await this.updateCreation(true, false)) return false;
-      }
-      if (state.creation?.status !== "ready" || state.creation.supply?.status !== "current") {
-        publish({ error: "\u8FD8\u6709\u5F71\u54CD\u521B\u5EFA\u7684\u4E8B\u9879\u9700\u8981\u8865\u5145\uFF0C\u8BF7\u5728\u8FD9\u91CC\u56DE\u7B54\u3002" });
-        return false;
-      }
-      if (closed || operation || state.taskId !== approved.taskId) return false;
-      const useExisting = preferExisting && ["native", "single", "combo"].includes(state.plan?.kind);
-      const change = changedInstallation(approved, state);
-      if (change) {
-        publish({ view: "create", notice: change + " \u5C1A\u672A\u5B89\u88C5\u6216\u6267\u884C\u3002", scopeChange: change });
-        return false;
-      }
-      if (useExisting) {
-        publish({ view: "find" });
-        return startExecution("use");
-      }
-      return startExecution("create");
+      return withActionProgress(stayOnFind ? "hybrid" : "creation-workspace", async () => {
+        if (state.creationDirty || state.creation.status !== "ready" || state.creation.supply?.status !== "current") {
+          if (!await this.updateCreation(true, false, { stayOnFind })) return false;
+        }
+        if (state.creation?.status !== "ready" || state.creation.supply?.status !== "current") {
+          publish({ view: "create", error: "\u8FD8\u6709\u5F71\u54CD\u521B\u5EFA\u7684\u4E8B\u9879\u9700\u8981\u8865\u5145\uFF0C\u8BF7\u5728\u8FD9\u91CC\u56DE\u7B54\u3002" });
+          return false;
+        }
+        if (closed || operation || state.taskId !== approved.taskId) return false;
+        const useExisting = preferExisting && ["native", "single", "combo"].includes(state.plan?.kind);
+        const change = changedInstallation(approved, state);
+        if (change) {
+          publish({ view: "create", notice: change + " \u5C1A\u672A\u5B89\u88C5\u6216\u6267\u884C\u3002", scopeChange: change });
+          return false;
+        }
+        return startExecution(useExisting ? "use" : "create", null, false, useExisting ? "find" : "create");
+      });
     },
     runCurrentPlan() {
-      return startExecution("use");
+      return withActionProgress("use", () => startExecution("use"));
     },
     continueExecution() {
       if (!state.execution?.canContinue || executionAttempt?.status !== "created" || executionAttempt.provenance !== "local" || !executionAttempt.sessionId || executionAttempt.taskId !== state.taskId || executionAttempt.revisionId !== state.revisionId) return Promise.resolve(false);
@@ -12104,6 +12292,15 @@ function createFinderController(ctx, options = {}) {
       if (executionHandle) return executionHandle.cancel();
       if (operation?.kind === "execution") operation.controller.abort("cancelled");
       return false;
+    },
+    stopAction() {
+      if (executionHandle || operation?.kind === "execution") {
+        void this.cancelExecution();
+        if (!executionHandle) this.cancel();
+        return true;
+      }
+      this.cancel();
+      return true;
     },
     async creatorHandoff() {
       if (closed || operation) return false;
@@ -12181,10 +12378,10 @@ function createFinderController(ctx, options = {}) {
       });
     },
     selectWorkspace(workspaceId) {
-      if (!closed && !operation) {
+      if (!closed && !["execution", "handoff", "creator"].includes(operation?.kind)) {
         const nextId = state.workspaces.some((item) => item.workspaceId === workspaceId) ? workspaceId : "";
         chosenWorkspace = { taskId: state.taskId, workspaceId: nextId };
-        publish({ workspaceId: nextId, executionWorkspaceLabel: state.workspaces.find((item) => item.workspaceId === nextId)?.title || "", error: "", notice: "", handoffRequested: false, preservedTarget: nextId === state.workspaceId ? state.preservedTarget : null });
+        publish({ workspaceId: nextId, executionWorkspaceLabel: state.workspaces.find((item) => item.workspaceId === nextId)?.title || "", error: "", lastFailedAction: "", notice: "", handoffRequested: false, preservedTarget: nextId === state.workspaceId ? state.preservedTarget : null });
       }
     },
     async handoff() {
@@ -12678,11 +12875,25 @@ function createFinderController(ctx, options = {}) {
     },
     cancel() {
       const cancelledKind = operation?.kind, awaitingStop = Boolean(operation?.turnId);
+      const isActionCancel = ["creation-start", "creation-update"].includes(cancelledKind) && !state.followupText.trim();
       sequence += 1;
       searchGeneration += 1;
       if (operation) operation.controller.abort("cancelled");
       operation = null;
-      publish({ busy: null, searching: false, searchingSince: 0, searchProgress: null, turnReceipt: null, followupPending: false, focusFollowupNonce: state.focusFollowupNonce + 1, notice: awaitingStop ? "\u6B63\u5728\u505C\u6B62\u2026" : cancelledKind === "reset" ? "\u5F00\u59CB\u65B0\u9700\u6C42\u5C1A\u672A\u786E\u8BA4\uFF0C\u539F\u5185\u5BB9\u4ECD\u4FDD\u7559\uFF0C\u53EF\u91CD\u8BD5\u3002" : "\u5DF2\u53D6\u6D88\u8FD9\u4E00\u6B65\u3002\u5DF2\u586B\u5199\u7684\u5185\u5BB9\u4ECD\u4FDD\u7559\u3002", error: "" });
+      publish({
+        busy: null,
+        actionPending: "",
+        lastFailedAction: "",
+        searching: false,
+        searchingSince: 0,
+        turnStartedAt: 0,
+        searchProgress: null,
+        turnReceipt: null,
+        followupPending: false,
+        focusFollowupNonce: state.focusFollowupNonce + 1,
+        notice: awaitingStop ? "\u6B63\u5728\u505C\u6B62\u2026" : cancelledKind === "reset" ? "\u5F00\u59CB\u65B0\u9700\u6C42\u5C1A\u672A\u786E\u8BA4\uFF0C\u539F\u5185\u5BB9\u4ECD\u4FDD\u7559\uFF0C\u53EF\u91CD\u8BD5\u3002" : isActionCancel ? "\u5DF2\u505C\u6B62\u51C6\u5907\uFF0C\u5F53\u524D\u65B9\u6848\u672A\u6267\u884C\uFF0C\u53EF\u968F\u65F6\u91CD\u8BD5\u3002" : "\u5DF2\u53D6\u6D88\u8FD9\u4E00\u6B65\u3002\u5DF2\u586B\u5199\u7684\u5185\u5BB9\u4ECD\u4FDD\u7559\u3002",
+        error: ""
+      });
     },
     notify(message) {
       publish({ notice: text15(message), error: "" });

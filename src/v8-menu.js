@@ -59,6 +59,7 @@ export function createConfirmDialog(React) {
   const h = React.createElement;
   return function ConfirmDialog({ modal, workspaceId = '', workspaces = [], onSelectWorkspace, onDismiss }) {
     const dialogRef = React.useRef(null);
+    const cancelBtnRef = React.useRef(null);
     const closedByAction = React.useRef('');
 
     React.useEffect(() => {
@@ -66,7 +67,9 @@ export function createConfirmDialog(React) {
       if (!modal || !dialog) return undefined;
       closedByAction.current = '';
       dialog.setAttribute?.('closedby', 'any');
+      cancelBtnRef.current?.setAttribute?.('autofocus', '');
       if (!dialog.open && typeof dialog.showModal === 'function') dialog.showModal();
+      cancelBtnRef.current?.focus?.({ preventScroll: true });
       const detach = attachDialogLightDismiss(dialog, () => {
         if (closedByAction.current === 'confirm') return;
         onDismiss?.();
@@ -79,7 +82,8 @@ export function createConfirmDialog(React) {
 
     if (!modal) return null;
     const facts = Array.isArray(modal.facts) ? modal.facts.filter(item => item && item.label && item.value) : [];
-    const needWorkspace = Boolean(modal.requireWorkspace) && Array.isArray(workspaces) && workspaces.length > 0 && !workspaceId;
+    const hasWorkspaces = Array.isArray(workspaces) && workspaces.length > 0;
+    const needWorkspace = Boolean(modal.requireWorkspace) && (!hasWorkspaces || !workspaceId);
 
     const finishCancel = () => {
       closedByAction.current = 'cancel';
@@ -124,7 +128,7 @@ export function createConfirmDialog(React) {
           item.detail ? h('details', { className: 'pf_modal_fact_more' },
             h('summary', null, item.detailLabel || '查看来源与校验明细'),
             h('div', { className: 'pf_modal_fact_code' }, item.detail)) : null)))) : null,
-    modal.showWorkspacePicker && Array.isArray(workspaces) && workspaces.length ? h('label', { className: 'pf_modal_ws' },
+    modal.showWorkspacePicker && hasWorkspaces ? h('label', { className: 'pf_modal_ws' },
       '在哪个工作区执行',
       h('select', {
         'aria-label': '确认弹窗中的工作区选择',
@@ -132,9 +136,12 @@ export function createConfirmDialog(React) {
         onChange: event => onSelectWorkspace?.(event.target.value),
       },
       h('option', { value: '' }, '选择目标工作区'),
-      ...workspaces.map(item => h('option', { key: item.workspaceId, value: item.workspaceId }, item.title)))) : null,
+      ...workspaces.map(item => h('option', { key: item.workspaceId, value: item.workspaceId }, item.title))))
+      : modal.showWorkspacePicker && modal.requireWorkspace && !hasWorkspaces
+        ? h('p', { className: 'pf_modal_ws pf8_fine', role: 'status' }, '当前 DSH 尚未打开任何工作区，请先在左侧添加或打开工作区后再执行。')
+        : null,
     h('div', { className: 'pf_modal_acts' },
-      h('button', { type: 'button', className: 'pf8_btn', autoFocus: true, onClick: finishCancel }, modal.cancelLabel || '先不执行'),
+      h('button', { ref: cancelBtnRef, type: 'button', className: 'pf8_btn', autoFocus: true, onClick: finishCancel }, modal.cancelLabel || '先不执行'),
       h('button', { type: 'button', className: 'pf8_btn pf8_ink', disabled: needWorkspace, onClick: finishConfirm }, modal.confirmLabel || '确认继续')));
   };
 }
