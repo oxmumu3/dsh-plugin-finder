@@ -5223,14 +5223,16 @@ function planBlocks({ plan, candidates, request, installedPlugins = [] }) {
   return blocks;
 }
 function planSourceRows(discovery) {
-  return mergedSources(discovery).map((source) => {
+  const all = mergedSources(discovery);
+  const visible = all.some((source) => text12(source.status) !== "unconfigured") ? all.filter((source) => text12(source.status) !== "unconfigured") : all;
+  return visible.map((source) => {
     const status = text12(source.status);
     const read = ["live", "cached"].includes(status) || !status && Number.isSafeInteger(source.total);
     const title = text12(source.title) || text12(source.id) || "\u672A\u547D\u540D\u6765\u6E90";
     return {
       kind: read ? "have" : "slot",
       title,
-      say: read ? `\u8BFB\u5230 ${countText2(source.total)} \u6761\uFF0C\u91C7\u7528 ${countText2(source.used)} \u6761\u3002` : status === "cached" ? "\u8FD9\u6B21\u7528\u7684\u662F\u7F13\u5B58\uFF0C\u8BFB\u53D6\u65F6\u95F4\u89C1\u300C\u4F9D\u636E\u548C\u6765\u6E90\u300D\u3002" : "\u8FD9\u6B21\u6CA1\u8BFB\u5230\u3002"
+      say: read ? `\u8BFB\u5230 ${countText2(source.total)} \u6761\uFF0C\u91C7\u7528 ${countText2(source.used)} \u6761\u3002` : status === "unconfigured" ? "\u672A\u914D\u7F6E\u81EA\u5B9A\u4E49\u63D2\u4EF6\u5E02\u573A\u3002" : status === "cached" ? "\u8FD9\u6B21\u7528\u7684\u662F\u7F13\u5B58\uFF0C\u8BFB\u53D6\u65F6\u95F4\u89C1\u300C\u4F9D\u636E\u548C\u6765\u6E90\u300D\u3002" : "\u8FD9\u6B21\u6CA1\u8BFB\u5230\u3002"
     };
   });
 }

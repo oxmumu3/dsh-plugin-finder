@@ -989,6 +989,21 @@ test('single-candidate HTTP 404 demotes into provenance fold on valid plans, Con
   const css = v8Css;
   assert.match(css, /\.pf_v8 \.pf8_how_list li\s*\{[^}]*display:\s*grid;\s*grid-template-columns:\s*max-content minmax\(0,\s*1fr\)/);
   assert.match(css, /\.pf_v8 \.pf8_compare b[\s\S]*?\{[^}]*white-space:\s*nowrap;\s*flex-shrink:\s*0/);
+
+  // 5. planSourceRows omits unconfigured optional host-market rows alongside configured sources and never labels unconfigured as 这次没读到
+  const planSurface = createPlanSurface(reactMock);
+  const mixedRows = planSurface.planSourceRows({
+    sources: [
+      { id: 'community', title: '社区目录', status: 'live', total: 48, used: 2 },
+      { id: 'host-market', title: 'DSH 已配置市场', status: 'unconfigured', total: 0 },
+    ],
+  });
+  assert.equal(mixedRows.length, 1);
+  assert.equal(mixedRows[0].title, '社区目录');
+  const onlyUnconfiguredRows = planSurface.planSourceRows({
+    sources: [{ id: 'host-market', title: 'DSH 已配置市场', status: 'unconfigured', total: 0 }],
+  });
+  assert.equal(onlyUnconfiguredRows[0].say, '未配置自定义插件市场。');
 });
 
 

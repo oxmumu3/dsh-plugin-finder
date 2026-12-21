@@ -177,7 +177,11 @@ export function planBlocks({ plan, candidates, request, installedPlugins = [] })
 
 /** 每个来源一行：读到了用蓝色，没读到用灰色虚线（SPEC 5.10）。 */
 export function planSourceRows(discovery) {
-  return mergedSources(discovery).map(source => {
+  const all = mergedSources(discovery);
+  const visible = all.some(source => text(source.status) !== 'unconfigured')
+    ? all.filter(source => text(source.status) !== 'unconfigured')
+    : all;
+  return visible.map(source => {
     const status = text(source.status);
     const read = ['live', 'cached'].includes(status) || (!status && Number.isSafeInteger(source.total));
     const title = text(source.title) || text(source.id) || '未命名来源';
@@ -186,7 +190,9 @@ export function planSourceRows(discovery) {
       title,
       say: read
         ? `读到 ${countText(source.total)} 条，采用 ${countText(source.used)} 条。`
-        : status === 'cached' ? '这次用的是缓存，读取时间见「依据和来源」。' : '这次没读到。',
+        : status === 'unconfigured'
+          ? '未配置自定义插件市场。'
+          : status === 'cached' ? '这次用的是缓存，读取时间见「依据和来源」。' : '这次没读到。',
     };
   });
 }
