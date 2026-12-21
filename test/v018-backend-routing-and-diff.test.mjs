@@ -124,6 +124,20 @@ test('source-health treats verified incompatibility and top-6 candidate cap as c
   assert.equal(experienceSourceHealth(topCapReached)?.incomplete, false);
   assert.equal(needsSearchRetry({ kind: 'gap' }, topCapReached), false);
 
+  const topCapWithSingle404 = {
+    sources: [{ id: 'awesome-full', status: 'cached', total: 16552 }, { id: 'host-market', status: 'unconfigured', total: 0 }],
+    coverage: { matched: 6310, inspected: 9, resolved: 8, excluded: 1, uninspected: 6301, returned: 6, excludedReasons: { 'author-missing': 1 } },
+  };
+  assert.equal(experienceSourceHealth(topCapWithSingle404)?.incomplete, false);
+  assert.equal(needsSearchRetry({ kind: 'gap' }, topCapWithSingle404), false);
+
+  const sparseWith404 = {
+    sources: [{ id: 'awesome-full', status: 'live', total: 16552 }],
+    coverage: { matched: 3, inspected: 3, resolved: 2, excluded: 1, uninspected: 0, returned: 2, excludedReasons: { 'author-missing': 1 } },
+  };
+  assert.equal(experienceSourceHealth(sparseWith404)?.incomplete, true);
+  assert.equal(needsSearchRetry({ kind: 'gap' }, sparseWith404), true);
+
   const timedOut = {
     sources: [{ id: 'awesome-full', status: 'live', total: 16552 }],
     coverage: { matched: 38, inspected: 9, resolved: 6, excluded: 3, uninspected: 29, returned: 6, excludedReasons: { 'author-read-timeout': 1 } },
