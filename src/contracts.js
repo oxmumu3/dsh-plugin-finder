@@ -134,6 +134,43 @@ export function normalizeModelPlanDraft(raw,candidates=[],intent=null){
   }
   return out;
 }
+export function normalizeModelCreationDraft(raw,candidates=[],confirmation=false){
+  const parsed=record(raw)?raw:extractUniqueJsonObject(raw);
+  if(!parsed)return raw;
+  const out={...parsed};
+  if(!confirmation&&Array.isArray(out.candidateDecisions)){
+    const knownIds=new Set((Array.isArray(candidates)?candidates:[]).map(c=>c?.id).filter(Boolean));
+    const resolveId=token=>{
+      if(typeof token!=='string')return token;
+      const clean=token.trim();
+      if(knownIds.has(token))return token;
+      if(knownIds.has(clean))return clean;
+      const matches=(Array.isArray(candidates)?candidates:[]).filter(c=>c&&(c.name===clean||c.install?.packageName===clean||typeof c.name==='string'&&c.name.split('/').pop()===clean));
+      return matches.length===1?matches[0].id:token;
+    };
+    out.candidateDecisions=out.candidateDecisions.map(entry=>record(entry)&&typeof entry.pluginId==='string'?{...entry,pluginId:resolveId(entry.pluginId)}:entry);
+  }
+  return out;
+}
+export function describeCreationFailure(stage,error){
+  if(!(error instanceof FinderError))return'生成补齐方案时模型请求未完成，原方案已保留；未安装或执行任何插件，可稍后重试。';
+  if(!['MODEL_INVALID_OUTPUT','MODEL_REQUEST_FAILED','MODEL_TIMEOUT','MODEL_OUTPUT_LIMIT','MODEL_INCOMPLETE'].includes(error.code))return error.message;
+  const tail='原方案已完整保留；未安装或执行任何插件，可直接点击重试。';
+  if(error.code==='MODEL_TIMEOUT')return`等待宿主模型整理补齐蓝图超时，${tail}`;
+  if(error.code==='MODEL_OUTPUT_LIMIT'||error.code==='MODEL_INCOMPLETE')return`模型返回的补齐蓝图因长度上限被截断，${tail}`;
+  if(error.code==='MODEL_REQUEST_FAILED')return`调用宿主模型整理补齐蓝图未成功，${tail}`;
+  const path=typeof error.details?.path==='string'?error.details.path:'';
+  const type=typeof error.details?.type==='string'?error.details.type:'';
+  if(stage==='creation.finalize')return'补齐草稿内容超出了本机单条记录上限，原方案已完整保留；未安装或执行任何插件。';
+  if(stage?.startsWith('creation.confirm'))return`补齐范围与现成插件复核格式未通过校验${path==='creation.intent'?'（重核目标字段超出范围）':''}，${tail}`;
+  let reason='模型返回的蓝图字段不完整';
+  if(type==='json')reason='模型返回的蓝图不是完整 JSON';
+  else if(path.startsWith('creation.blueprint'))reason='蓝图必填段落缺失或超出长度';
+  else if(path.startsWith('creation.candidateDecisions'))reason='候选插件复用决策引用了无效插件或状态';
+  else if(path.startsWith('creation.questions'))reason='待确认问题格式超出范围';
+  else if(type==='unknown-field')reason='模型输出了契约之外的多余字段';
+  return`补齐蓝图格式未通过校验（${reason}），${tail}`;
+}
 export function describePlanValidationIssue(rawIssue,{retried=false}={}){
   const issue=safePlanValidationIssue(rawIssue);
   const head=retried?'方案格式校对仍未通过':'方案格式未通过校验';
