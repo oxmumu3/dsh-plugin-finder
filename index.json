@@ -254,10 +254,10 @@
         "zh": "顺带私教"
       },
       "description": {
-        "en": "Zero-interruption micro-learning cards at real engineering trade-offs with 10-second quizzes, side-panel coaching, and a local skills notebook.",
-        "zh": "在日常协作的关键取舍处顺手生成防刷屏微学习卡，支持 10 秒快测、右侧边聊边测与本机个人技能手账沉淀。"
+        "en": "3-second direct-read trade-off cards inside chat, zero-session right-sidebar multi-turn side-chat using the host model, and 10-second blind quick drills in a unified local workbench.",
+        "zh": "在日常协作的关键取舍处生成 3 秒直读底牌卡，支持右侧免建会话多轮深聊（直连宿主默认模型、零扰主稿）与集中工作台 10 秒快测，沉淀本机个人技能手账。"
       },
-      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJJbmNpZGVudGFsIExlYXJuIENvYWNoIj4KICA8cmVjdCB3aWR0aD0iNjQiIGhlaWdodD0iNjQiIHJ4PSIxNCIgZmlsbD0iIzJiMjYyMCIvPgogIDxwYXRoIGQ9Ik0xNyAyMmM1LTIgMTAtMSAxNSAyIDUtMyAxMC00IDE1LTJ2MjNjLTUtMi0xMC0xLTE1IDItNS0zLTEwLTQtMTUtMlYyMloiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2Y1ZWZlNiIgc3Ryb2tlLXdpZHRoPSIzIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+CiAgPHBhdGggZD0iTTMyIDI0djIzIiBzdHJva2U9IiNlNWE5M2IiIHN0cm9rZS13aWR0aD0iMi42IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPC9zdmc+",
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSLpobrluKbnp4HmlZkiPgogIDxyZWN0IHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgcng9IjE0IiBmaWxsPSIjMTQyMDM4Ii8+CiAgPHJlY3QgeD0iMyIgeT0iMyIgd2lkdGg9IjU4IiBoZWlnaHQ9IjU4IiByeD0iMTEiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2Y4ZmFmYyIgc3Ryb2tlLW9wYWNpdHk9IjAuMTYiIHN0cm9rZS13aWR0aD0iMS4yIi8+CiAgPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNS42IDUuNikgc2NhbGUoMi4yKSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZjhmYWZjIiBzdHJva2Utd2lkdGg9IjEuNzUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+CiAgICA8cGF0aCBkPSJNNC4yIDEyIEMzLjQgMTIuOCAzIDEzLjggMy4yIDE1IEMzLjYgMTYuNiA1IDE3LjYgNi44IDE4IEw2LjIgMjEuMiBMMTEgMTggSDE2LjYgQzE5IDE4IDIwLjggMTYuMiAyMC44IDE0IEMyMC44IDEzLjIgMjAuNSAxMi41IDIwIDEyIi8+CiAgICA8cGF0aCBkPSJNMTIgMTIuNiBWOS4yIEM4LjUgOS4yIDYuNSA2LjggNi4yIDMuMiBDOS44IDMuMiAxMiA1LjQgMTIgOS4yIEMxMiA1LjQgMTQuMiAzLjIgMTcuOCAzLjIgQzE3LjUgNi44IDE1LjUgOS4yIDEyIDkuMiIgc3Ryb2tlPSIjNjBhNWZhIi8+CiAgPC9nPgo8L3N2Zz4=",
       "author": "牛村木木山",
       "homepage": "https://github.com/oxmumu3/dsh-incidental-learn#readme",
       "repository": {
@@ -282,8 +282,8 @@
       },
       "versions": [
         {
-          "version": "0.2.7",
-          "publishTimestamp": 1797710432,
+          "version": "0.3.0",
+          "publishTimestamp": 1797892865,
           "source": {
             "type": "npm"
           },

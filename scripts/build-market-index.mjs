@@ -27,10 +27,13 @@ const ICONS = Object.freeze({
   <path d="M21 31v15h22V31" fill="none" stroke="#f7f4ec" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
   <circle cx="32" cy="37.5" r="3.5" fill="#d8b989"/>
 </svg>`),
-  learn: svgDataUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Incidental Learn Coach">
-  <rect width="64" height="64" rx="14" fill="#2b2620"/>
-  <path d="M17 22c5-2 10-1 15 2 5-3 10-4 15-2v23c-5-2-10-1-15 2-5-3-10-4-15-2V22Z" fill="none" stroke="#f5efe6" stroke-width="3" stroke-linejoin="round"/>
-  <path d="M32 24v23" stroke="#e5a93b" stroke-width="2.6" stroke-linecap="round"/>
+  learn: svgDataUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="顺带私教">
+  <rect width="64" height="64" rx="14" fill="#142038"/>
+  <rect x="3" y="3" width="58" height="58" rx="11" fill="none" stroke="#f8fafc" stroke-opacity="0.16" stroke-width="1.2"/>
+  <g transform="translate(5.6 5.6) scale(2.2)" fill="none" stroke="#f8fafc" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4.2 12 C3.4 12.8 3 13.8 3.2 15 C3.6 16.6 5 17.6 6.8 18 L6.2 21.2 L11 18 H16.6 C19 18 20.8 16.2 20.8 14 C20.8 13.2 20.5 12.5 20 12"/>
+    <path d="M12 12.6 V9.2 C8.5 9.2 6.5 6.8 6.2 3.2 C9.8 3.2 12 5.4 12 9.2 C12 5.4 14.2 3.2 17.8 3.2 C17.5 6.8 15.5 9.2 12 9.2" stroke="#60a5fa"/>
+  </g>
 </svg>`),
   twin: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJBSSDliIbouqvlt6XkvZzlj7AiPgogIDxyZWN0IHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgcng9IjE0IiBmaWxsPSIjMjQ1OTQ3Ii8+CiAgPHJlY3QgeD0iNiIgeT0iNiIgd2lkdGg9IjUyIiBoZWlnaHQ9IjUyIiByeD0iMTAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2Y2ZjVmMCIgc3Ryb2tlLW9wYWNpdHk9IjAuMjQiIHN0cm9rZS13aWR0aD0iMS41Ii8+CiAgPGNpcmNsZSBjeD0iMjQiIGN5PSIyNiIgcj0iOC41IiBmaWxsPSJub25lIiBzdHJva2U9IiNmNmY1ZjAiIHN0cm9rZS13aWR0aD0iMyIvPgogIDxwYXRoIGQ9Ik0xMy41IDQ3YzAtNi4yIDQuNy0xMC41IDEwLjUtMTAuNVMzNC41IDQwLjggMzQuNSA0NyIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZjZmNWYwIiBzdHJva2Utd2lkdGg9IjMiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgogIDxjaXJjbGUgY3g9IjQzLjUiIGN5PSIyNC41IiByPSI2LjUiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2Q4Yjk4OSIgc3Ryb2tlLXdpZHRoPSIyLjUiLz4KICA8cGF0aCBkPSJNMzYgNDUuNWMuOC00LjggNC03LjggOC03LjggMy42IDAgNi41IDIuNSA3LjUgNi44IiBmaWxsPSJub25lIiBzdHJva2U9IiNkOGI5ODkiIHN0cm9rZS13aWR0aD0iMi41IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPC9zdmc+Cg==',
   memory: svgDataUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Dot Memory Bus">
@@ -207,8 +210,8 @@ export async function buildMarketIndex() {
           zh: '顺带私教',
         },
         description: {
-          en: 'Zero-interruption micro-learning cards at real engineering trade-offs with 10-second quizzes, side-panel coaching, and a local skills notebook.',
-          zh: '在日常协作的关键取舍处顺手生成防刷屏微学习卡，支持 10 秒快测、右侧边聊边测与本机个人技能手账沉淀。',
+          en: '3-second direct-read trade-off cards inside chat, zero-session right-sidebar multi-turn side-chat using the host model, and 10-second blind quick drills in a unified local workbench.',
+          zh: '在日常协作的关键取舍处生成 3 秒直读底牌卡，支持右侧免建会话多轮深聊（直连宿主默认模型、零扰主稿）与集中工作台 10 秒快测，沉淀本机个人技能手账。',
         },
         icon: ICONS.learn,
         author: AUTHOR,
@@ -222,8 +225,8 @@ export async function buildMarketIndex() {
         },
         versions: [
           versionEntry({
-            version: '0.2.7',
-            publishedAt: '2026-12-19T20:00:32.019Z',
+            version: '0.3.0',
+            publishedAt: '2026-12-21T22:41:05.693Z',
             dsh: '>=0.2.2-rc.2 <0.4.0-0',
           }),
         ],
