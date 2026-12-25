@@ -238,8 +238,8 @@ export async function buildMarketIndex() {
           zh: 'AI 分身工作台',
         },
         description: {
-          en: 'Publish any local workspace as an isolated full-blooded DSH AI Twin with /try public scan-to-try lobby, 0.2.3 Feishu/WeCom connectors, personal WeChat iLink QR, inline/mobile approvals, scopePaths isolation, and semantic knowledge graph.',
-          zh: '3 分钟把本地专业工作区发布为满血隔离 AI 分身：支持 /try 公开扫码真体验大厅、0.2.3 官方飞书/企微连接器与个人微信扫码、对话流原位与手机远程拍板、目录级物理隔离及语义知识图谱。',
+          en: 'Publish any local workspace as an isolated full-blooded DSH AI Twin with real distillation candidate rules, visual directory/script scoping, /try public lobby, auto-reconnecting Feishu/WeCom/Slack, multi-contact WeChat iLink, and 0-token knock allowlist.',
+          zh: '把本地专业工作区发布为满血隔离 AI 分身：支持真蒸馏候选规矩出处采纳、目录与只读脚本可视化物理裁剪、/try 公开扫码真体验大厅、飞书/企微/Slack 自愈重连、个人微信多人白名单与敲门一键准入。',
         },
         icon: ICONS.twin,
         author: AUTHOR,
@@ -253,8 +253,8 @@ export async function buildMarketIndex() {
         },
         versions: [
           versionEntry({
-            version: '0.6.9',
-            publishedAt: '2026-12-19T20:00:05.070Z',
+            version: '0.7.0',
+            publishedAt: '2026-12-25T14:33:45.041Z',
             dsh: '>=0.2.2-rc.2 <0.2.3-0 || >=0.2.3-alpha.0 <0.3.0-0 || >=0.3.0-alpha.0 <0.4.0-0',
           }),
         ],
