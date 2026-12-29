@@ -253,9 +253,9 @@ export async function buildMarketIndex() {
         },
         versions: [
           versionEntry({
-            version: '0.7.0',
-            publishedAt: '2026-12-25T14:33:45.041Z',
-            dsh: '>=0.2.2-rc.2 <0.2.3-0 || >=0.2.3-alpha.0 <0.3.0-0 || >=0.3.0-alpha.0 <0.4.0-0',
+            version: '0.7.1',
+            publishedAt: '2026-12-29T22:01:29.858Z',
+            dsh: '>=0.2.2-rc.2 <0.2.3-0 || >=0.2.3-alpha.0 <0.3.0-0 || >=0.3.0-alpha.0 <0.4.0-0 || 0.4.0-rc.1 || 0.4.0-rc.2',
           }),
         ],
       },
