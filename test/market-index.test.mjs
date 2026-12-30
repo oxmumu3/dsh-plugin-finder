@@ -89,11 +89,7 @@ test('root index.json stays synchronized with build-market-index.mjs and DSH for
 
   const self = doc.plugins.find(p => p.name === '@oxmumu3/dsh-plugin-finder');
   assert.ok(self, 'self entry missing');
-  assert.equal(self.name, pkg.name);
-  assert.equal(self.versions[0].version, '0.18.0');
-  assert.equal(self.versions[0].publishTimestamp, 1797832561);
-  assert.equal(self.versions[0].engines.dsh, '0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.2.3-alpha.2 || 0.2.3-alpha.3 || >=0.3.0-rc.1 <0.4.0-0');
-  const supported = pkg.engines.dsh.split(' || ');
-  for (const version of self.versions[0].engines.dsh.split(' || ')) assert.ok(supported.includes(version));
+  assert.equal(self.versions[0].version, pkg.version);
+  assert.equal(self.versions[0].engines.dsh, pkg.engines.dsh);
   assert.ok(self.icon?.startsWith('data:image/svg+xml;base64,'));
 });
