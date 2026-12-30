@@ -38,7 +38,7 @@ test('each curated card explains its use, audience, requirements and evidence bo
     const entry = card(id);
     assert.deepEqual(Object.keys(entry).sort(), [...strings, ...lists, 'hosts', 'install'].sort());
     assert.ok(Array.isArray(entry.hosts) && entry.hosts.length > 0, `${id}.hosts`);
-    assert.ok(entry.hosts.every(host => /^0\.2\.\d+-(?:rc|alpha)\.\d+$/u.test(host)), `${id}.hosts shape`);
+    assert.ok(entry.hosts.every(host => /^0\.(?:2\.\d+-(?:rc|alpha)\.\d+|3\.0-rc\.[45]|4\.0-rc\.[12])$/u.test(host)), `${id}.hosts shape`);
     for (const field of strings) assert.ok(typeof entry[field] === 'string' && entry[field].trim(), `${id}.${field}`);
     for (const field of lists) {
       assert.ok(Array.isArray(entry[field]), `${id}.${field}`);
@@ -50,6 +50,16 @@ test('each curated card explains its use, audience, requirements and evidence bo
     assertUtc(entry.checkedAt);
     assert.match(entry.why, /自研/);
     assert.doesNotMatch(entry.why, /质量认证|官方推荐|唯一|最好/);
+  }
+});
+
+test('each curated installer accepts both verified 0.4 RCs without opting future hosts in', () => {
+  for (const entry of featuredCatalog) {
+    for (const host of ['0.4.0-rc.1', '0.4.0-rc.2']) {
+      assert.ok(entry.hosts.includes(host), entry.id + ' missing ' + host);
+    }
+    assert.ok(!entry.hosts.includes('0.4.0-rc.3'));
+    assert.equal(new Set(entry.hosts).size, entry.hosts.length);
   }
 });
 

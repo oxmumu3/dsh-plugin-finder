@@ -91,6 +91,8 @@ test('a cache ancestor symlink cannot write verified bytes outside its owned hom
 });
 
 for (const fixtureCase of [
+ {id:'agent-twin',mode:'npm',packageName:'@oxmumu3/dsh-agent-twin',hostVersion:'0.4.0-rc.1'},
+ {id:'family-assistant',mode:'npm',packageName:'@oxmumu3/dsh-family-assistant',hostVersion:'0.4.0-rc.2'},
  {id:'dsh-dot',mode:'npm',packageName:'@oxmumu3/dsh-project-companion',hostVersion:'0.2.3-alpha.2'},
  {id:'superagent',mode:'npm',packageName:'@oxmumu3/dsh-superagent',hostVersion:'0.2.3-alpha.2'},
  {id:'incidental-learn',mode:'npm',packageName:'@oxmumu3/dsh-incidental-learn',hostVersion:'0.2.3-alpha.2'},
@@ -146,5 +148,5 @@ test('a pinned host miss is decided before any download and offers no source ret
   const detail = await resolve({ collection: 'featured', entryId: 'dot-harness' });
   assert.equal(fetched, 0);
   assert.equal(detail.candidate, null);
-  assert.equal(detail.unavailableReason, '目录里记的 0.6.0-preview.25 版不支持你现在的 DSH。等作者更新后再装。');
+  assert.equal(detail.unavailableReason, '目录里记的 '+featuredCatalog.find(item=>item.id==='dot-harness').version+' 版不支持你现在的 DSH。等作者更新后再装。');
 });
