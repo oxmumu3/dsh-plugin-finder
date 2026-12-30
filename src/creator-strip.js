@@ -696,19 +696,22 @@ function presetOf(ctx, sessionId) {
 }
 
 /** 在当前会话所在的工作区新建一个创造模式会话，放入交接草稿（不发送），并打开它。 */
-export async function openCreatorContinuation(ctx, sessionId, prompt) {
+export async function openCreatorContinuation(ctx, sessionId, prompt, preset = CREATOR_PRESET) {
   const fail = message => { const error = new Error(message); error.safeForUser = true; return error; };
   const items = ctx.workspaces?.list?.getSnapshot?.()?.items;
   const workspaceId = Array.isArray(items) ? items.find(item => Array.isArray(item?.sessionIds) && item.sessionIds.includes(sessionId))?.workspaceId : undefined;
   if (!workspaceId) throw fail('没找到这个会话所在的工作区，请从左侧新建创造模式会话。');
   if (typeof ctx.sessions?.create !== 'function' || typeof ctx.sessions?.retain !== 'function' || typeof ctx.uiWorkspace?.openSession !== 'function') throw fail('当前 DSH 版本不支持自动开新窗口。');
-  const created = await ctx.sessions.create({ workspaceId, agentPreset: CREATOR_PRESET });
+  const agentPreset = preset === 'ptc' ? 'ptc' : CREATOR_PRESET;
+  const created = await ctx.sessions.create({ workspaceId, agentPreset });
   const nextId = typeof created === 'string' ? created : text(created?.sessionId) || text(created?.id);
   if (!nextId) throw fail('新窗口的创建结果尚未确认，请到左侧会话列表查看。');
-  const reference = ctx.sessions.retain(nextId, { source: 'controllerOperation' });
+  const reference = ctx.sessions.retain(nextId, { source: 'controllerOperation', facets: { conversation: true } });
   try {
     await reference.ready;
     const binding = reference.binding;
+    if (agentPreset === 'ptc' && (presetOf(ctx, nextId) !== agentPreset ||
+        ctx.sessions.binding(nextId) !== binding)) throw fail('新窗口类型还没核实，交接内容未写入。');
     const conversation = binding?.ctx?.get?.('conversation', false);
     const status = typeof conversation?.input?.requestDraftInitialization === 'function'
       ? conversation.input.requestDraftInitialization(binding, { prompt, clearPreviousDraft: false }) : 'unavailable';
@@ -777,7 +780,16 @@ export function createCreatorStrip(React, { ctx, request, openSettings }) {
       return () => { if (typeof stop === 'function') stop(); };
     }, [sessionId]);
 
-    const creator = preset === CREATOR_PRESET;
+    React.useEffect(() => {
+      if (preset !== 'ptc' || !sessionId) return undefined;
+      let live = true;
+      void request('creator-session', { sessionId }).then(value => {
+        if (live && value?.sessionId === sessionId) setData(value);
+      }).catch(() => { if (live) setData(null); });
+      return () => { live = false; };
+    }, [preset, sessionId]);
+    const creator = preset === CREATOR_PRESET || (preset === 'ptc' &&
+      data?.sessionId === sessionId && data.finderCreator === true);
     React.useEffect(() => {
       if (!creator || !sessionId) return undefined;
       let live = true, timer = null, seen = -1;
@@ -836,7 +848,7 @@ export function createCreatorStrip(React, { ctx, request, openSettings }) {
     const progress = creatorProgress(data.steps);
     const openNext = () => {
       setBusy('next'); showNotice('');
-      void openCreatorContinuation(ctx, sessionId, creatorHandoffPrompt(data.steps))
+      void openCreatorContinuation(ctx, sessionId, creatorHandoffPrompt(data.steps), preset)
         .then(result => { if (result.draft !== 'applied') showNotice('新窗口已打开，交接内容没能放进输入框，可以手动说明进展。'); })
         .catch(error => showNotice(error?.safeForUser ? error.message : '没能开新窗口，请从左侧新建创造模式会话。'))
         .finally(() => setBusy(''));

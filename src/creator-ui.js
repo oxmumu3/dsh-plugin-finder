@@ -101,10 +101,10 @@ async function project(ctx, exec, directory) {
   requireUi(await realpath(root)===root,unsafe);
   const manifest=JSON.parse(await readRegular(path.join(root,'package.json'),256000));
   requireUi(typeof manifest?.name==='string' && !!manifest.name && (manifest.dsh?.client || manifest.dsh?.bundle?.patch), '先在插件目录准备含 dsh 声明的 package.json。');
-  return {root, workspace:caller.directory, name:manifest.name};
+  return {root, workspace:caller.directory, name:manifest.name, caller};
 }
 
-async function prepare(ctx,exec,project,args) {
+async function prepare(ctx,exec,project,args,hostVersion) {
   const {root,name,workspace}=project;
   const prefix=args.prefix ?? ('ui-'+hash(name).slice(0,7));
   const plan=uiPlan({...args,prefix});
@@ -131,7 +131,13 @@ async function prepare(ctx,exec,project,args) {
     requireUi(await realpath(root)===root && (!await optionalStat(fileRoot) || await realpath(fileRoot)===fileRoot),unsafe);
     const target=await fs.resolve(file,{cwd:workspace,signal:exec.signal});
     requireUi(fs.processPath(target)===file,unsafe);
-    await fs.writeText(target,body,{kind:'createIfAbsent'},exec.signal,{...policy,mode:'workspace-write',workspaceRoot:root,additionalWritableRoots:[]});
+    const current=await deriveAgentCaller(ctx,exec);
+    requireUi(current.workspaceId===project.caller.workspaceId && current.directory===workspace &&
+      current.directoryKey===project.caller.directoryKey && current.sessionId===project.caller.sessionId,unsafe);
+    // Never retry with another shape. Older SDKs can silently drop a nested guard.
+    const expected={kind:'createIfAbsent'};
+    const guard=hostVersion==='0.4.1-alpha.1' ? {createMode:0o600,expected} : expected;
+    await fs.writeText(target,body,guard,exec.signal,{...policy,mode:'workspace-write',workspaceRoot:root,additionalWritableRoots:[]});
     requireUi(await readRegular(file,512000)===body,'文件写入后发生变化，请核对工程再重试。');
   }
   return {kit,status:'prepared',created:pending.length,slot:plan.slot,flavor:plan.flavor,factories:plan.factories,
@@ -181,10 +187,10 @@ async function scan(root, signal) {
     next:totalFindings?'按文件和行号修复，再检查同一目录。':'静态检查无命中。另测深浅色、窄分屏和实际操作。没有运行的项目标为未验证。'};
 }
 
-export async function runCreatorUi(ctx,exec,args) {
+export async function runCreatorUi(ctx,exec,args,hostVersion) {
   try {
     const p=await project(ctx,exec,args.pluginDirectory);
-    if (args.action==='prepare') return await prepare(ctx,exec,p,args);
+    if (args.action==='prepare') return await prepare(ctx,exec,p,args,hostVersion);
     if (args.action==='check') return await scan(p.root,exec.signal);
     return miss('操作名应为 prepare 或 check。');
   } catch (error) {

@@ -5,6 +5,7 @@
 //   2. 给创造模式会话挂四个工具：读完整经验、准备和检查界面、记入插件经验、记录当前阶段（when 条件按每一步判断）；
 //   3. 保存开关、用户经验和每个会话的阶段记录，供面板和输入框上方的进度条读取。
 // 不改官方创造模式本身，不加审批、不拦截工具；用户可随时在面板或进度条上关闭。
+import {creatorPresetForHost} from './creator-handoff.js';
 import {runCreatorUi, uiSlots, writeHint} from './creator-ui.js';
 import {FinderError} from './contracts.js';
 import {supportsScopedTools, registerScopedTools} from './expert-session.js';
@@ -181,7 +182,7 @@ export function createCreatorAssist({store, presetOf, now = () => new Date(), ne
 }
 
 /** 注册经验提示段与四个创造模式工具；全部只对开启状态下的创造模式会话生效。 */
-export function registerCreatorAssist(ctx, assist, {defineTool} = {}) {
+export function registerCreatorAssist(ctx, assist, {defineTool, hostVersion} = {}) {
   if (typeof defineTool !== 'function' || typeof ctx?.tools?.register !== 'function' || typeof ctx?.systemPrompt?.section !== 'function') throw new TypeError('creator assist host unavailable');
   const disposers = [];
   const release = () => { for (const dispose of disposers.splice(0).reverse()) try { dispose(); } catch { /* 其余注册仍须释放 */ } };
@@ -220,7 +221,7 @@ export function registerCreatorAssist(ctx, assist, {defineTool} = {}) {
         output:text,
         async execute(args,exec) {
           guard(exec);
-          const report=await runCreatorUi(ctx,exec,args);
+          const report=await runCreatorUi(ctx,exec,args,hostVersion);
           guard(exec);
           assist.rememberUi(exec.agent.id,{directory:args.pluginDirectory,hint:report.status==='prepared'?'dsh-ui 源码已备好，接入后调 finder_creator_step 复查。':report.ok?'':'界面检查未通过，请修复后复查。'});
           return JSON.stringify(report);
@@ -265,7 +266,7 @@ export function registerCreatorAssist(ctx, assist, {defineTool} = {}) {
           const state=assist.uiState(id);
           const directory=pluginDirectory ?? state?.directory;
           if (['skeleton','feature','verify'].includes(step.stage) && (state || directory!==undefined)) {
-            const report=await runCreatorUi(ctx,exec,{action:'check',pluginDirectory:directory});
+            const report=await runCreatorUi(ctx,exec,{action:'check',pluginDirectory:directory},hostVersion);
             guard(exec);
             const summary=report.ok ? `界面静态检查通过（${report.filesScanned} 个文件），交互与宿主另验。`
               : report.status==='issues' ? `界面有 ${report.totalFindings} 处待修复，修改后复查。` : '界面尚未完成静态检查。';
@@ -286,11 +287,49 @@ export function registerCreatorAssist(ctx, assist, {defineTool} = {}) {
 }
 
 /** 从 Host 的 preset 注册表读取会话所属的 Agent preset；读不到时返回 null，不猜测。 */
-export function hostPresetReader(ctx) {
+export function hostPresetReader(ctx, {hostVersion, ownsSession} = {}) {
   return agent => {
     let presets;
     try { presets = ctx.get?.('agentPresets', false); } catch { presets = undefined; }
     if (typeof presets?.presetForSession !== 'function' || !agent?.session) return null;
-    return presets.presetForSession(agent.session) ?? null;
+    const preset = presets.presetForSession(agent.session) ?? null;
+    // PTC is also the default chat preset. No shared preset alone grants creator tools.
+    if (preset === 'ptc' && creatorPresetForHost(hostVersion) === preset &&
+        agent.id === agent.session.id && ownsSession?.(agent.id)) return CREATOR_PRESET;
+    return preset;
+  };
+}
+
+// Only Finder's local creation records can scope PTC. Rebuild on history
+// writes, but always recheck the live workspace membership on each use.
+export function creatorOwnership(ctx, hostVersion, readTasks) {
+  let sessions;
+  function owners() {
+    const result = new Map();
+    const add = (task, row, eligible) => {
+      if (!row?.sessionId || row.provenance !== 'local') return;
+      const valid = eligible && row.taskId === task.id && !result.has(row.sessionId);
+      result.set(row.sessionId, valid ? row.workspaceId : null);
+    };
+    for (const task of readTasks()) {
+      for (const row of task.creatorAttempts ?? []) add(task, row,
+        row.purpose === 'creator' && ['applied','preserved'].includes(row.status));
+      for (const row of task.executions ?? []) add(task, row,
+        row.kind === 'create' && ['submitting','submitted'].includes(row.status));
+    }
+    return result;
+  }
+  return {
+    invalidate() { sessions = undefined; },
+    owns(sessionId) {
+      if (creatorPresetForHost(hostVersion) !== 'ptc' || !sessionId) return false;
+      try {
+        const workspaceId = (sessions ??= owners()).get(sessionId);
+        if (!workspaceId) return false;
+        const matches = ctx.workspaceRegistry.list().filter(row =>
+          Array.isArray(row.sessionIds) && row.sessionIds.includes(sessionId));
+        return matches.length === 1 && matches[0].id === workspaceId;
+      } catch { return false; }
+    },
   };
 }

@@ -393,6 +393,7 @@ test('3-beat stageOnly controller flow handles answer, confirm, fast restore, re
     if (url.endsWith('/refine')) return refineResponder(body, init);
     if (url.endsWith('/recommend')) return recommendResponder(body, init);
     if (url.endsWith('/cancel-turn')) return { ok: true, json: async () => cancelTurnPayload };
+    if (url.endsWith('/history')) return { ok: true, json: async () => ({ workflow: openWorkflow, history: [], historyTotal: 1 }) };
     if (url.endsWith('/open')) {
       const targetRev = body.revisionId || openWorkflow.revisionId;
       return { ok: true, json: async () => ({ workflow: { ...openWorkflow, revisionId: targetRev }, history: [], historyTotal: 1 }) };
@@ -531,7 +532,7 @@ test('3-beat stageOnly controller flow handles answer, confirm, fast restore, re
   assert.equal(controller.getSnapshot().transitionKind, 'updated');
   assert.equal(controller.getSnapshot().turnReceipt, null);
 
-  // 5) Late Stop race ({ stopped: false }) auto-resyncs via /open so client never gets stuck on stale revisionId
+  // 5) Late Stop race ({ stopped: false }) reads the active revision via /history so client never gets stuck on stale revisionId
   cancelTurnPayload = { stopped: false };
   openWorkflow = { ...baseWorkflow, revisionId: 'rev-4', revisionNumber: 4, planVersion: 4 };
   let releaseRecommend;
@@ -560,7 +561,8 @@ test('3-beat stageOnly controller flow handles answer, confirm, fast restore, re
   await pendingTurn;
   await new Promise(r => setTimeout(r, 25));
   assert.equal(controller.getSnapshot().revisionId, 'rev-4', 'Late stop ({ stopped: false }) auto-resynced to committed rev-4');
-  assert.match(controller.getSnapshot().notice, /修改在停止前已完成/);
+  assert.ok(calls.at(-1).url.endsWith('/history'));
+  assert.match(controller.getSnapshot().notice, /已同步当前保存的方案/);
 
   controller.close();
 });

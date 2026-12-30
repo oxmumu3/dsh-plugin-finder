@@ -41,7 +41,14 @@ export function createOpportunityClient({getState,publish,fetchRequest=globalThi
  const edit=change=>patch({opportunityDraft:{...draft(),...change},opportunityError:''});
  async function metadata(workspaceId){
   if(!workspaceId)return false;
-  return call('opportunity-context',{workspaceId},value=>patch({opportunityFiles:choices(value.files).filter(f=>typeof f?.path==='string'),opportunityFilesTruncated:value.truncated===true}));
+  return call('opportunity-context',{workspaceId},value=>{
+   const selected=draft();
+   if(selected.workspaceId!==workspaceId||value.workspaceId!==workspaceId)return;
+   const changed=selected.paths.length&&selected.directoryKey!==value.directoryKey;
+   patch({opportunityDraft:{...selected,directoryKey:value.directoryKey,paths:changed?[]:selected.paths},
+    opportunityFiles:choices(value.files).filter(f=>typeof f?.path==='string'),opportunityFilesTruncated:value.truncated===true,
+    ...(changed?{opportunityError:'工作区目录已变，请重新选择要用的文件。'}:{})});
+  });
  }
  const methods={
   async refreshOpportunityStatus(){
@@ -68,11 +75,11 @@ export function createOpportunityClient({getState,publish,fetchRequest=globalThi
   },
   async openOpportunitySettings(){
    const state=getState(),consent=state.opportunity?.consent||{};
-   patch({opportunityEditing:true,opportunityError:'',opportunityDraft:{historyTaskIds:[...choices(consent.historyTaskIds)],workspaceId:consent.workspace?.workspaceId||state.workspaceId||'',paths:[...choices(consent.workspace?.paths)]},opportunityFiles:[]});
+   patch({opportunityEditing:true,opportunityError:'',opportunityDraft:{historyTaskIds:[...choices(consent.historyTaskIds)],workspaceId:consent.workspace?.workspaceId||state.workspaceId||'',paths:[...choices(consent.workspace?.paths)],directoryKey:consent.workspace?.directoryKey},opportunityFiles:[]});
    return metadata(draft().workspaceId);
   },
   closeOpportunitySettings(){if(pending?.path==='opportunity-context')abort();patch({opportunityEditing:false});},
-  async setOpportunityWorkspace(workspaceId){if(pending)abort();edit({workspaceId:string(workspaceId,200),paths:[]});patch({opportunityFiles:[]});return metadata(workspaceId);},
+  async setOpportunityWorkspace(workspaceId){if(pending)abort();edit({workspaceId:string(workspaceId,200),paths:[],directoryKey:undefined});patch({opportunityFiles:[]});return metadata(workspaceId);},
   setOpportunityHistoryTask(taskId,selected){
    if(!choices(getState().opportunity?.historyChoices).some(c=>c.taskId===taskId))return;
    const ids=new Set(draft().historyTaskIds);selected?ids.add(taskId):ids.delete(taskId);
@@ -91,7 +98,7 @@ export function createOpportunityClient({getState,publish,fetchRequest=globalThi
    const scope=draft(),historyTaskIds=scope.historyTaskIds||[],paths=scope.paths||[];
    if(!historyTaskIds.length&&!paths.length){patch({opportunityError:'先选一份方案或材料，模型才知道参考什么。'});return false;}
    if(paths.length&&!scope.workspaceId){patch({opportunityError:'请先选择材料所属的工作区。'});return false;}
-   const ok=await call('opportunity-grant',{enabled:true,historyTaskIds,...(paths.length?{workspace:{workspaceId:scope.workspaceId,paths}}:{})},value=>{rememberStop(false);apply(value.opportunity);patch({opportunityEditing:false,opportunityAdoption:null});onReveal();});
+   const ok=await call('opportunity-grant',{enabled:true,historyTaskIds,...(paths.length?{workspace:{workspaceId:scope.workspaceId,paths,directoryKey:scope.directoryKey}}:{})},value=>{rememberStop(false);apply(value.opportunity);patch({opportunityEditing:false,opportunityAdoption:null});onReveal();});
    return ok?methods.discoverOpportunities():false;
   },
   async discoverOpportunities(force=false){

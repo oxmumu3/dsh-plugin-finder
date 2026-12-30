@@ -463,3 +463,22 @@ test('unknown retirement shapes never enter a ready preparation or change its ne
     const result=await h.service.activate({requestId:found.requestId},caller,authorized);assert.equal(result.status,'ready');assert.equal(result.preparation.retirement,undefined);assert.equal(result.nextAction,'continue_original_task');assert.ok(!h.rows.get(found.requestId).serialized.includes('private detail'));
   }
 });
+
+test('request cannot reuse approval across a changed directory revision even at the same path',async()=>{
+  const h=harness(),owner={...caller,directoryKey:'a'.repeat(64)};
+  const {requestId}=await find(h,input,owner);
+  const again=h.factory();
+  for(const next of [caller,{...owner,directoryKey:'b'.repeat(64)}]){
+    await assert.rejects(again.activate({requestId},next,authorized),{code:'AGENT_REQUEST_UNAVAILABLE'});
+  }
+  assert.equal(h.installs,0);
+  assert.equal((await again.activate({requestId},owner,authorized)).status,'ready');
+  assert.equal(h.installs,1);
+});
+
+test('approval cannot cross a directory change while the installation claim is saved',async()=>{
+  const h=harness(),{requestId}=await find(h);
+  const rejected=await h.service.activate({requestId},caller,{...authorized,verifyCaller:async()=>{throw fail('AGENT_CALLER_INVALID');}});
+  assert.equal(rejected.status,'blocked');
+  assert.equal(h.installs,0);
+});

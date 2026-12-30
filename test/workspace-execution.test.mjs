@@ -452,3 +452,95 @@ test('closing the view while installation completes never sends a late task',asy
  f.options.prepareExecution=async row=>{await gate.promise;return{ready:true,attempt:{...f.attempt,...row,status:'created'}};};f.options.onHandle=h=>{early=h;};
  const run=executeInWorkspace(f.ctx,f.options);await tick();early.dispose();gate.resolve();await run;assert.equal(f.calls.prompt.length,0);assert.equal(f.calls.claims.length,0);
 });
+
+for (const stage of ['onReference', 'prepareExecution', 'claimSubmission']) {
+  test('lost workspace membership during ' + stage + ' blocks the pending send', async t => {
+    const f = fixture();
+    const prepare = f.options.prepareExecution;
+    let prepared = 0;
+    f.options.prepareExecution = (...args) => { prepared++; return prepare(...args); };
+    const enter = f.options[stage];
+    f.options[stage] = async (...args) => {
+      const result = await enter(...args);
+      f.workspace.set({ phase: 'ready', items: [{ workspaceId: 'ws', title: 'Current', sessionIds: ['main'] }] });
+      return result;
+    };
+    const h = await executeInWorkspace(f.ctx, f.options);
+    t.after(() => h.dispose());
+    const observed = [prepared, f.calls.claims.length, f.calls.prompt.length];
+    t.diagnostic(JSON.stringify({ stage, observed, phase: h.getSnapshot().phase }));
+    assert.deepEqual(observed, [stage === 'onReference' ? 0 : 1, stage === 'claimSubmission' ? 1 : 0, 0]);
+    assert.equal(h.getSnapshot().phase, 'blocked');
+    if (stage === 'claimSubmission') assert.equal(f.calls.records.at(-1).status, 'failed');
+  });
+}
+
+test('reordering with membership intact still uses the exact approved target', async t => {
+  const f = fixture();
+  f.options.onReference = async () => {
+    f.workspace.set({ phase: 'ready', items: [
+      { workspaceId: 'another', title: 'Current', sessionIds: [] },
+      { workspaceId: 'ws', title: 'Current', sessionIds: ['exec'] },
+    ] });
+  };
+  const h = await executeInWorkspace(f.ctx, f.options);
+  t.after(() => h.dispose());
+  assert.equal(f.calls.prompt.length, 1);
+  assert.equal(f.calls.claims[0].workspaceId, 'ws');
+});
+
+for (const stage of ['onReference','prepareExecution','claimSubmission']) {
+  test('same workspace and session with changed directories during '+stage+' cannot submit',async t=>{
+    const f=fixture();
+    const main='/example/first';
+    const view={workspaceId:'ws',title:'Current',sessionIds:['main','exec'],defaultEnvironmentId:'env',path:main};
+    f.workspace.set({phase:'ready',items:[view]});
+    const env={environmentId:'env',updatedAt:'first',resources:[{kind:'dir',path:main}]};
+    f.ctx.workspaces.environments={getSnapshot:()=>[env]};
+    let installs=0;
+    const prepare=f.options.prepareExecution;
+    f.options.prepareExecution=(...args)=>{installs++;return prepare(...args);};
+    const enter=f.options[stage];
+    f.options[stage]=async(...args)=>{
+      const result=await enter(...args);
+      env.resources.push({kind:'dir',path:'/example/second'});
+      return result;
+    };
+    const h=await executeInWorkspace(f.ctx,f.options);
+    t.after(()=>h.dispose());
+    const observed=[installs,f.calls.claims.length,f.calls.prompt.length];
+    t.diagnostic(JSON.stringify({stage,observed,phase:h.getSnapshot().phase}));
+    assert.deepEqual(observed,[stage==='onReference'?0:1,stage==='claimSubmission'?1:0,0]);
+    assert.equal(h.getSnapshot().phase,'blocked');
+  });
+}
+
+test('ambiguous current directories block session creation, a new explicit single target succeeds',async t=>{
+  const f=fixture();
+  const ws={workspaceId:'ws',title:'Notes',sessionIds:['main','exec'],defaultEnvironmentId:'e',path:'/sample/a'};
+  const env={environmentId:'e',updatedAt:'one',resources:[{kind:'dir',path:ws.path},{kind:'dir',path:'/sample/b'}]};
+  f.workspace.set({phase:'ready',items:[ws]});
+  f.ctx.workspaces.environments={getSnapshot:()=>[env]};
+  const rejected=await executeInWorkspace(f.ctx,f.options);
+  t.after(()=>rejected.dispose());
+  assert.equal(rejected.getSnapshot().phase,'blocked');
+  assert.equal(f.calls.create.length+f.calls.claims.length+f.calls.prompt.length,0);
+  env.resources=[env.resources[0]];
+  const fresh=await executeInWorkspace(f.ctx,{...f.options,attempt:{...f.attempt,attemptId:'another-attempt'}});
+  t.after(()=>fresh.dispose());
+  assert.equal(f.calls.create.length,1);
+  assert.equal(f.calls.prompt.length,1);
+});
+
+for (const [hostVersion, expected] of [['0.3.0-rc.4','cordis'],['0.4.0-rc.1','cordis'],['0.4.0-rc.2','cordis'],['0.4.1-alpha.1','ptc']]) {
+  test(hostVersion+' binds creation execution to its exact preset, keeps standard usage and blocks mismatches',async()=>{
+    for(const [kind,actual] of [['create',expected],['create','standard'],['use','standard']]){
+      const f=fixture({hostVersion});f.attempt.kind=kind;
+      f.binding.session.projections.faceOf=key=>key==='inbox'?f.inbox:observable(actual);
+      const handle=await executeInWorkspace(f.ctx,f.options);
+      assert.equal(f.calls.create[0].agentPreset,kind==='use'?'standard':expected);
+      assert.equal(f.calls.prompt.length,kind==='create'&&actual!==expected?0:1);
+      handle.dispose();
+    }
+  });
+}

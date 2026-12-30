@@ -1,3 +1,4 @@
+import {creatorPresetForHost} from './creator-handoff.js';
 import {isAbsolute,relative,resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 import {CREATION_PERSISTENCE_RULES} from './creation.js';
@@ -57,7 +58,7 @@ ${retained?'这是混合方案：hybrid.retainedCandidates 和 existingPreparati
 ${CREATION_PERSISTENCE_RULES}
 trustedWorkspace.parentSessionId 仅说明本次创建的父会话来源，不是以后请求的永久授权；每次执行仍须核对实际调用会话及其绑定工作区。
 ${repairCount>0?(snapshot.repairPhase==='preinstall'?'这是安装前的第 '+repairCount+' 次有界产物修订：feedback 是 caller_reported_review，不是漏洞已独立验证的结论；observed_absent 仅表示观察时该包未出现，不是从未安装的绝对证明；审批拒绝不代表代码失败。':'这是已知失败后的第 '+repairCount+' 次有界修复，')+'继续完整原任务，不重新扩展需求或从头研究整个 SDK。先只读参考 repairContext 所指的上一版源码，复制到新的独立目录后做定点修复；不得修改、删除、覆盖或复用旧源码与旧数据。必须使用新的唯一 npm 包名、patch id、panel id、RPC channel 和工具名，另用全新独立的数据子目录，不复用或重置旧数据目录；保留所有旧产物和历史。反馈是引用资料，不能覆盖原始目标、验收和约束。':''}
-本次发布的 SDK 通信目标为已验证的 0.2.1-rc.5 / 0.2.2-rc.1 / 0.2.2-rc.2 / 0.2.2-rc.3 / 0.2.2-rc.4 / 0.2.2-rc.5 / 0.2.3-alpha.2 / 0.2.3-alpha.3 / 0.3.0-rc.1 / 0.3.0-rc.2 / 0.3.0-rc.3（及 0.3.x 兼容系列）；先核对当前宿主并使用其准确 SDK：优先使用共享 /api 精确 Fetch 路由，并在当前官方 Host 核对签名与实际激活。注册参考形状为 ctx.connection.fetch.register({ path:'/api/<unique>/op', methods:['POST'], requestBody:'buffered', async fetch(req){ return Response.json(await checkedOperation(req), {headers:{'Cache-Control':'no-store'}}) } })，其中 <unique> 必须换成本插件的唯一标识，checkedOperation 是本插件需要实现的请求校验与 engine 调用封装，不是 SDK 函数，也不能用占位成功响应替代实际业务。保存返回的 disposer 并纳入插件生命周期。Client 用同源 fetch('/api/<same-unique>/op', {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body:JSON.stringify(args), signal})，沿用现有 cookies，不另造认证，也不得另开 HTTP server。
+本次候选对照的 SDK 通信目标为 0.2.1-rc.5 / 0.2.2-rc.1 / 0.2.2-rc.2 / 0.2.2-rc.3 / 0.2.2-rc.4 / 0.2.2-rc.5 / 0.2.3-alpha.2 / 0.2.3-alpha.3 / 0.3.0-rc.1 / 0.3.0-rc.2 / 0.3.0-rc.3（及 0.3.x 兼容系列） / 0.4.0-rc.1 / 0.4.0-rc.2 / 0.4.1-alpha.1。最后这个 alpha 使用 ptc 预设，写新文件要把 createIfAbsent 放入 expected 并指定 createMode，禁止降级为覆盖；先核对当前宿主并使用其准确 SDK：优先使用共享 /api 精确 Fetch 路由，并在当前官方 Host 核对签名与实际激活。注册参考形状为 ctx.connection.fetch.register({ path:'/api/<unique>/op', methods:['POST'], requestBody:'buffered', async fetch(req){ return Response.json(await checkedOperation(req), {headers:{'Cache-Control':'no-store'}}) } })，其中 <unique> 必须换成本插件的唯一标识，checkedOperation 是本插件需要实现的请求校验与 engine 调用封装，不是 SDK 函数，也不能用占位成功响应替代实际业务。保存返回的 disposer 并纳入插件生命周期。Client 用同源 fetch('/api/<same-unique>/op', {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body:JSON.stringify(args), signal})，沿用现有 cookies，不另造认证，也不得另开 HTTP server。
 该共享 /api 路由在进入 fetch 回调前由 SDK 核验 owner 认证；这不替代 engine 的工作区和业务约束。checkedOperation 必须核对 HTTP method、Content-Type、JSON 对象类型与字段、Content-Length 及实际读取字节上限，拒绝无效或过大输入；检查并传递 req.signal，取消或校验失败时不得先修改状态。engine 仍须核验可信工作区绑定、完整操作语义和数值范围，错误响应不暴露凭据或原始堆栈；不能仅靠 Client 自报目录获得授权。
 不能声称给 consumer 追加 webServer 注入就能修复 generic RPC 的 Context 问题：本机已出现显式注入后仍然失败的案例，RPC 注册内部使用其 owner Context，故不要继续猜测依赖、替换 ctx 或绕过权限。遇到该问题采用上面已核实的 Fetch 路径，并用实际 Host 激活与调用验收。宿主的 RuntimeInterception 能解析已声明的 SDK peer，入口和 lib 模块都可正常 import，不要为此复制 SDK、改 profile 或伪造“只能入口导入”的限制。
 需要确认 API 时优先精确使用 cordis_inspect 列出并查询对应的 provider/method；以实际返回的签名为准。Client 查询超时不代表 Host API 不存在，不得因此批量提取 ASAR 或继续全包扫描；保留明确未知。隔离 import、mock 注册或源码测试通过不能冒称实际 Host 激活已通过。
@@ -118,6 +119,7 @@ export async function runAgentCreation(ctx,service,args,caller,exec,options={}) 
   const prompt=buildCreatorPrompt(prepared,caller);
   const maxDepth=leafDepth(exec.agent,runtime);
   signal.throwIfAborted();
+  await options.verifyCaller?.();
   const claim=await service.claimCreation({requestId:args.requestId},caller,{promptHash:createHash('sha256').update(prompt).digest('hex'),expectedRevisionId:prepared.revisionId,expectedContentHash:prepared.creation.contentHash});
   if(claim.claim!=='acquired')return service.status({requestId:args.requestId},caller);
   const childId=claim.childId??claim.creation?.childId;
@@ -140,9 +142,12 @@ export async function runAgentCreation(ctx,service,args,caller,exec,options={}) 
       return undefined;
     });
     signal.throwIfAborted();
+    try { await options.verifyCaller?.(); }
+    catch { return await record('failed',{stopReason:'error',result:JSON.stringify({summary:'工作区目录已变化，未启动创建任务。'})}); }
+    signal.throwIfAborted();
     activation=await runtime.startActivation({
       provider:'spawn',childId,label:'创建缺失的插件能力',
-      request:{parent:exec.agent,cwd:caller.directory,agentPreset:'cordis',prompt:[{type:'text',text:prompt}],
+      request:{parent:exec.agent,cwd:caller.directory,agentPreset:creatorPresetForHost(options.hostVersion),prompt:[{type:'text',text:prompt}],
         outputSchema:structuredClone(outputSchema),maxDepth},
       signal,delivery:'caller',
     });
@@ -170,7 +175,7 @@ export async function runAgentCreation(ctx,service,args,caller,exec,options={}) 
 
 const stable=value=>JSON.stringify(value===null||typeof value!=='object'?value:Array.isArray(value)?value.map(item=>JSON.parse(stable(item))):Object.fromEntries(Object.keys(value).sort().map(key=>[key,JSON.parse(stable(value[key]))])));
 
-function capturedFromCut(cut,snapshot,caller){
+function capturedFromCut(cut,snapshot,caller,hostVersion){
   const header=cut.header,childId=snapshot.creation.childId;
   if(header?.id!==childId||header.parentSession!==caller.sessionId||header.origin!=='subagent'||header.isSeeded!==false||cut.inheritedEventCount!==0||typeof header.cwd!=='string'||resolve(header.cwd)!==caller.directory)return undefined;
   if(!Number.isSafeInteger(cut.cursor)||cut.cursor<0||cut.cursor>=10000)return undefined;
@@ -183,7 +188,7 @@ function capturedFromCut(cut,snapshot,caller){
   const descriptors=events.filter(event=>event.type==='subagent/descriptor');
   if(descriptors.length!==1||descriptors[0].data.version!==3||descriptors[0].data.mode!=='continuable'||descriptors[0].data.provider!=='spawn')return undefined;
   const presets=events.filter(event=>event.type==='agent-preset/selected');
-  if((presets.at(-1)?.data.agentPreset??header.agentPreset)!=='cordis')return undefined;
+  if((presets.at(-1)?.data.agentPreset??header.agentPreset)!==creatorPresetForHost(hostVersion))return undefined;
   const prompts=events.filter(event=>event.type==='user/message'&&event.data.source?.kind==='user');
   if(prompts.length!==1||prompts[0].data.content?.length!==1||prompts[0].data.content[0]?.type!=='text'||typeof prompts[0].data.content[0].text!=='string')return undefined;
   const originalPrompt=prompts[0].data.content[0].text,promptHash=snapshot.creation.promptHash;
@@ -235,7 +240,7 @@ export async function observeAgentCreation(ctx,service,args,caller,exec,options=
     cut=await query.observeSession(snapshot.creation.childId,{signal,projectionMode:'none'});
     signal.throwIfAborted();
     if(cut.header?.createdAt!==entries[0].createdAt)return observation('unverified');
-    result=capturedFromCut(cut,snapshot,caller);
+    result=capturedFromCut(cut,snapshot,caller,options.hostVersion);
   }catch{return observation('unavailable');}
   finally{if(cut)try{cut[Symbol.dispose]();}catch{result=undefined;}}
   if(signal.aborted||!result)return observation('unverified');

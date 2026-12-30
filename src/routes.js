@@ -16,7 +16,12 @@ export function registerFinderRoutes(ctx,service){
   const cancelTurn=({turnId})=>{
     if(!validTurn(turnId))throw new FinderError('INVALID_INPUT');
     const owner=running.get(turnId);
-    if(owner){owner.abort();return{stopped:true};}
+    if(owner){
+      owner.abort();
+      // A pointer write already in progress cannot be undone. Drain it before read-back.
+      if(owner.openDone)return owner.openDone.promise;
+      return{stopped:true};
+    }
     const prior=recent.get(turnId);
     if(prior&&prior.until>Date.now())return{stopped:prior.stopped};
     // Stop can arrive first. Never let a delayed request start in that case.
@@ -44,7 +49,7 @@ export function registerFinderRoutes(ctx,service){
         :endpoint==='execution-prepare'?'准备现成插件与工作区环境'
         :'';
       const tracked=Boolean(progressPhase);
-      const cancellable=tracked||['refine','creation-update','execution-claim'].includes(endpoint);
+      const cancellable=tracked||['refine','creation-update','execution-claim','open'].includes(endpoint);
       const turnId=cancellable?request.headers.get('X-Finder-Turn'):null;
       let owner,signal=request.signal;
       if(turnId!==null){
@@ -52,13 +57,17 @@ export function registerFinderRoutes(ctx,service){
         if(running.has(turnId)||recent.get(turnId)?.until>Date.now())
           return reply({error:{code:'MODEL_ABORTED',message:'这次请求已停止或结束。'}},409);
         owner=new AbortController();
+        if(endpoint==='open')owner.openDone=Promise.withResolvers();
         running.set(turnId,owner);
         signal=AbortSignal.any([request.signal,owner.signal]);
       }
       const progressId=tracked?beginProgress(progressPhase):0;
       let outcome='done';
       try{return reply(await action({...body,signal}));}catch(error){outcome=signal?.aborted?'stopped':'failed';const safe=error instanceof FinderError?error:new FinderError('MODEL_REQUEST_FAILED');return reply({error:{code:safe.code,message:safe.message,...(safe.details?{details:safe.details}:{})}},safe.status);}finally{
-        if(owner){running.delete(turnId);remember(turnId,signal.aborted);}
+        if(owner){
+          const stopped=owner.openDone?outcome==='stopped':signal.aborted;
+          running.delete(turnId);remember(turnId,stopped);owner.openDone?.resolve({stopped});
+        }
         if(tracked)endProgress(progressId,outcome);
       }
     }});disposers.push(off);

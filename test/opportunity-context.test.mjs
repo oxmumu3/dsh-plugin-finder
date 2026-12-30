@@ -120,3 +120,155 @@ test('metadata work is bounded even when a directory contains only excluded file
   assert.deepEqual(result.files, []);
   assert.equal(result.truncated, true);
 });
+
+import { withOpportunityApi } from '../src/opportunity-api.js';
+import { createOpportunityClient } from '../src/opportunity-client.js';
+
+async function pair(t, legacy = false) {
+  const { entity, root } = await fixture(t);
+  const a = path.join(root, 'a'), b = path.join(root, 'b');
+  for (const [folder, content] of [[a, 'original material'], [b, 'other material']]) {
+    await fs.mkdir(folder);
+    await fs.writeFile(path.join(folder, 'brief.md'), content);
+  }
+  const workspaceId = entity.id, env = { id: 'env', updatedAt: 'one' };
+  const set = (...paths) => { env.resources = paths.map(path => ({ kind: 'dir', path })); };
+  set(a);
+  if (legacy) entity.path = a;
+  else { delete entity.path; entity.defaultEnvironmentId = env.id; }
+  const registry = { get: id => id === workspaceId ? entity : undefined };
+  if (!legacy) registry.environments = { get: id => id === env.id ? env : undefined, mainDirectory: () => env.resources[0]?.path };
+  const read = createOpportunityContextReader({ get: () => registry });
+  const calls = [], actions = [];
+  let saved;
+  const store = { read: async () => structuredClone(saved), write: async data => { saved = structuredClone(data); } };
+  const model = { call: async ({data}) => {
+    calls.push(data);
+    return { text: JSON.stringify({ opportunities: [{title:'整理简报', observation:'材料里有简报', expectedResult:'一份摘要', suggestedRequest:'整理材料', evidenceIds:[data.items[0].id]}], emptyReason:'' }) };
+  } };
+  const workflow = {taskId:'task',revisionId:'revision'};
+  const open = () => withOpportunityApi({
+    async analyze(){actions.push('analyze');return {workflow};}, async recommend(){return {workflow};},
+    async executionClaim(){actions.push('install');}, async creatorClaim(){actions.push('create');}, close(){},
+  }, {store,model,readWorkspaceContext:read});
+  const select = async api => {
+    const {directoryKey} = await api.opportunityContext({workspaceId});
+    return {enabled:true,workspace:{workspaceId,paths:['brief.md'],...(directoryKey ? {directoryKey} : {})}};
+  };
+  return { a,b,entity,env,registry,workspaceId,read,set,open,select,calls,actions,stored:()=>saved };
+}
+
+test('a saved selection cannot follow a reused workspace ID to a same-name file on restart', async t => {
+  const f = await pair(t,true), api=f.open();
+  await api.opportunityGrant(await f.select(api));
+  api.close();
+  f.entity.path=f.b;
+  const next=f.open();
+  await assert.rejects(next.opportunityDiscover({}),code('CONTEXT_UNAVAILABLE'));
+  assert.equal(f.calls.length,0);
+});
+
+test('environment metadata, grant and resumed discovery pin the directory independently of title and ID', async t => {
+  const f = await pair(t), api=f.open(), selected=await f.select(api);
+  assert.match(selected.workspace.directoryKey,/^[a-f0-9]{64}$/);
+  f.set(f.b);
+  await assert.rejects(api.opportunityGrant(selected),code('CONTEXT_UNAVAILABLE'));
+  f.set(f.a);
+  await api.opportunityGrant(selected);
+  const [idea]=(await api.opportunityDiscover({})).opportunity.opportunities;
+  assert.equal(f.calls.length,1);
+  assert.equal(f.calls[0].items[0].text,'original material');
+  assert.ok(!JSON.stringify(f.calls).includes(f.a));
+  assert.ok(!JSON.stringify(f.calls).includes(selected.workspace.directoryKey));
+  api.close();
+  const next=f.open();
+  assert.equal((await next.opportunityDiscover({})).opportunity.opportunities[0].id,idea.id);
+  f.set(f.a,f.b);
+  await assert.rejects(next.opportunityAdopt({workspaceId:f.workspaceId,opportunityId:idea.id}),code('CONTEXT_UNAVAILABLE'));
+  assert.deepEqual(f.actions,[]);
+  for (const paths of [[f.b,f.a],[f.b],[],[f.a,f.a]]) {
+    f.set(...paths);
+    await assert.rejects(next.opportunityDiscover({force:true}),code('CONTEXT_UNAVAILABLE'));
+  }
+  f.set(f.a);f.env.updatedAt='restored';
+  await assert.rejects(next.opportunityDiscover({force:true}),code('CONTEXT_UNAVAILABLE'));
+  assert.equal(f.calls.length,1);
+  f.set(f.b);
+  await next.opportunityGrant(await f.select(next));
+  await next.opportunityDiscover({});
+  assert.equal(f.calls[1].items[0].text,'other material');
+});
+
+test('partial environments never fall back to the web view path or first resource', async t => {
+  const f=await pair(t);
+  f.entity.path=f.a;
+  for(const paths of [[f.a,f.b],[f.b,f.a],[],['relative']]) {
+    f.set(...paths);
+    await assert.rejects(f.read.metadata({workspaceId:f.workspaceId}),code('CONTEXT_UNAVAILABLE'));
+  }
+  f.set(f.a);
+  f.registry.environments.mainDirectory=()=>f.b;
+  await assert.rejects(f.read.metadata({workspaceId:f.workspaceId}),code('CONTEXT_UNAVAILABLE'));
+  delete f.registry.environments.get;
+  await assert.rejects(f.read.metadata({workspaceId:f.workspaceId}),code('CONTEXT_UNAVAILABLE'));
+});
+
+test('an adopted file scope cannot follow the same workspace to another directory',async t=>{
+  const f=await pair(t),api=f.open();
+  await api.opportunityGrant(await f.select(api));
+  const [idea]=(await api.opportunityDiscover({})).opportunity.opportunities;
+  const result=await api.opportunityAdopt({workspaceId:f.workspaceId,opportunityId:idea.id});
+  api.close();
+  f.set(f.b);
+  const next=f.open(),target={...result.workflow,workspaceId:f.workspaceId};
+  await assert.rejects(next.executionClaim(target),code('CONTEXT_UNAVAILABLE'));
+  await assert.rejects(next.creatorClaim(target),code('CONTEXT_UNAVAILABLE'));
+  assert.deepEqual(f.actions,['analyze']);
+});
+
+test('settings clear old checked paths on root change and carry only the new selection into grant',async t=>{
+  const f=await pair(t,true),api=f.open();
+  const settings={workspaceId:f.workspaceId,...await api.opportunityGrant(await f.select(api))};
+  f.entity.path=f.b;
+  const client=createOpportunityClient({getState:()=>settings,publish:patch=>Object.assign(settings,patch),
+    fetchRequest:async(url,{body})=>Response.json(await api[{'opportunity-context':'opportunityContext','opportunity-grant':'opportunityGrant','opportunity-discover':'opportunityDiscover'}[url.split('/').at(-1)]](JSON.parse(body)))});
+  await client.methods.openOpportunitySettings();
+  assert.deepEqual(settings.opportunityDraft.paths,[]);
+  assert.equal(await client.methods.saveOpportunityScope(),false);
+  client.methods.toggleOpportunityFile('brief.md');
+  assert.equal(await client.methods.saveOpportunityScope(),true);
+  assert.equal(f.calls[0].items[0].text,'other material');
+  assert.equal(f.stored().consent.workspace.directoryKey,(await f.select(api)).workspace.directoryKey);
+});
+
+test('a migrated grant with no directory proof never adopts the current environment implicitly',async t=>{
+  const f=await pair(t),api=f.open();
+  await api.opportunityGrant(await f.select(api));
+  api.close();
+  delete f.stored().consent.workspace.directoryKey;
+  f.set(f.b);
+  const restart=f.open();
+  await assert.rejects(restart.opportunityDiscover({}),code('CONTEXT_UNAVAILABLE'));
+  assert.equal(f.calls.length,0);
+  await restart.opportunityGrant(await f.select(restart));
+  await restart.opportunityDiscover({});
+  assert.equal(f.calls[0].items[0].text,'other material');
+});
+
+test('physical replacement at the same path and environment changes inside a read invalidate selection',async t=>{
+  const f=await pair(t),api=f.open(),selected=await f.select(api);
+  await api.opportunityGrant(selected);
+  await fs.rename(f.a,f.a+'-saved');
+  await fs.mkdir(f.a);
+  await fs.writeFile(path.join(f.a,'brief.md'),'replacement');
+  await assert.rejects(api.opportunityDiscover({}),code('CONTEXT_UNAVAILABLE'));
+  assert.equal(f.calls.length,0);
+  const fresh=await f.select(api);
+  assert.notEqual(fresh.workspace.directoryKey,selected.workspace.directoryKey);
+  let reads=0;
+  f.registry.environments.get=()=>{
+    if(++reads===2)f.set(f.b);
+    return f.env;
+  };
+  await assert.rejects(f.read(fresh.workspace),code('CONTEXT_UNAVAILABLE'));
+});

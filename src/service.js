@@ -82,25 +82,70 @@ function readStringList(value, maxItems = 12, maxEach = 350) {
   return value.map(item => text(item, maxEach, 'MODEL_INVALID_OUTPUT')).filter(Boolean);
 }
 
-function readPlanTurn(raw) {
+// Only cross-check explicit version references. Never pick a plan from prose.
+function matchesVersionRequest(note, target) {
+  const input = note.normalize('NFKC');
+  // Multiple alternatives are not authority to choose the first one.
+  const labels = [...input.matchAll(/第\s*(\d+|[一二三四五六七八九十]+)\s*版|#\s*(\d+)|上一版/gu)];
+  for (let i = 1; i < labels.length; i++) {
+    const prior = labels[i - 1];
+    const between = input.slice(prior.index + prior[0].length, labels[i].index).trim();
+    if (/^(?:还是|或(?:者)?|和|与|、|\/)$/.test(between)) return false;
+  }
+  const [match] = labels;
+  if (!match || !/^(?:请\s*)?(?:恢复到?|回到|退回|切回|切换到|确认(?:使用)?|(?:还是|就)?用|按|选)?$/u.test(input.slice(0, match.index).trim())) return true;
+  const version = match[1] ?? match[2];
+  if (version == null) return target?.isDirectParent === true;
+  if (/^\d+$/.test(version)) return target?.planVersion === Number(version);
+  if (!/^(?:[一二三四五六七八九]|[一二三四五六七八九]?十[一二三四五六七八九]?)$/u.test(version)) return false;
+  const digits = '零一二三四五六七八九';
+  const [tens, ones] = version.split('十');
+  const number = ones === undefined ? digits.indexOf(tens) : 10 * digits.indexOf(tens || '一') + digits.indexOf(ones || '零');
+  return target?.planVersion === number;
+}
+
+// Only the visible, usable plans of this task can be restore targets. A saved
+// revision id and a display number must agree, even for imported identifiers.
+function restorePlan(turn, catalog, note) {
+  const references = [];
+  if (turn.targetRevisionId != null) references.push([turn.targetRevisionId, true]);
+  if (turn.targetPlanVersion != null) references.push([turn.targetPlanVersion, false]);
+  if (!references.length) return null;
+  let target = null;
+  for (const [raw, allowId] of references) {
+    if (typeof raw !== 'string' && !Number.isSafeInteger(raw)) return null;
+    const key = String(raw).trim();
+    const label = /^(?:(?:planVersion\s*:?\s*|[v#]\s*)?(\d+)|第\s*(\d+)\s*版)$/iu.exec(key);
+    const version = label ? Number(label[1] ?? label[2]) : null;
+    const matches = catalog.filter(row => (allowId && row.revisionId === key) || row.planVersion === version);
+    if (matches.length !== 1 || (target && target !== matches[0])) return null;
+    target = matches[0];
+  }
+  return matchesVersionRequest(note, target) ? target : null;
+}
+
+function readPlanTurn(raw, catalog, note) {
   const turn = jsonObject(raw);
   if (!['answer', 'clarify', 'revise', 'restore', 'confirm'].includes(turn.action)) fail('MODEL_INVALID_OUTPUT');
   if (['answer', 'clarify', 'confirm'].includes(turn.action) && turn.intent != null) fail('MODEL_INVALID_OUTPUT');
   if (turn.action === 'revise' && turn.intent == null) fail('MODEL_INVALID_OUTPUT');
   const allowEmptyReply = turn.action === 'revise' || turn.action === 'restore';
   const reply = text(turn.reply ?? (turn.action === 'confirm' ? '好的，请核对要使用的插件与执行工作区。' : ''), 1200, 'MODEL_INVALID_OUTPUT', allowEmptyReply);
-  const rawTarget = turn.action === 'restore'
-    ? (typeof turn.targetRevisionId === 'string' && turn.targetRevisionId.trim()
-      ? turn.targetRevisionId
-      : Number.isInteger(turn.targetPlanVersion) || typeof turn.targetPlanVersion === 'string'
-        ? String(turn.targetPlanVersion)
-        : null)
-    : null;
-  const targetRevisionId = rawTarget ? text(rawTarget, 200, 'MODEL_INVALID_OUTPUT') : null;
+  const target = turn.action === 'restore' ? restorePlan(turn, catalog, note) : null;
+  if (turn.action === 'confirm') {
+    const current = catalog.find(row => row.isCurrent);
+    const named = turn.targetRevisionId != null || turn.targetPlanVersion != null;
+    if (!matchesVersionRequest(note, current) || (named && restorePlan(turn, catalog, note) !== current)) {
+      return { action: 'clarify', reply: '没能确认要使用哪一版。请先在卡片上选好版本，再确认执行。' };
+    }
+  }
+  if (turn.action === 'restore' && !target) {
+    return { action: 'clarify', reply: '没能确定要恢复哪一版，当前方案已保留。请在方案卡上选择版本，或补充说明。' };
+  }
   return {
     action: turn.action,
     reply,
-    targetRevisionId,
+    target,
     intent: turn.intent != null ? jsonObject(turn.intent) : null,
     droppedConstraints: readStringList(turn.droppedConstraints, 24, 350),
     excludedPackages: readStringList(turn.excludedPackages, 8, 214),
@@ -439,6 +484,15 @@ export function createFinderService(options={}){
     if(pendingExpertRevision(expert,adoption))fail('STALE_WORKFLOW');
     return expert;
   };
+  // The renderer supplies a projected revision, never a filesystem root.
+  // During recovery use only the host-derived fingerprint saved with the claim.
+  const selectedDirectory=input=>options.workspaceBinding?.({
+    workspaceId:input.workspaceId,signal:input.signal,environment:input.environment??null,
+    directoryKey:input.directoryKey,
+  });
+  const verifyDirectory=(attempt,signal)=>options.workspaceBinding?.({
+    workspaceId:attempt.workspaceId,signal,directoryKey:attempt.directoryKey??null,
+  });
   const checkExecutionScope=(base,kind)=>{
     checkExpert(base);
     if((kind==='create'||base.revision.workflow.plan?.pluginIds?.length)&&extractEligibility(base.revision.workflow.intent.constraints).nativeOnly)fail('STALE_WORKFLOW');
@@ -517,9 +571,12 @@ export function createFinderService(options={}){
       const selected=await history.append({stage:'understand',request:base?.task.originalRequest??text(request),intent,candidates:[],model:result.model,...(localOnly||opportunityOrigin?{localOnly:true}:{}),...(opportunityOrigin?{opportunityOrigin}:{}),...(selection?{communityEntryId:selection}:{}),...(result.analysisWarning?{analysisWarning:result.analysisWarning}:{})},base,{signal});
       return response(selected,{...result,intent});
     }),
-    recommend:({intent:raw,taskId,revisionId,feedbackText,excludedPackages=[],signal}={})=>run(async context=>{
+    recommend:({intent:raw,taskId,revisionId,expectedRevisionId,feedbackText,excludedPackages=[],signal}={})=>run(async context=>{
       const cleanFeedback=feedbackText!==undefined&&feedbackText!==null?text(feedbackText,1500):undefined;
+      // A branch's parent can differ from the card on which the user typed.
+      // Check the latter under the same write queue before accepting the edit.
       const allowBranch=Boolean(cleanFeedback);
+      if(allowBranch&&expectedRevisionId!==undefined)await liveContext({taskId,revisionId:expectedRevisionId,signal});
       let base=await liveContext({taskId,revisionId,signal},allowBranch);
       const parsedRaw=parseIntent(raw);
       const intent=cleanFeedback?parsedRaw:preserveConstraints(parsedRaw,base);
@@ -651,15 +708,17 @@ export function createFinderService(options={}){
         base=await liveContext({taskId,revisionId,signal});
         if(inline&&checkTurn()!==returning)fail('STALE_WORKFLOW');
         try{
-          turn=inline?readPlanTurn(result.text):null;
+          turn=inline?readPlanTurn(result.text,revisionCatalog,note):null;
           if(turn?.action==='restore'){
-            const versionHint=turn.targetRevisionId?Number(turn.targetRevisionId.replace(/^(?:planVersion[:\s]*|[vV]|第)\s*|(?:\s*版)$/giu,'').trim()):NaN;
-            const byId=turn.targetRevisionId?validPlanCatalog.find(item=>item.revisionId===turn.targetRevisionId):null;
-            const byVersion=!byId&&Number.isInteger(versionHint)&&versionHint>0?validPlanCatalog.find(item=>item.planVersion===versionHint):null;
-            let matchedId=byId?.revisionId??byVersion?.revisionId??parentPlanRev?.id??null;
-            if(matchedId===base.revision.id&&turn.intent==null&&parentPlanRev?.id)matchedId=parentPlanRev.id;
-            restoreTarget=matchedId?base.task.revisions.find(r=>r.id===matchedId)??null:null;
+            restoreTarget=base.task.revisions.find(r=>r.id===turn.target.revisionId);
             if(!restoreTarget)fail('MODEL_INVALID_OUTPUT');
+            if(!turn.intent){
+              const workflow=restoreTarget.workflow;
+              const blocked=turn.excludedPackages.length||extractPluginExclusions(note,workflow).length||
+                (workflow.plan.pluginIds.length&&extractEligibility([note]).nativeOnly);
+              if(blocked)turn={action:'clarify',reply:'旧方案还没按你的新限制调整，暂未切换。请保留限制并说明想改成什么。'};
+              else if(restoreTarget.id===base.revision.id)turn={action:'answer',reply:'当前已经是第 '+turn.target.planVersion+' 版方案，未切换或执行。'};
+            }
           }
           if(!turn||turn.action==='revise'||(turn.action==='restore'&&turn.intent!=null)){
             parsed=parseAnalyzedIntent(turn?turn.intent:result.text,source);
@@ -692,7 +751,7 @@ export function createFinderService(options={}){
         return{taskId,revisionId,action:finalAction==='confirm'?'answer':finalAction,...(finalAction==='confirm'?{confirmRequested:true}:{}),reply:turn.reply};
       }
       if(turn?.action==='restore'&&restoreTarget){
-        const targetMeta=validPlanCatalog.find(item=>item.revisionId===restoreTarget.id);
+        const targetMeta=turn.target;
         const targetBase={task:base.task,revision:restoreTarget};
         const excluded=[...new Set([...turn.excludedPackages,...extractPluginExclusions(note,restoreTarget.workflow)])];
         let deltaIntent=null;
@@ -714,7 +773,7 @@ export function createFinderService(options={}){
         }
         if(!deltaIntent){
           const opened=await history.open({taskId,revisionId:restoreTarget.id});
-          const restoreReply=turn.reply||`已回到第 ${targetMeta?.planVersion??restoreTarget.number} 版方案：「${restoreTarget.workflow.plan?.title??restoreTarget.workflow.intent.goal}」。`;
+          const restoreReply='本次切换未发起执行。';
           return response(opened,{
             taskId,
             revisionId:restoreTarget.id,
@@ -887,7 +946,9 @@ export function createFinderService(options={}){
     }),
     creatorClaim:(input={})=>run(async()=>{
       const scoped=await liveContext(input);requireOpportunityWorkspace(scoped.revision.workflow,input.workspaceId);
-      const base=await exactContext(input);const selected=await history.claimCreator(base,input);return response(selected,{claim:selected.claim,attempt:selected.attempt});
+      const base=await exactContext(input);
+      const directoryKey=await selectedDirectory(input);
+      const selected=await history.claimCreator(base,{...input,directoryKey});return response(selected,{claim:selected.claim,attempt:selected.attempt});
     }),
     creatorRecord:(input={})=>run(async()=>{
       const selected=await history.recordCreator(input);
@@ -916,7 +977,8 @@ export function createFinderService(options={}){
       }
       const current=await liveContext(input);
       if(!existingAttempt)checkExecutionScope(current,input.kind);
-      const selected=await history.claimExecution(current,{kind:input.kind,workspaceId:input.workspaceId,prompt:existingAttempt?.prompt??executionPrompt(current,input.kind,trustedRuntime)});
+      const directoryKey=await selectedDirectory(input);
+      const selected=await history.claimExecution(current,{directoryKey,kind:input.kind,workspaceId:input.workspaceId,prompt:existingAttempt?.prompt??executionPrompt(current,input.kind,trustedRuntime)});
       return response(selected,{claim:selected.claim,attempt:selected.attempt});
     }),
     async executionPrepare(input={}){
@@ -927,6 +989,7 @@ export function createFinderService(options={}){
         return history.executionContext(input);
       });
       if(base.attempt.status!=='created')return response(undefined,{ready:false,attempt:base.attempt});
+      await verifyDirectory(base.attempt,input.signal);
       const candidates=executionCandidates(base.revision.workflow,base.attempt.kind);
       if(!candidates.length)return response(undefined,{ready:true,attempt:base.attempt});
       let operations=preparationOperations.get(historyStore);if(!operations){operations=new Map();preparationOperations.set(historyStore,operations);}
@@ -942,6 +1005,7 @@ export function createFinderService(options={}){
         });
         if(typeof options.preparePlugins!=='function')fail('PLUGIN_INSTALL_UNAVAILABLE');
         checkExecutionScope(base,base.attempt.kind);
+        await verifyDirectory(prepared.attempt,input.signal);
         let result;
         try{recordProgress({phase:'准备现成插件与工作区环境',text:`正在核对并准备现成插件（共 ${candidates.length} 个）…`});}catch{}
         try{
@@ -962,9 +1026,12 @@ export function createFinderService(options={}){
       try{return await operation;}finally{if(operations.get(base.attempt.attemptId)===operation)operations.delete(base.attempt.attemptId);}
     },
     executionSubmitClaim:(input={})=>run(async()=>{
-      if(options.readExpert){
+      if(options.readExpert||options.workspaceBinding){
         const found=await history.executionContext(input);
-        if(found.attempt.status==='created')checkExecutionScope(found,found.attempt.kind);
+        if(found.attempt.status==='created'){
+          checkExecutionScope(found,found.attempt.kind);
+          await verifyDirectory(found.attempt,input.signal);
+        }
       }
       const selected=await history.claimExecutionSubmit(input);
       // Resuming an exact saved attempt must not reactivate its source task.

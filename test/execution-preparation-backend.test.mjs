@@ -21,16 +21,16 @@ test('a qualified Git candidate receipt validates against its manifest package i
  const npm={candidates:[{id,install:{type:'npm',spec:'reading-tool@1.0.0',version:'1.0.0',packageName:'not-the-npm-spec'}}],plan:{pluginIds:[id]}};
  assert.equal(validatePreparation({...value,plugins:[receipt({candidateId:id})]},npm,'use').plugins[0].packageName,'reading-tool');
 });
-function fixture({persist,preparePlugins,native=false}={}){
+function fixture({persist,preparePlugins,native=false,workspaceBinding}={}){
  const data=persist??{rows:new Map(),pointer:{activeTaskId:null,activeRevisionId:null},failWrite:false};
  data.store??={read:async id=>copy(data.rows.get(id)),write:async row=>{if(data.failWrite)throw Error('PRIVATE_STORAGE');data.rows.set(row.id,copy(row));},list:async()=>copy([...data.rows.values()]),readPointer:async()=>copy(data.pointer),writePointer:async value=>{data.pointer=copy(value);}};
- const service=createFinderService({historyStore:data.store,hostVersion:'0.2.1-rc.2',preparePlugins,
+ const service=createFinderService({historyStore:data.store,workspaceBinding,hostVersion:'0.2.1-rc.2',preparePlugins,
   discovery:{search:async()=>({candidates:[candidate],sources:[{id:'test',status:'live'}],searchedAt:'2026-10-24T00:00:00Z'})},
   model:{status:()=>({configured:true}),call:async args=>({text:JSON.stringify(args.system.includes('仅允许 {"kind"')?(native?{...plan,kind:'native',pluginIds:[],steps:plan.steps.map(step=>({...step,owner:'dsh',sourceCapability:null}))}:plan):intent)})}});
  return{data,service};
 }
 const row=a=>Object.fromEntries(['attemptId','requestId','taskId','revisionId','kind','workspaceId','sessionId'].map(k=>[k,a[k]]));
-async function created(f){const a=await f.service.analyze({request:'整理阅读材料'}),p=await f.service.recommend({taskId:a.workflow.taskId,revisionId:a.workflow.revisionId,intent});const c=await f.service.executionClaim({taskId:p.workflow.taskId,revisionId:p.workflow.revisionId,kind:'use',workspaceId:'ws'});return(await f.service.executionRecord({...row(c.attempt),status:'created',sessionId:'session-a'})).attempt;}
+async function created(f,extra={}){const a=await f.service.analyze({request:'整理阅读材料'}),p=await f.service.recommend({taskId:a.workflow.taskId,revisionId:a.workflow.revisionId,intent});const c=await f.service.executionClaim({taskId:p.workflow.taskId,revisionId:p.workflow.revisionId,kind:'use',workspaceId:'ws',...extra});return(await f.service.executionRecord({...row(c.attempt),status:'created',sessionId:'session-a'})).attempt;}
 test('use submission cannot bypass durable preparation through claim or record',async()=>{
  const f=fixture(),a=await created(f);
  await assert.rejects(f.service.executionSubmitClaim(row(a)),e=>e.code==='EXECUTION_PLUGINS_NOT_READY');
@@ -105,4 +105,51 @@ test('cancelled follower of shared preparation cannot receive a ready grant',asy
  const f=fixture({preparePlugins:async()=>{started();await wait;return{status:'ready',plugins:[receipt()]};}}),a=await created(f);
  const leader=f.service.executionPrepare(row(a));await start;const abort=new AbortController();const follower=f.service.executionPrepare({...row(a),signal:abort.signal});await new Promise(r=>setImmediate(r));abort.abort();release();
  await assert.rejects(follower,e=>e.code==='MODEL_ABORTED');assert.equal((await leader).ready,true);
+});
+
+import { createOpportunityContextReader } from '../src/opportunity-context.js';
+import { mkdtemp, mkdir, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+test('a resumed execution rechecks the original directory before installation and submission',async t=>{
+  const root=await realpath(await mkdtemp(join(tmpdir(),'finder-target-')));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const second=join(root,'second');
+  await mkdir(second);
+  const env={id:'env',resources:[{kind:'dir',path:root}],updatedAt:'same'};
+  const registry={get:id=>({id,defaultEnvironmentId:env.id}),environments:{get:()=>env,mainDirectory:()=>env.resources[0].path}};
+  let installs=0;
+  const options={
+    workspaceBinding:createOpportunityContextReader({get:()=>registry}).binding,
+    preparePlugins:async()=>{installs++;return {status:'ready',plugins:[receipt()]};},
+  };
+  const target={environment:[env.id,env.updatedAt]};
+  const f=fixture(options);
+  const attempt=await created(f,target);
+  const restart=()=>fixture({...options,persist:f.data}).service;
+  const stopped={code:'CONTEXT_UNAVAILABLE'};
+  for(const paths of [[root,second],[second,root],[second]]){
+    env.resources=paths.map(path=>({kind:'dir',path}));
+    await assert.rejects(restart().executionPrepare(row(attempt)),stopped);
+    await assert.rejects(restart().executionClaim({...row(attempt),...target}),stopped);
+  }
+  assert.equal(installs,0);
+  env.resources=[{kind:'dir',path:root}];
+  assert.equal((await restart().executionPrepare(row(attempt))).ready,true);
+  assert.equal(installs,1);
+  env.updatedAt='changed';
+  await assert.rejects(restart().executionSubmitClaim(row(attempt)),stopped);
+  assert.equal((await restart().bootstrap()).workflow.executions[0].status,'created');
+  env.updatedAt='same';
+  assert.equal((await restart().executionSubmitClaim(row(attempt))).claim,'acquired');
+  assert.equal(installs,1);
+});
+
+test('a projected main directory does not authorize a multiple-directory execution',async()=>{
+  const env={id:'env',updatedAt:'one',resources:[{kind:'dir',path:'/first'},{kind:'dir',path:'/second'}]};
+  const registry={get:id=>({id,defaultEnvironmentId:env.id}),environments:{get:()=>env,mainDirectory:()=>'/first'}};
+  const f=fixture({workspaceBinding:createOpportunityContextReader({get:()=>registry}).binding});
+  await assert.rejects(created(f,{environment:['env','one']}),{code:'CONTEXT_UNAVAILABLE'});
+  assert.equal((await f.service.bootstrap()).workflow.executions.length,0);
 });

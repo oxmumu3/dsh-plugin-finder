@@ -1,4 +1,7 @@
-export const supportsCreatorHost = version => typeof version === 'string' && (['0.2.1-rc.5', '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5'].includes(version) || /^0\.2\.3(?:-(?:alpha|rc)\.\d+)?$/u.test(version) || /^0\.3\.\d+(?:-rc\.\d+)?$/u.test(version));
+// 0.4.1-alpha.1 maps the former cordis id to a hidden legacy preset.
+// Use the shipped PTC toolset explicitly and verify the committed selection.
+export const creatorPresetForHost = version => version === '0.4.1-alpha.1' ? 'ptc' : 'cordis';
+export const supportsCreatorHost = version => typeof version === 'string' && (['0.2.1-rc.5', '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5', '0.4.0-rc.1', '0.4.0-rc.2', '0.4.1-alpha.1'].includes(version) || /^0\.2\.3(?:-(?:alpha|rc)\.\d+)?$/u.test(version) || /^0\.3\.\d+(?:-rc\.\d+)?$/u.test(version));
 const localAttempts = new WeakMap();
 const identity = value => typeof value === 'string' && value.trim() ? value : undefined;
 const stopped = Symbol('cancelled');
@@ -90,7 +93,7 @@ export async function prepareCreatorDraft(ctx, options = {}) {
   };
 
   let createResult;
-  try { createResult = ctx.sessions.create({ workspaceId, agentPreset: 'cordis' }); }
+  try { createResult = ctx.sessions.create({ workspaceId, agentPreset: creatorPresetForHost(hostVersion) }); }
   catch (error) { createResult = Promise.reject(error); }
   const completion = Promise.resolve(createResult).then(sessionId =>
     identity(sessionId) ? { status: 'created', sessionId } : { status: 'indeterminate', reason: 'missing-session-id' },
@@ -114,7 +117,7 @@ export async function prepareCreatorDraft(ctx, options = {}) {
 
   let reference;
   try {
-    reference = ctx.sessions.retain(sessionId, { source: 'controllerOperation', ...(signal ? { signal } : {}) });
+    reference = ctx.sessions.retain(sessionId, { source: 'controllerOperation', facets: { conversation: true }, ...(signal ? { signal } : {}) });
     const ready = await waitFor(reference.ready, signal);
     if (ready === stopped || !current()) return finish(cancelled({ sessionId, completion }));
     const binding = reference.binding;
@@ -127,7 +130,7 @@ export async function prepareCreatorDraft(ctx, options = {}) {
     };
     if (!exactBinding()) return finish(await saveResult({ status: 'blocked', reason: 'binding-changed' }));
     const preset = binding.session?.projections?.faceOf?.('agentPreset')?.getSnapshot?.();
-    if (preset !== 'cordis') return finish(await saveResult({ status: 'blocked', reason: 'preset-mismatch' }));
+    if (preset !== creatorPresetForHost(hostVersion)) return finish(await saveResult({ status: 'blocked', reason: 'preset-mismatch' }));
     const workspaces = ctx.workspaces.list.getSnapshot();
     const workspace = workspaces?.items?.find(item => item.workspaceId === workspaceId);
     if (workspaces?.phase !== 'ready' || !Array.isArray(workspace?.sessionIds) || !workspace.sessionIds.includes(sessionId)) {

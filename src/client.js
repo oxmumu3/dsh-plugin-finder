@@ -2,7 +2,7 @@ import React from 'react';
 import {parseStoredPlan} from './contracts.js';
 import { createOpportunityClient } from './opportunity-client.js';
 import { prepareCreatorDraft, supportsCreatorHost } from './creator-handoff.js';
-import { executeInWorkspace, inferWorkspace } from './workspace-execution.js';
+import { checkExecutionDirectory, executeInWorkspace, inferWorkspace, workspaceTarget } from './workspace-execution.js';
 import { expertUserMessage, pendingExpertRevision, pendingExpertMessage } from './expert-session.js';
 import { changedInstallation, hybridReason, prefersExisting } from './execution-preparation.js';
 import { executionInteractionSource, watchExecutionConversation } from './execution-conversation-view.js';
@@ -147,6 +147,27 @@ export async function prepareSessionDraft(ctx, workspaceId, prompt, signal, stil
   } finally { reference.release(); }
 }
 
+// The registry permits distinct folders with the same display title.
+// Only decorate the local view. Keep the canonical path out of task data.
+function workspaceLabels(items) {
+  const count = values => {
+    const tally = new Map();
+    for (const value of values) tally.set(value, (tally.get(value) || 0) + 1);
+    return tally;
+  };
+  const titles = count(items.map(w => w.title.trim()));
+  const labels = items.map(w => {
+    if (titles.get(w.title.trim()) === 1) return w.title;
+    const suffix = text(w.path).split(/[\\/]/).filter(Boolean).slice(-2).join('/');
+    return suffix ? w.title.trim() + ' · ' + suffix : w.title.trim();
+  });
+  const copies = count(labels);
+  return items.map((w, i) => {
+    const title = copies.get(labels[i]) > 1 ? labels[i] + ' · ' + w.workspaceId : labels[i];
+    return title === w.title ? w : { ...w, title };
+  });
+}
+
 /** Framework-independent controller, owned for exactly one plugin lifetime. */
 export function createFinderController(ctx, options = {}) {
   const fetchRequest = options.fetch ?? globalThis.fetch;
@@ -204,31 +225,44 @@ export function createFinderController(ctx, options = {}) {
     try { return ctx.workspaces?.list?.getSnapshot(); } catch { return undefined; }
   };
   let chosenWorkspace = null;
+  // A local claim may survive a restart before the execution session exists.
+  // Restore only its destination on this revision, never its right to submit.
+  const pendingTarget = snapshot => {
+    const attempts = snapshot.executions.filter(a => a?.provenance === 'local' &&
+      a.taskId === snapshot.taskId && a.revisionId === snapshot.revisionId);
+    if (!attempts.some(a => a.status === 'claimed' && !a.sessionId)) return null;
+    return attempts.length === 1 ? attempts[0].workspaceId : '';
+  };
   const syncWorkspaces = () => {
     const value = workspaceSnapshot();
-    const items = Array.isArray(value?.items) ? value.items.filter(item => typeof item?.workspaceId === 'string' && typeof item?.title === 'string') : [];
+    const items = workspaceLabels(Array.isArray(value?.items) ? value.items.filter(item => typeof item?.workspaceId === 'string' && typeof item?.title === 'string') : []);
     const inferred = inferWorkspace(ctx, state.workspaceId);
-    const explicit = chosenWorkspace?.taskId && chosenWorkspace.taskId === state.taskId ? chosenWorkspace.workspaceId : null;
+    const explicit = chosenWorkspace?.taskId && chosenWorkspace.taskId === state.taskId
+      ? (chosenWorkspace.key && chosenWorkspace.key === workspaceTarget(ctx, chosenWorkspace.workspaceId)?.key ? chosenWorkspace.workspaceId : '')
+      : pendingTarget(state);
     const workspaceId = explicit !== null ? (items.some(item => item.workspaceId === explicit) ? explicit : '') : inferred?.workspaceId || (inferred?.reason === 'pending' && items.some(item => item.workspaceId === state.workspaceId) ? state.workspaceId : '');
     const labelWorkspaceId = state.execution && executionSource?.taskId === state.taskId && executionSource?.revisionId === state.revisionId ? executionSource.workspaceId : workspaceId;
     const executionWorkspaceLabel = items.find(item => item.workspaceId === labelWorkspaceId)?.title || '';
     publish({ workspaces: items, workspacePhase: value?.phase === 'ready' ? 'ready' : 'pending', workspaceId, executionWorkspaceLabel, preservedTarget: state.preservedTarget?.workspaceId === workspaceId ? state.preservedTarget : null });
   };
   syncWorkspaces();
-  let stopWorkspaces;
+  let stopWorkspaces, stopEnvironments;
   let stopSessions;
   try { stopSessions = ctx.sessions?.list?.subscribe(syncWorkspaces); } catch { /* no inferred navigation fallback */ }
   try { stopWorkspaces = ctx.workspaces?.list?.subscribe(syncWorkspaces); } catch { /* no guessed fallback source */ }
 
+  try { stopEnvironments = ctx.workspaces?.environments?.subscribe(syncWorkspaces); } catch { /* optional on older hosts */ }
   const run = async (kind, path, body, applyValue) => {
     if (closed || operation) return false;
     const id = ++sequence;
     const controller = new AbortController();
-    const turnId = ['analyze', 'refine', 'recommend', 'creation-start', 'creation-update', 'creation-refine'].includes(kind) && globalThis.crypto?.getRandomValues
+    const switching = kind === 'open' && state.view === 'find' && body.taskId === state.taskId &&
+      state.planRevisions.some(rev => rev.revisionId === body.revisionId);
+    const turnId = (switching || ['analyze', 'refine', 'recommend', 'creation-start', 'creation-update', 'creation-refine'].includes(kind)) && globalThis.crypto?.getRandomValues
       ? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
       : '';
     const isActionTurn = ['creation-start', 'creation-update'].includes(kind);
-    operation = { id, controller, kind, turnId };
+    operation = { id, controller, kind, turnId, switching };
     if (turnId) controller.signal.addEventListener('abort', async () => {
       const userStop = controller.signal.reason === 'cancelled';
       if (!userStop && controller.signal.reason !== 'timeout') return;
@@ -247,15 +281,33 @@ export function createFinderController(ctx, options = {}) {
           lateCommitted = payload?.stopped === false;
         }
       } catch { /* Do not claim a remote cancellation without an acknowledgement. */ }
+      if (switching && userStop && !closed && sequence === token) {
+        // A buffered open can finish its pointer write before Stop reaches the Host.
+        // Read only; never replay open or copy the outgoing revision's draft.
+        operation = null;
+        await run('open-sync', 'history', {}, value => {
+          const w = value?.workflow;
+          if (!validSavedWorkflow(w) || w.taskId !== body.taskId || ![state.revisionId, body.revisionId].includes(w.revisionId))
+            throw handoffFailure('未确认切换后的版本，请重新打开方案核对。');
+          const moved = w.revisionId !== state.revisionId;
+          if (moved) applyValue(value);
+          publish({ notice: !stopped && !lateCommitted ? '停止请求未确认，请重新打开方案核对版本。'
+            : moved ? '切换已保存，已显示对应版本。' : '已停止切换，仍保留原方案。' });
+        });
+        return;
+      }
       if (userStop && !closed && sequence === token && state.notice === '正在停止…') {
         if (!isActionTurn && !stopped && lateCommitted && state.taskId && !operation) {
           const preservedDraft = state.followupText;
-          const synced = await run('open', 'open', { taskId: state.taskId }, value => {
+          // A finished request may have selected an older card or answered a
+          // question. Read the pointer, never move it to the latest revision.
+          const synced = await run('history', 'history', {}, value => {
             if (!validSavedWorkflow(value?.workflow) || value.workflow.taskId !== state.taskId) throw handoffFailure('结果同步未确认');
             applyEnvelope(value, {
-              view: 'find', stayOnPlanCard: true, transitionKind: 'updated',
-              notice: '修改在停止前已完成，已同步到最新方案；如需退回可点「撤回这次修改」。',
-              ...(preservedDraft.trim() ? { followupText: preservedDraft } : {}),
+              view: 'find', stayOnPlanCard: true,
+              notice: '已同步当前保存的方案，请核对卡片和保留的输入。',
+              ...(!readFollowup(state.taskId, value.workflow.revisionId).followupText.trim() && preservedDraft.trim()
+                ? { followupText: preservedDraft } : {}),
             });
           });
           if (synced) return;
@@ -268,7 +320,7 @@ export function createFinderController(ctx, options = {}) {
       }
     }, { once: true });
     publish({ busy: kind, error: '', lastErrorCode: '', lastErrorDetails: null, notice: '', telemetryWarning: '' });
-    const timer = setTimeout(() => controller.abort('timeout'), ['recommend', 'creation-start', 'creation-update', 'creation-refine', 'opportunity-adopt'].includes(kind) ? 300000 : 125000);
+    const timer = setTimeout(() => controller.abort('timeout'), kind === 'open-sync' ? 8000 : ['recommend', 'creation-start', 'creation-update', 'creation-refine', 'opportunity-adopt'].includes(kind) ? 300000 : 125000);
     timer?.unref?.();
     try {
       const response = await fetchRequest(endpoint + path, {
@@ -580,11 +632,23 @@ export function createFinderController(ctx, options = {}) {
   const saveFollowup = (value, taskId = state.taskId, revisionId = state.revisionId) => {
     const key = followupKey(taskId, revisionId);
     if (!key) return;
-    followupCache.set(key, value);
+    // Only fall back to a local copy when persistence failed. Other windows
+    // can change a saved draft while this one waits for a reply.
     let followupWarning = '';
-    try { if (!draftStorage?.setItem) throw new Error('unavailable'); draftStorage.setItem(key, value); }
-    catch { followupWarning = '调整内容仍保留在当前窗口，暂时无法保存到本机。'; }
+    try {
+      if (!draftStorage?.setItem) throw new Error('unavailable');
+      draftStorage.setItem(key, value);
+      followupCache.delete(key);
+    } catch {
+      followupCache.set(key, value);
+      followupWarning = '调整内容仍保留在当前窗口，暂时无法保存到本机。';
+    }
     if (taskId === state.taskId && revisionId === state.revisionId) publish({ followupText: value, followupWarning });
+  };
+  const clearSentDraft = (note, { taskId, revisionId }) => {
+    const saved = readFollowup(taskId, revisionId);
+    if (saved.followupText.trim() === note) saveFollowup('', taskId, revisionId);
+    else if (taskId === state.taskId && revisionId === state.revisionId && !saved.followupWarning) publish(saved);
   };
   const homeInputKey = 'dsh.plugin-finder.home-input.v2';
   try {
@@ -713,6 +777,8 @@ export function createFinderController(ctx, options = {}) {
       executions: Array.isArray(workflow.executions) ? workflow.executions : [],
       planChange: workflow.planChange ?? null, reviewedProposal: workflow.reviewedProposal ?? null,
       expertAdoption: workflow.expertAdoption ?? null,
+      // Do not carry an interrupted claim into another version via inferWorkspace.
+      ...(changed && pendingTarget(state) !== null ? { workspaceId: '' } : {}),
       ...(changed ? { execution: null, executionReference: null, scopeChange: '', transitionKind: '', transitionMeta: null, turnReceipt: null, lastFailedAction: '' } : {}),
       creation: workflow.creation ?? null, creationForm: editor ?? creationForm(workflow.creation), creationDirty: !!editor, localOnly: workflow.localOnly === true, creatorAttempts: workflow.creatorAttempts ?? [], creatorHandoff: workflow.creatorHandoff ?? null,
       origin: workflow.origin ?? null, modelLabel: text(workflow.model?.label) || state.modelLabel,
@@ -813,8 +879,18 @@ export function createFinderController(ctx, options = {}) {
     if (closed || operation || executionStarting || !state.taskId || !state.revisionId) return false;
     if (kind === 'use' && (!state.plan || ['gap', 'hybrid'].includes(state.plan.kind))) return false;
     if ((!resumeAttempt || continueCreated) && expertPending()) return false;
-    if (!resumeAttempt && (state.followupPending || state.followupText.trim())) {
-      publish({ error: '还有未提交的补充。请先发送或清空，再使用当前方案。' });
+    // A created session has not yet submitted the task. Keep its draft
+    // editable instead of hiding it behind the execution record on reopen.
+    const savedDraft = readFollowup(state.taskId, state.revisionId);
+    const draft = state.followupText.trim() ? state.followupText : savedDraft.followupText;
+    if ((!resumeAttempt || resumeAttempt.status === 'created') && (state.followupPending || draft.trim())) {
+      if (continueCreated) {
+        executionSource = null;
+        executionHandle?.dispose();
+        executionHandle = null;
+        publish({ execution: null, executionReference: null });
+      }
+      publish({ followupText: draft, error: '还有未提交的补充。请先发送或清空，再使用当前方案。' });
       return false;
     }
     const expectedWorkspace = state.workspaceId;
@@ -824,8 +900,13 @@ export function createFinderController(ctx, options = {}) {
     }
     const workspaceId = resumeAttempt?.workspaceId || state.workspaceId;
     if (!workspaceId || !workspaceSnapshot()?.items?.some(item => item.workspaceId === workspaceId)) { publish({ error: resumeAttempt ? '原任务工作区暂时无法读取，执行记录仍保留。' : '请选择这次任务使用的工作区。' }); return false; }
+    const environmentHost = ['0.4.0-rc.1', '0.4.0-rc.2', '0.4.1-alpha.1'].includes(state.bootstrap?.hostVersion);
     if (!supportsCreatorHost(state.bootstrap?.hostVersion) || (typeof ctx.uiSession?.pendingInteractions?.getSnapshot !== 'function' && typeof ctx.uiSession?.sessionStatus?.getSnapshot !== 'function')) {
       publish({ error: '当前宿主缺少本页执行所需接口，请升级到支持的 Harness 版本。' }); return false;
+    }
+    const target = workspaceTarget(ctx, workspaceId);
+    if (!target && (!resumeAttempt || continueCreated)) {
+      publish({ error: '无法确定唯一的任务目录，请选择只有一个目录的工作区。' }); return false;
     }
     executionStarting = true;
     executionHandle?.dispose(); executionHandle = null;
@@ -843,7 +924,19 @@ export function createFinderController(ctx, options = {}) {
     });
     const current = () => !closed && executionSource === source && state.taskId === source.taskId && state.revisionId === source.revisionId;
     try {
-      const claim = resumeAttempt ? { claim: 'existing', attempt: resumeAttempt } : await executionPost('execution-claim', source, controller.signal);
+      // Only check on an explicit request to start or continue. Merely opening
+      // history must never create, prepare or acquire permission to submit.
+      if (environmentHost && (!resumeAttempt || continueCreated)) {
+        const available = await waitForHandoff(checkExecutionDirectory(ctx, target),
+          AbortSignal.any([controller.signal, AbortSignal.timeout(10000)])).catch(() => false);
+        if (!current() || controller.signal.aborted || !available || workspaceTarget(ctx, workspaceId)?.key !== target.key) {
+          if (current()) publish({ execution: null, error: controller.signal.aborted
+            ? '已停止检查，任务未发送。' : '无法确认原文件夹仍可用，任务未发送。请检查工作区后重试。' });
+          if (operation?.id === id) { operation = null; publish({ busy: null }); }
+          return false;
+        }
+      }
+      const claim = resumeAttempt ? { claim: 'existing', attempt: resumeAttempt } : await executionPost('execution-claim', target.environment ? { ...source, environment: target.environment } : source, controller.signal);
       const attempt = claim.attempt;
       if (!attempt || !['acquired', 'existing'].includes(claim.claim)
           || Object.keys(source).some(key => attempt[key] !== source[key]) || !attempt.requestId || !attempt.attemptId) throw handoffFailure('执行记录不一致，尚未发送任务。');
@@ -887,7 +980,8 @@ export function createFinderController(ctx, options = {}) {
         if (cached && ['taskId','revisionId','attemptId','requestId','workspaceId','kind'].every(key => cached[key] === attempt[key])) recovered = await record(cached);
       } catch { /* adapter will conservatively keep the authoritative unknown state */ }
       const handle = await (options.executeInWorkspace || executeInWorkspace)(ctx, {
-        attempt: recovered, acquired: claim.claim === 'acquired', allowSubmit: !resumeAttempt || continueCreated, signal: controller.signal, record, prepareExecution, claimSubmission, claimCancellation,
+        hostVersion: state.bootstrap?.hostVersion,
+        target, attempt: recovered, acquired: claim.claim === 'acquired', allowSubmit: !resumeAttempt || continueCreated, signal: controller.signal, record, prepareExecution, claimSubmission, claimCancellation,
         onHandle: handle => { if (current()) executionHandle = handle; else handle.dispose(); },
         onReference: reference => mountExecution(reference, controller.signal),
         onStatus: status => {
@@ -1249,18 +1343,19 @@ export function createFinderController(ctx, options = {}) {
           if (exchange && ['answer', 'clarify'].includes(exchange.action)) {
             saveExchange(exchange);
             appendQaHistory(exchange);
-            if (exchange.action === 'answer' && !retry) saveFollowup('');
+            if (exchange.action === 'answer' && !retry) clearSentDraft(note, source);
             publish({ pendingOutcome: retry ? previous : null, turnReceipt: null, focusFollowupNonce: state.focusFollowupNonce + 1 });
             return true;
           }
           if (exchange && exchange.action === 'confirm') {
-            saveFollowup('');
+            clearSentDraft(note, source);
+            if (state.followupText.trim()) return false;
             publish({ pendingOutcome: null, followupRetry: null, turnReceipt: null, pendingConfirmRequest: state.pendingConfirmRequest + 1 });
             return true;
           }
           if (exchange && exchange.action === 'restore' && exchange.needsRecommend === false) {
-            for (const key of draftKeys) if (readFollowup(key.taskId, key.revisionId).followupText.trim() === note) saveFollowup('', key.taskId, key.revisionId);
-            saveFollowup('');
+            // applyEnvelope has already loaded the destination's separate draft.
+            clearSentDraft(note, source);
             publish({ pendingOutcome: null, followupRetry: null, turnReceipt: null, focusFollowupNonce: state.focusFollowupNonce + 1 });
             return true;
           }
@@ -1293,7 +1388,7 @@ export function createFinderController(ctx, options = {}) {
           }
           const refined = identity();
           draftKeys.push(refined);
-          saveFollowup(note);
+          if (refined.revisionId !== source.revisionId) saveFollowup(note);
           const recovery = {
             ...refined,
             note,
@@ -1307,6 +1402,7 @@ export function createFinderController(ctx, options = {}) {
             ? await this.recommend({
                 taskId: source.taskId,
                 revisionId: baseRevisionId,
+                expectedRevisionId: source.revisionId,
                 intent: staged,
                 feedbackText: note,
                 excludedPackages,
@@ -1320,8 +1416,7 @@ export function createFinderController(ctx, options = {}) {
           saveExchange(exchange);
           if (recovery.draftSource?.taskId === source.taskId && typeof recovery.draftSource.revisionId === 'string') draftKeys.push(recovery.draftSource);
         }
-        for (const key of draftKeys) if (readFollowup(key.taskId, key.revisionId).followupText.trim() === note) saveFollowup('', key.taskId, key.revisionId);
-        saveFollowup('');
+        for (const key of draftKeys) clearSentDraft(note, key);
         publish({ followupRetry: null, pendingOutcome: null, turnReceipt: null });
         return true;
       } finally {
@@ -1671,7 +1766,7 @@ export function createFinderController(ctx, options = {}) {
       const body = {
         intent,
         ...targetIdentity,
-        ...(typeof override?.feedbackText === 'string' && override.feedbackText.trim() ? { feedbackText: override.feedbackText.trim() } : {}),
+        ...(typeof override?.feedbackText === 'string' && override.feedbackText.trim() ? { feedbackText: override.feedbackText.trim(), expectedRevisionId: override.expectedRevisionId ?? state.revisionId } : {}),
         ...(Array.isArray(override?.excludedPackages) && override.excludedPackages.length ? { excludedPackages: strings(override.excludedPackages) } : {}),
       };
       const nextTransition = override?.transitionKind || (state.followupPending ? 'updated' : '');
@@ -1782,7 +1877,11 @@ export function createFinderController(ctx, options = {}) {
         return startExecution(useExisting ? 'use' : 'create', null, false, useExisting ? 'find' : 'create');
       });
     },
-    runCurrentPlan() { return withActionProgress('use', () => startExecution('use')); },
+    async runCurrentPlan() {
+      // A rejected click must not advance the in-flight edit's search generation.
+      if (closed || operation || executionStarting || state.followupPending || state.searching) return false;
+      return withActionProgress('use', () => startExecution('use'));
+    },
     continueExecution() {
       if (!state.execution?.canContinue || executionAttempt?.status !== 'created' || executionAttempt.provenance !== 'local' || !executionAttempt.sessionId || executionAttempt.taskId !== state.taskId || executionAttempt.revisionId !== state.revisionId) return Promise.resolve(false);
       return startExecution(executionAttempt.kind, executionAttempt, true);
@@ -1810,11 +1909,13 @@ export function createFinderController(ctx, options = {}) {
       const workspaceId = state.workspaceId || state.creatorHandoff?.workspaceId;
       if (!workspaceId || !workspaceSnapshot()?.items?.some(item => item.workspaceId === workspaceId)) { publish({ error: '请先选择 Creator 要使用的实际工作区。' }); return false; }
       if (!state.creatorAttempts?.some(item => item.sessionId && item.workspaceId === workspaceId && item.contentHash === state.creation.contentHash) && (!supportsCreatorHost(state.bootstrap?.hostVersion) || [ctx.sessions?.create, ctx.sessions?.retain, ctx.sessions?.binding, ctx.uiWorkspace?.openSession, ctx.layout?.selectPanel, ctx.workspaces?.list?.getSnapshot].some(method => typeof method !== 'function'))) { publish({ notice: '当前宿主尚不能可靠创建官方 Creator。请复制蓝图，在原生 Creator 中继续。' }); return false; }
+      const target = workspaceTarget(ctx, workspaceId);
+      if (!target) { publish({ error: '无法确定唯一的创建目录，请选择只有一个目录的工作区。' }); return false; }
       const source = { ...identity(), contentHash: state.creation.contentHash, workspaceId };
       const prompt = state.creation.draft;
       const id = ++sequence, controller = new AbortController(); operation = { id, controller, kind: 'creator' };
       publish({ busy: 'creator', workspaceId, error: '', notice: '' });
-      const stillCurrent = () => !closed && id === sequence && state.taskId === source.taskId && state.revisionId === source.revisionId && state.workspaceId === workspaceId && !controller.signal.aborted;
+      const stillCurrent = () => !closed && id === sequence && state.taskId === source.taskId && state.revisionId === source.revisionId && state.workspaceId === workspaceId && workspaceTarget(ctx, workspaceId)?.key === target.key && !controller.signal.aborted;
       const post = async (path, body, signal) => {
         const response = await fetchRequest(endpoint + path, { method: 'POST', credentials: 'same-origin', redirect: 'error', cache: 'no-store', ...(signal ? { signal } : {}), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         const value = await response.json(); if (!response.ok) throw handoffFailure(text(value?.error?.message) || 'Creator 关联未能保存，请重试。'); return value;
@@ -1833,7 +1934,7 @@ export function createFinderController(ctx, options = {}) {
       };
       const timer = setTimeout(() => controller.abort('timeout'), 60000);
       try {
-        const claim = await post('creator-claim', source, controller.signal);
+        const claim = await post('creator-claim', target.environment ? { ...source, environment: target.environment } : source, controller.signal);
         if (!stillCurrent()) return false;
         if (!claim.attempt || !['acquired', 'existing'].includes(claim.claim)) throw handoffFailure('Creator 接续状态未确认，未创建会话。');
         if (claim.workflow) applyEnvelope(claim);
@@ -1860,7 +1961,7 @@ export function createFinderController(ctx, options = {}) {
     selectWorkspace(workspaceId) {
       if (!closed && !['execution', 'handoff', 'creator'].includes(operation?.kind)) {
         const nextId = state.workspaces.some(item => item.workspaceId === workspaceId) ? workspaceId : '';
-        chosenWorkspace = { taskId: state.taskId, workspaceId: nextId };
+        chosenWorkspace = { taskId: state.taskId, workspaceId: nextId, key: workspaceTarget(ctx, nextId)?.key };
         publish({ workspaceId: nextId, executionWorkspaceLabel: state.workspaces.find(item => item.workspaceId === nextId)?.title || '', error: '', lastFailedAction: '', notice: '', handoffRequested: false, preservedTarget: nextId === state.workspaceId ? state.preservedTarget : null });
       }
     },
@@ -2250,6 +2351,14 @@ export function createFinderController(ctx, options = {}) {
     },
     reset() { return this.newRequest(); },
     cancel() {
+      if (operation?.kind === 'open-sync') return;
+      if (operation?.switching && operation.turnId) {
+        // Keep the card locked across cancellation and the read-back, including a second click.
+        operation = { ...operation, kind: 'open-sync', id: ++sequence };
+        operation.controller.abort('cancelled');
+        publish({ busy: 'open-sync' });
+        return;
+      }
       const cancelledKind = operation?.kind, awaitingStop = Boolean(operation?.turnId);
       const isActionCancel = ['creation-start', 'creation-update'].includes(cancelledKind) && !state.followupText.trim();
       sequence += 1; searchGeneration += 1;
@@ -2291,6 +2400,7 @@ export function createFinderController(ctx, options = {}) {
       releaseExpert();
       operation?.controller.abort('disposed'); operation = null;
       if (typeof stopSessions === 'function') stopSessions();
+      if (typeof stopEnvironments === 'function') stopEnvironments();
       if (typeof stopWorkspaces === 'function') stopWorkspaces(); listeners.clear();
     },
   };
@@ -2444,7 +2554,14 @@ export function apply(ctx) {
     const [feedbackNote, setFeedbackNote] = React.useState('');
     const [confirmModal, setConfirmModal] = React.useState(null);
     const [ledgerOpen, setLedgerOpen] = React.useState(false);
-    const onRequestConfirm = typeof HTMLDialogElement !== 'undefined' ? spec => setConfirmModal(spec) : null;
+    // Freeze the proposed destination while the dialog is visible. A main
+    // session change is not a choice in the dialog. Cancel leaves no override.
+    const [confirmTarget, setConfirmTarget] = React.useState(null);
+    const chooseTarget = id => setConfirmTarget(workspaceTarget(ctx, id));
+    const onRequestConfirm = typeof HTMLDialogElement !== 'undefined' ? spec => {
+      chooseTarget(state.workspaceId);
+      setConfirmModal(spec);
+    } : null;
     const onOpenLedger = typeof HTMLDialogElement !== 'undefined' ? () => setLedgerOpen(true) : null;
     const active = React.useRef(true);
     const importInput = React.useRef(null);
@@ -2650,7 +2767,11 @@ export function apply(ctx) {
       h('div', { className: 'pfv_catalog_background', style: { display: state.catalogOpen ? 'none' : undefined }, 'aria-hidden': state.catalogOpen ? true : undefined }, state.view === 'featured' ? renderFeaturedView({ h, state, controller, copyText, busy, mode: 'detail' }) : state.view === 'history' ? h('div', null, h(HistoryView, { state, controller, busy, drafts: renderFeaturedView({ h, state, controller, copyText, busy, mode: 'drafts' }) })) : h(ExperienceView, { state, controller, busy, modelReady, copyText, more: moreMenu, onRequestConfirm, onOpenLedger, sections: { executionConversation: state.executionReference && SessionProvider && renderSlot ? h('div', { className: 'pf_execution_conversation', style: { minHeight: 400, height: 'min(68vh, 720px)', display: 'flex', flexDirection: 'column', position: 'relative' } }, h(SessionProvider, { session: state.executionReference }, renderSlot('plugin-finder.execution', {}))) : null, workspacePicker: !state.workspaceId ? h('label', { className: 'pf_label' }, '在哪个工作区完成', h('select', { 'aria-label': '任务工作区', value: state.workspaceId, disabled: busy || state.workspacePhase !== 'ready', onChange: event => controller.selectWorkspace(event.target.value) }, h('option', { value: '' }, '选择任务材料所在的工作区'), ...state.workspaces.map(item => h('option', { key: item.workspaceId, value: item.workspaceId }, item.title)))) : null, searchEvidence, candidateView, taskHistory, selectedInstallGuide, ordinaryHandoff, creatorHandoff: creatorHandoffView, feedback: feedbackView, creationGuide: renderCreationGuide({ h, state, controller, busy }) } })),
       state.catalogOpen ? renderPluginDetailView({ h, state, controller, onRequestConfirm }) : null,
       state.telemetrySettingsOpen ? telemetryView : null,
-      h(ConfirmDialog, { modal: confirmModal, workspaceId: state.workspaceId, workspaces: state.workspaces, onSelectWorkspace: id => controller.selectWorkspace(id), onDismiss: () => setConfirmModal(null) }),
+      h(ConfirmDialog, { modal: confirmModal, workspaces: state.workspaces,
+        checkTarget: id => workspaceTarget(ctx, id)?.key === confirmTarget?.key && Boolean(confirmTarget),
+        available: id => Boolean(workspaceTarget(ctx, id)),
+        workspaceId: state.workspacePhase === 'ready' && confirmTarget && workspaceTarget(ctx, confirmTarget.workspaceId)?.key === confirmTarget.key ? confirmTarget.workspaceId : '',
+        onSelectWorkspace: chooseTarget, onDismiss: () => setConfirmModal(null) }),
       h(TokenLedgerDialog, { open: ledgerOpen, tokenSavings: state.tokenSavings, onDismiss: () => setLedgerOpen(false) }),
       h('footer', { className: 'pf_footer' }, h(CreatorSettings), h('details', { className: 'pf_details' }, h('summary', null, '关于搜索、模型与本机记录'),
         h('p', null, '需求、方案和草稿保存在本机；历史方案可随时继续。自动回传默认关闭，可在「更多」中调整。'),

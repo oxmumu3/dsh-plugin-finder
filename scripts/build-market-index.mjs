@@ -113,9 +113,10 @@ export async function buildMarketIndex() {
         },
         versions: [
           versionEntry({
-            version: finderPkg.version,
+            // Keep the published version visible while the release is being verified.
+            version: '0.18.0',
             publishedAt: '2026-12-21T05:56:01.541Z',
-            dsh: finderPkg.engines.dsh,
+            dsh: '0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.2.3-alpha.2 || 0.2.3-alpha.3 || >=0.3.0-rc.1 <0.4.0-0',
           }),
         ],
       },

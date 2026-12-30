@@ -25,6 +25,11 @@ const withoutTelemetry=task=>{const{telemetryEvents,...business}=task;return bus
 export const EXECUTION_STATUSES=['claimed','created','submitting','submitted','failed','cancelled'];
 const EXECUTION_ORDER={claimed:0,created:1,submitting:2,submitted:3};
 const MAX_EXECUTION_PROMPT=240000;
+function savedDirectory(entry) {
+  if (entry.directoryKey === undefined) return {};
+  if (typeof entry.directoryKey !== 'string' || !/^[a-f0-9]{64}$/.test(entry.directoryKey)) fail('INVALID_BACKUP');
+  return { directoryKey: entry.directoryKey };
+}
 const executionConflict=()=>{const error=new FinderError('EXECUTION_ATTEMPT_CONFLICT',409);error.message='这次执行的任务或会话身份不一致，已有执行记录保持不变。请重新打开原方案查看进度。';throw error;};
 function executionReady(workflow,kind,code='INVALID_INPUT'){
   if(!['use','create'].includes(kind))fail(code);
@@ -119,7 +124,7 @@ function validateTask(value){
       if(!record(entry)||entry.purpose!=='creator'||entry.taskId!==task.id||!revisionIds.has(entry.revisionId)||!stamp(entry.createdAt)||!stamp(entry.updatedAt)||!CREATOR_STATUSES.includes(entry.status)||!['local','imported'].includes(entry.provenance))fail('INVALID_BACKUP');
       const source=task.revisions.find(item=>item.id===entry.revisionId),creation=source.workflow.creation;
       if(!creation||creation.status!=='ready'||entry.contentHash!==creationContentHash(creation))fail('INVALID_BACKUP');
-      const attempt={attemptId:id(entry.attemptId),purpose:'creator',taskId:task.id,revisionId:entry.revisionId,contentHash:entry.contentHash,workspaceId:id(entry.workspaceId),status:entry.status,createdAt:entry.createdAt,updatedAt:entry.updatedAt,provenance:entry.provenance};
+      const attempt={attemptId:id(entry.attemptId),purpose:'creator',taskId:task.id,revisionId:entry.revisionId,contentHash:entry.contentHash,workspaceId:id(entry.workspaceId),...savedDirectory(entry),status:entry.status,createdAt:entry.createdAt,updatedAt:entry.updatedAt,provenance:entry.provenance};
       if(entry.sessionId!==undefined)attempt.sessionId=id(entry.sessionId);
       if(['created','applied','preserved','attach-failed','preset-mismatch'].includes(attempt.status)&&!attempt.sessionId)fail('INVALID_BACKUP');
       if(entry.message!==undefined)attempt.message=text(entry.message,2000,'INVALID_BACKUP',true);
@@ -133,7 +138,7 @@ function validateTask(value){
       if(!record(entry)||entry.taskId!==task.id||!revisionIds.has(entry.revisionId)||!stamp(entry.createdAt)||!stamp(entry.updatedAt)||!EXECUTION_STATUSES.includes(entry.status)||!['local','imported'].includes(entry.provenance))fail('INVALID_BACKUP');
       const revision=task.revisions.find(item=>item.id===entry.revisionId);executionReady(revision.workflow,entry.kind,'INVALID_BACKUP');
       if(entry.contentHash!==hash(revision.workflow))fail('INVALID_BACKUP');
-      const attempt={attemptId:id(entry.attemptId),requestId:id(entry.requestId),taskId:task.id,revisionId:entry.revisionId,kind:entry.kind,workspaceId:id(entry.workspaceId),contentHash:entry.contentHash,prompt:text(entry.prompt,MAX_EXECUTION_PROMPT,'INVALID_BACKUP'),status:entry.status,sessionId:entry.sessionId===null?null:id(entry.sessionId),createdAt:entry.createdAt,updatedAt:entry.updatedAt,provenance:entry.provenance};
+      const attempt={attemptId:id(entry.attemptId),requestId:id(entry.requestId),taskId:task.id,revisionId:entry.revisionId,kind:entry.kind,workspaceId:id(entry.workspaceId),...savedDirectory(entry),contentHash:entry.contentHash,prompt:text(entry.prompt,MAX_EXECUTION_PROMPT,'INVALID_BACKUP'),status:entry.status,sessionId:entry.sessionId===null?null:id(entry.sessionId),createdAt:entry.createdAt,updatedAt:entry.updatedAt,provenance:entry.provenance};
       if(['created','submitting','submitted'].includes(attempt.status)&&!attempt.sessionId)fail('INVALID_BACKUP');
       if(attempt.status==='claimed'&&attempt.sessionId!==null)fail('INVALID_BACKUP');
       if(entry.message!==undefined)attempt.message=text(entry.message,2000,'INVALID_BACKUP',true);
@@ -468,7 +473,7 @@ export function createHistoryRepository({store,clock=()=>new Date(),telemetry}={
       if(report.added)await write(task);
       const notification=committed(report);return{task,revision,...(notification.telemetryWarning?{telemetryWarning:notification.telemetryWarning}:{})};
     },
-    async open({taskId,revisionId}={}){const task=await read(id(taskId)),revision=revisionId?task.revisions.find(item=>item.id===revisionId):task.revisions.at(-1);if(!revision)fail('WORKFLOW_NOT_FOUND');await point(task.id,revision.id);return{task,revision};},
+    async open({taskId,revisionId,signal}={}){const task=await read(id(taskId)),revision=revisionId?task.revisions.find(item=>item.id===revisionId):task.revisions.at(-1);if(!revision)fail('WORKFLOW_NOT_FOUND');if(signal?.aborted)fail('MODEL_ABORTED');await point(task.id,revision.id);return{task,revision};},
     async reset(){await point(null,null);},
     async feedback(base,{outcome,note='',stage='result',pluginIds}={},telemetryContext=null){
       if(!base||!base.revision.workflow.plan||!['complete','partial','blocked'].includes(outcome))fail();
@@ -483,16 +488,17 @@ export function createHistoryRepository({store,clock=()=>new Date(),telemetry}={
       if(!old||old.workspaceId!==workspaceId||old.sessionId!==sessionId||old.status!==status){task.handoffs.push({taskId:task.id,revisionId:base.revision.id,workspaceId,sessionId,status,createdAt:now});task.updatedAt=now;report=await addTelemetry(task,revision,{context:telemetryContext,type:'handoff_prepared',draftStatus:status,key:revision.id+':'+status});await write(task);}
       const notification=committed(report);return{task,revision,...(notification.telemetryWarning?{telemetryWarning:notification.telemetryWarning}:{})};
     },
-    async claimCreator(base,{contentHash,workspaceId}={}){
+    async claimCreator(base,{contentHash,workspaceId,directoryKey}={}){
       requireOpportunityWorkspace(base?.revision.workflow,workspaceId);
       const creation=base?.revision.workflow.creation;
       if(!creation||creation.status!=='ready'||creation.supply.status!=='current')fail('CREATION_NOT_READY');
       if(typeof contentHash!=='string'||contentHash!==creationContentHash(creation))fail('STALE_WORKFLOW');
       workspaceId=text(workspaceId,200);const task=copy(base.task);
       const existing=(task.creatorAttempts??[]).find(attempt=>attempt.purpose==='creator'&&attempt.taskId===task.id&&attempt.revisionId===base.revision.id&&attempt.contentHash===contentHash&&attempt.workspaceId===workspaceId);
+      if(existing&&existing.directoryKey!==directoryKey)fail('CONTEXT_UNAVAILABLE');
       if(existing)return{task,revision:base.revision,claim:'existing',attempt:copy(existing)};
       if((task.creatorAttempts??[]).length>=1000)fail('HISTORY_CAPACITY');
-      const now=clock().toISOString(),attempt={attemptId:randomUUID(),purpose:'creator',taskId:task.id,revisionId:base.revision.id,contentHash,workspaceId,status:'creating',createdAt:now,updatedAt:now,provenance:'local'};
+      const now=clock().toISOString(),attempt={attemptId:randomUUID(),purpose:'creator',taskId:task.id,revisionId:base.revision.id,contentHash,workspaceId,...savedDirectory({directoryKey}),status:'creating',createdAt:now,updatedAt:now,provenance:'local'};
       task.creatorAttempts=[...(task.creatorAttempts??[]),attempt];task.updatedAt=now;await write(task);
       return{task,revision:task.revisions.find(item=>item.id===base.revision.id),claim:'acquired',attempt:copy(attempt)};
     },
@@ -516,14 +522,15 @@ export function createHistoryRepository({store,clock=()=>new Date(),telemetry}={
       if(input.message!==undefined)attempt.message=text(input.message,2000,'INVALID_INPUT',true);
       task.updatedAt=attempt.updatedAt;await write(task);return{task,revision,attempt:copy(attempt)};
     },
-    async claimExecution(base,{kind,workspaceId,prompt}={}){
+    async claimExecution(base,{kind,workspaceId,prompt,directoryKey}={}){
       requireOpportunityWorkspace(base?.revision.workflow,workspaceId);
       executionReady(base?.revision.workflow,kind);workspaceId=text(workspaceId,200);
       const task=copy(base.task),revision=task.revisions.find(item=>item.id===base.revision.id);
       const existing=(task.executions??[]).find(attempt=>attempt.revisionId===revision.id&&attempt.kind===kind&&attempt.workspaceId===workspaceId);
+      if(existing&&existing.directoryKey!==directoryKey)fail('CONTEXT_UNAVAILABLE');
       if(existing)return{task,revision,claim:'existing',attempt:copy(existing)};
       if((task.executions??[]).length>=1000)fail('HISTORY_CAPACITY');
-      const now=clock().toISOString(),attempt={attemptId:randomUUID(),requestId:randomUUID(),taskId:task.id,revisionId:revision.id,kind,workspaceId,contentHash:hash(revision.workflow),prompt:text(prompt,MAX_EXECUTION_PROMPT),status:'claimed',sessionId:null,createdAt:now,updatedAt:now,provenance:'local'};
+      const now=clock().toISOString(),attempt={attemptId:randomUUID(),requestId:randomUUID(),taskId:task.id,revisionId:revision.id,kind,workspaceId,...savedDirectory({directoryKey}),contentHash:hash(revision.workflow),prompt:text(prompt,MAX_EXECUTION_PROMPT),status:'claimed',sessionId:null,createdAt:now,updatedAt:now,provenance:'local'};
       task.format=2;task.executions=[...(task.executions??[]),attempt];task.updatedAt=now;await write(task);
       return{task,revision,claim:'acquired',attempt:copy(attempt)};
     },

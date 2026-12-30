@@ -4,9 +4,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { FinderError } from './contracts.js';
 
-// Official 0.2.1-rc.2 seam: ctx.workspaceRegistry.get(id) -> Workspace.path.
-// See dsh-workspace src/index.ts:282 and src/types.ts:69-82. No profile or
-// process-cwd fallback is permitted when that optional service is unavailable.
+// Only registry-backed physical directories. Never use the process cwd or a profile fallback.
 export const OPPORTUNITY_CONTEXT_LIMITS = Object.freeze({ maxFiles: 8, maxFileBytes: 32768, maxTotalBytes: 98304, maxEntries: 100 });
 const TEXT_EXTENSIONS = new Set(['.md', '.markdown', '.txt', '.rst', '.csv', '.tsv', '.json', '.yaml', '.yml', '.js', '.jsx', '.ts', '.tsx', '.py', '.sql', '.html', '.css']);
 const BLOCKED_PARTS = new Set(['node_modules', 'vendor', 'dist', 'build', 'credentials', 'secrets']);
@@ -38,6 +36,41 @@ function limitsFrom(options) {
   return Object.freeze(Object.fromEntries(Object.entries(OPPORTUNITY_CONTEXT_LIMITS).map(([key, max]) => [key, Number.isSafeInteger(options[key]) && options[key] > 0 ? Math.min(options[key], max) : max])));
 }
 
+// A projected WorkspaceView.path only describes where a new session starts.
+// Finder selects a workspace and relative names, never a resource within a list.
+export function workspaceDirectories(registry, entity) {
+  if (!entity) reject('CONTEXT_UNAVAILABLE');
+  if (!('defaultEnvironmentId' in entity)) {
+    if (registry.environments || typeof entity.path !== 'string' || !path.isAbsolute(entity.path)) reject('CONTEXT_UNAVAILABLE');
+    return { paths: [entity.path] };
+  }
+  const id = entity.defaultEnvironmentId, store = registry.environments;
+  const env = typeof id === 'string' && id && store?.get(id);
+  if (!env || env.id !== id || typeof env.updatedAt !== 'string' || !env.updatedAt ||
+      !Array.isArray(env.resources) || !env.resources.length) reject('CONTEXT_UNAVAILABLE');
+  const paths = env.resources.map(resource => {
+    if (resource?.kind !== 'dir' || typeof resource.path !== 'string' || !path.isAbsolute(resource.path)) reject('CONTEXT_UNAVAILABLE');
+    return resource.path;
+  });
+  if (store.mainDirectory(id) !== paths[0] || entity.path !== undefined && entity.path !== paths[0]) reject('CONTEXT_UNAVAILABLE');
+  return { paths, environment: [id, env.updatedAt] };
+}
+
+export async function workspaceDirectory(registry, entity) {
+  try {
+    const { paths, environment } = workspaceDirectories(registry, entity);
+    if (paths.length !== 1) reject('CONTEXT_UNAVAILABLE');
+    const root = paths[0];
+    if (await fs.realpath(root) !== root) reject('CONTEXT_UNAVAILABLE');
+    const stat = await fs.lstat(root, { bigint: true });
+    if (!stat.isDirectory() || stat.isSymbolicLink()) reject('CONTEXT_UNAVAILABLE');
+    const directoryKey = createHash('sha256').update(JSON.stringify([
+      entity.id, environment, root, String(stat.dev), String(stat.ino), String(stat.birthtimeNs),
+    ])).digest('hex');
+    return { root, directoryKey, environment };
+  } catch { reject('CONTEXT_UNAVAILABLE'); }
+}
+
 /**
  * Read only explicitly selected text files from a registered Host workspace.
  * The caller owns user-action/grant gating. Metadata never reads file content;
@@ -47,25 +80,20 @@ export function createOpportunityContextReader(ctx, options = {}) {
   const limits = limitsFrom(options), lifetime = options.signal;
   const registry = () => { try { return ctx.get('workspaceRegistry', false); } catch { return undefined; } };
 
-  async function workspace(workspaceId, signal) {
+  async function workspace(workspaceId, signal, expected) {
     const signals = [signal, lifetime]; aborted(signals);
+    const service = registry();
     let entity;
-    try { entity = registry()?.get?.(workspaceId); } catch { reject('CONTEXT_UNAVAILABLE'); }
-    if (!entity || entity.id !== workspaceId || typeof entity.path !== 'string' || !path.isAbsolute(entity.path)) reject('CONTEXT_UNAVAILABLE');
-    const root = path.resolve(entity.path);
-    let canonical, stat;
-    try { canonical = await fs.realpath(root); stat = await fs.lstat(root); } catch { reject('CONTEXT_UNAVAILABLE'); }
+    try { entity = service?.get?.(workspaceId); } catch { reject('CONTEXT_UNAVAILABLE'); }
+    if (!entity || entity.id !== workspaceId) reject('CONTEXT_UNAVAILABLE');
+    const location = await workspaceDirectory(service, entity);
     aborted(signals);
-    if (canonical !== root || stat.isSymbolicLink() || !stat.isDirectory()) reject('CONTEXT_UNAVAILABLE');
-    return { workspaceId, title: typeof entity.title === 'string' ? entity.title.slice(0, 300) : '当前工作区', root, stat, signals };
+    if (expected !== undefined && expected !== location.directoryKey) reject('CONTEXT_UNAVAILABLE');
+    return { workspaceId, title: typeof entity.title === 'string' ? entity.title.slice(0, 300) : '当前工作区', ...location, signals };
   }
 
   async function confirmWorkspace(context) {
-    aborted(context.signals);
-    let entity, stat;
-    try { entity = registry()?.get?.(context.workspaceId); stat = await fs.lstat(context.root); } catch { reject('CONTEXT_UNAVAILABLE'); }
-    if (!entity || entity.id !== context.workspaceId || entity.path !== context.root || !stat.isDirectory() || stat.isSymbolicLink() || !sameFile(context.stat, stat)) reject('CONTEXT_UNAVAILABLE');
-    aborted(context.signals);
+    await workspace(context.workspaceId, context.signals[0], context.directoryKey);
   }
 
   async function walk(context, relative, { directory = false } = {}) {
@@ -82,7 +110,7 @@ export function createOpportunityContextReader(ctx, options = {}) {
       if (needsDirectory) parents.push({ file: current, stat });
       else return { file: current, stat, parents };
     }
-    return { file: current, stat: parents.at(-1)?.stat || context.stat, parents };
+    return { file: current, stat: parents.at(-1)?.stat, parents };
   }
 
   async function confirmParents(context, parents) {
@@ -95,11 +123,11 @@ export function createOpportunityContextReader(ctx, options = {}) {
   }
 
   const readWorkspaceContext = async (input = {}) => {
-    const { workspaceId, paths, signal } = safeArguments(input, ['workspaceId', 'paths', 'signal']);
+    const { workspaceId, paths, signal, directoryKey } = safeArguments(input, ['workspaceId', 'paths', 'signal', 'directoryKey']);
     if (!Array.isArray(paths) || paths.length < 1 || paths.length > limits.maxFiles) reject('CONTEXT_LIMIT');
     const selected = paths.map(value => safeRelative(value));
     if (new Set(selected).size !== selected.length) reject('CONTEXT_FILE_BLOCKED');
-    const context = await workspace(workspaceId, signal), items = [];
+    const context = await workspace(workspaceId, signal, directoryKey), items = [];
     let totalBytes = 0;
     for (const relative of selected) {
       const target = await walk(context, relative);
@@ -162,7 +190,15 @@ export function createOpportunityContextReader(ctx, options = {}) {
     } finally { if (directoryHandle) await directoryHandle.close().catch(() => {}); }
     await confirmParents(context, directory.parents);
     files.sort((left, right) => left.path.localeCompare(right.path));
-    return { workspaceId, title: context.title, files, truncated };
+    return { workspaceId, title: context.title, directoryKey: context.directoryKey, files, truncated };
+  };
+
+  // Compare a saved selection even when the workspace id and title are unchanged.
+  readWorkspaceContext.binding = async ({workspaceId, signal, directoryKey, environment}) => {
+    const context = await workspace(workspaceId, signal, directoryKey);
+    if (environment !== undefined && JSON.stringify(context.environment ?? null) !== JSON.stringify(environment)) reject('CONTEXT_UNAVAILABLE');
+    await confirmWorkspace(context);
+    return context.directoryKey;
   };
 
   readWorkspaceContext.validateWorkspace = async (input = {}) => {

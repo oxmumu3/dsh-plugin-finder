@@ -284,6 +284,7 @@ export function createExperienceView(React) {
       'creation-start': '正在整理要创建的插件',
       'creation-update': '正在更新插件方案',
       'creation-refine': '正在根据你的补充修改方案',
+      'open-sync': '正在核对已保存的方案版本',
       reset: '正在保留原任务并开始新需求',
     }[state.busy] || (state.searching ? '正在查找可行路径' : state.followupPending ? '正在更新这份方案' : '正在处理');
     const waited = state.searchingSince && state.clock ? Math.max(0, Math.round((state.clock - state.searchingSince) / 1000)) : 0;
@@ -298,7 +299,7 @@ export function createExperienceView(React) {
     };
     const statusLine = followupBusy && !execution ? h('div', { className: 'pfv_progress', role: 'status' },
       h('span', { className: 'pfv_progress_dot', 'aria-hidden': true }), h('span', null, progress),
-      button('停止', () => controller.cancel(), { className: 'pfv_button pfv_quiet', 'aria-label': '停止当前操作并保留内容' })) : null;
+      state.busy === 'open-sync' ? null : button('停止', () => controller.cancel(), { className: 'pfv_button pfv_quiet', 'aria-label': '停止当前操作并保留内容' })) : null;
 
     const hostVersion = typeof state.bootstrap?.hostVersion === 'string' ? state.bootstrap.hostVersion : '';
     const catalogue = visibleFeatured(featuredCatalog, hostVersion);
@@ -666,7 +667,7 @@ export function createExperienceView(React) {
         : () => { controller.setHomeRequest(request); void controller.searchHome(); },
     });
     const confirmOrRun = (spec, run) => {
-      if (typeof onRequestConfirm === 'function') return onRequestConfirm({ ...spec, requireWorkspace: true, onConfirm: () => {
+      if (typeof onRequestConfirm === 'function') return onRequestConfirm({ ...spec, requireWorkspace: true, onConfirm: target => {
         const latest = controller.getSnapshot?.();
         if (latest && (latest.taskId !== state.taskId || latest.revisionId !== state.revisionId)) {
           controller.reportError?.('当前方案版本已变化，请核对最新卡片后再确认执行。');
@@ -675,6 +676,13 @@ export function createExperienceView(React) {
         if (latest && text(latest.followupText).trim()) {
           controller.reportError?.('输入框还有未发送的补充，请先发送或清空后再开始执行。');
           return false;
+        }
+        if (target) {
+          if (!latest?.workspaces?.some(w => w.workspaceId === target) || latest.workspacePhase !== 'ready') {
+            controller.reportError?.('目标工作区已变化，请重新选择。');
+            return false;
+          }
+          controller.selectWorkspace(target);
         }
         return run();
       } });

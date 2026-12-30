@@ -33,8 +33,13 @@ const exact=(value,keys)=>{if(!object(value)||Object.keys(value).some(key=>!keys
 const text=(value,max,{empty=false}={})=>{if(typeof value!=='string'||value.length>max||!empty&&!value.trim()||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value))fail('AGENT_INVALID_INPUT');return value.trim();};
 const abort=signal=>{if(signal?.aborted)throw new FinderError('MODEL_ABORTED');};
 const storageFailure=error=>['AGENT_STORAGE_FAILED','HISTORY_STORAGE_FAILED','WORKFLOW_STORAGE_FAILED'].includes(error?.code);
-const scope=value=>{exact(value,['sessionId','workspaceId','directory']);const result={sessionId:text(value.sessionId,200),workspaceId:text(value.workspaceId,200),directory:text(value.directory,4000)};if(!isAbsolute(result.directory))fail('AGENT_INVALID_INPUT');return result;};
-const sameScope=(a,b)=>a.sessionId===b.sessionId&&a.workspaceId===b.workspaceId&&a.directory===b.directory;
+const scope=value=>{exact(value,['sessionId','workspaceId','directory','directoryKey']);const result={sessionId:text(value.sessionId,200),workspaceId:text(value.workspaceId,200),directory:text(value.directory,4000)};if(!isAbsolute(result.directory))fail('AGENT_INVALID_INPUT');
+  if(value.directoryKey!==undefined){
+    if(typeof value.directoryKey!=='string'||!/^[a-f0-9]{64}$/.test(value.directoryKey))fail('AGENT_INVALID_INPUT');
+    result.directoryKey=value.directoryKey;
+  }
+  return result;};
+const sameScope=(a,b)=>a.sessionId===b.sessionId&&a.workspaceId===b.workspaceId&&a.directory===b.directory&&a.directoryKey===b.directoryKey;
 const requestIdentity=(sessionId,callId)=>'agent-finder-'+digest(sessionId+'\0'+callId).slice(0,40);
 const requestId=input=>{exact(input,['requestId']);if(typeof input.requestId!=='string'||!/^agent-finder-[a-f0-9]{40}$/.test(input.requestId))fail('AGENT_REQUEST_UNAVAILABLE');return input.requestId;};
 const knownSdkServices=new Set(['webServer','connection','tools','storageDomain','workingDirectory','workspaceRegistry','agents','sessions','subagents','llm','systemPrompt','sandboxPolicy','approval','typert','sessionQuery']);
@@ -233,7 +238,7 @@ export function createAgentFinderService({store,createCore,preparePlugins,prepar
       }
       return projection(record);
     },
-    async activate(input,caller,{signal,authorize}={}){
+    async activate(input,caller,{signal,authorize,verifyCaller}={}){
       return owned(input,caller,async(slot,actor)=>{
         abort(signal);
         const value=workflow(slot.value);if(!value?.plan)fail('AGENT_REQUEST_UNAVAILABLE');
@@ -257,6 +262,10 @@ export function createAgentFinderService({store,createCore,preparePlugins,prepar
         if(permission!==true&&permission?.approved!==true){await markError(slot,'blocked',new AgentFinderError('AGENT_AUTHORIZATION_REQUIRED'));fail('AGENT_AUTHORIZATION_REQUIRED');}
         const settleError=async(error,plugins)=>{
           if(storageFailure(error))throw error;
+          if(error?.code==='AGENT_CALLER_INVALID'){
+            await markError(slot,'blocked',new AgentFinderError('AGENT_AUTHORIZATION_REQUIRED'));
+            return;
+          }
           const known=['PLUGIN_INSTALL_CONFLICT','PLUGIN_INSTALL_INVALID','PLUGIN_INSTALL_FAILED','PLUGIN_INSTALL_APPROVAL_REQUIRED','PLUGIN_INSTALL_RESTART_REQUIRED','PLUGIN_INSTALL_NOT_ACTIVE','PLUGIN_INSTALL_UNAVAILABLE','EXECUTION_PLUGINS_NOT_READY','AGENT_CREATION_ARTIFACT_INVALID'];
           const uncertain=!known.includes(error?.code)||plugins.some(plugin=>['installing','unknown'].includes(plugin.status));
           await markError(slot,uncertain?'installation_unknown':'blocked',error);
@@ -268,6 +277,7 @@ export function createAgentFinderService({store,createCore,preparePlugins,prepar
           await slot.save({status:'activating',error:undefined,existingPreparation:{kind:'existing',status:'pending',plugins:reuse?.plugins??[]}});
           const save=async plugins=>{if(!Array.isArray(plugins)||plugins.length>4)fail('AGENT_STORAGE_FAILED');await slot.save({existingPreparation:{kind:'existing',status:'pending',plugins:clone(plugins)}});};
           try{
+            await verifyCaller?.();
             const result=await preparePlugins({operationId,candidates:clone(candidates),previous:clone(slot.value.existingPreparation.plugins),save,signal});abort(signal);
             if(result?.status!=='ready'||!Array.isArray(result.plugins))throw new FinderError('EXECUTION_PLUGINS_NOT_READY');
             const verifiedAt=now();validatePreparation({status:'ready',plugins:result.plugins,updatedAt:verifiedAt},value,'use','EXECUTION_PLUGINS_NOT_READY');
@@ -280,6 +290,7 @@ export function createAgentFinderService({store,createCore,preparePlugins,prepar
         await slot.save({status:'activating',error:undefined,preparation:{kind,status:'pending',plugins:prior?.plugins??[]}});
         const save=async plugins=>{if(!Array.isArray(plugins)||plugins.length>(generated?1:4))fail('AGENT_STORAGE_FAILED');await slot.save({preparation:{kind,status:'pending',plugins:clone(plugins)}});};
         try{
+          await verifyCaller?.();
           abort(signal);const args={operationId,previous:clone(slot.value.preparation.plugins),save,signal};
           const superseded=(slot.value.repairAttempts??[]).map(attempt=>({requestId:slot.value.id,...clone(actor),repairNumber:attempt.repairNumber,creator:clone(attempt.creator),preparation:clone(attempt.preparation),...(attempt.phase?{phase:attempt.phase}:{}),...(attempt.kind?{kind:attempt.kind}:{}),...(attempt.review?{review:clone(attempt.review)}:{})}));
           const result=generated?await prepareGeneratedPlugins({...args,artifact,caller:clone(actor),superseded}):await preparePlugins({...args,candidates:clone(candidates)});

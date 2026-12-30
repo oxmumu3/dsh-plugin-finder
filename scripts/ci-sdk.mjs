@@ -10,6 +10,11 @@ const exec = promisify(execFile);
 const source = fileURLToPath(new URL('../', import.meta.url));
 const cordis41Targets = new Set(['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5']);
 const cordis42Targets = new Set(['0.2.3-alpha.2', '0.2.3-alpha.3', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4']);
+const cordis43Targets = new Map([
+  ['0.4.0-rc.1', ['4.3.0', '3.21.0', '1.3.0']],
+  ['0.4.0-rc.2', ['4.3.0', '3.21.0', '1.3.0']],
+  ['0.4.1-alpha.1', ['4.3.1-alpha.1', '3.21.1-alpha.1', '1.3.1-alpha.1']],
+]);
 export async function planSdk(args) {
   if (args.length < 2 || args.length > 3 || args[0] !== '--sdk' || args.length === 3 && args[2] !== '--plan') throw Error('Usage: node scripts/ci-sdk.mjs --sdk EXACT_VERSION [--plan]');
   const metadata = JSON.parse(await readFile(join(source, 'package.json')));
@@ -37,13 +42,21 @@ export async function planSdk(args) {
     dependencies['@deepseek-ai/schemastery'] = isRc1Or2 ? '3.20.0' : '3.20.1';
     for (const name of ['group','loader','include']) dependencies['@deepseek-ai/cordis-plugin-' + name] = isRc1Or2 ? '1.2.0' : '1.2.1';
   }
+  if (cordis43Targets.has(sdk)) {
+    const [cordis, schema, plugins] = cordis43Targets.get(sdk);
+    dependencies['@deepseek-ai/cordis'] = cordis;
+    dependencies['@deepseek-ai/schemastery'] = schema;
+    for (const name of ['group', 'loader', 'include']) dependencies['@deepseek-ai/cordis-plugin-' + name] = plugins;
+    dependencies['@deepseek-ai/dsh-util-file-operations'] = sdk;
+    dependencies['@deepseek-ai/dsh-fs'] = sdk;
+  }
   // Retain Finder's measured VM-fixture suite baseline; all other Node processes stay at 128 MB.
   const suiteHeapMb = metadata.name === '@oxmumu3/dsh-plugin-finder' ? 512 : 128;
   const minimumTests = metadata.name === '@oxmumu3/dsh-plugin-finder' ? 1185 : 267;
-  return { sdk, dependencies, nodeMinimumVersion: usesCordis42 ? '24.22.3' : usesCordis41 ? '24.9.0' : '22.22.0', suiteHeapMb, minimumTests, otherNodeHeapMb: 128, compatibilityOverride: false, hooks: false };
+  return { sdk, dependencies, nodeMinimumVersion: usesCordis42 || cordis43Targets.has(sdk) ? '24.22.3' : usesCordis41 ? '24.9.0' : '22.22.0', suiteHeapMb, minimumTests, otherNodeHeapMb: 128, compatibilityOverride: false, hooks: false };
 }
 export function assertSdkNodeVersion(sdk,version=process.versions.node) {
-  if (cordis42Targets.has(sdk) || sdk.startsWith('0.2.3-') || sdk.startsWith('0.3.')) {
+  if (cordis43Targets.has(sdk) || cordis42Targets.has(sdk) || sdk.startsWith('0.2.3-') || sdk.startsWith('0.3.')) {
     const match=typeof version==='string'?version.match(/^(\d+)\.(\d+)\.(\d+)$/):null;
     const major=match?Number(match[1]):0,minor=match?Number(match[2]):0,patch=match?Number(match[3]):0;
     const ok=(major===24&&(minor>22||minor===22&&patch>=3))||(major===26&&(minor>13||minor===13&&patch>=1))||major>26;

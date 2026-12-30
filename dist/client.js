@@ -46,7 +46,7 @@ var messages = { TELEMETRY_FAILED: "\u96C6\u4E2D\u540C\u6B65\u8BBE\u7F6E\u672A\u
 Object.assign(messages, { CONSTRAINT_CAPACITY: "\u7D2F\u8BA1\u786C\u9650\u5236\u8D85\u8FC7\u672C\u4EFB\u52A1\u53EF\u4FDD\u5B58\u768424\u6761\uFF0C\u672A\u5220\u9664\u6216\u622A\u65AD\u4EFB\u4F55\u9650\u5236\uFF0C\u5F53\u524D\u7248\u672C\u4FDD\u6301\u4E0D\u53D8\u3002\u8BF7\u5148\u4FDD\u7559\u5907\u4EFD\uFF0C\u518D\u6574\u7406\u660E\u786E\u7684\u9650\u5236\u8303\u56F4\u3002", CREATION_EVIDENCE_REQUIRED: "\u5C1A\u65E0\u53EF\u6838\u5BF9\u7684\u5177\u4F53\u7F3A\u53E3\u8BC1\u636E\u3002\u53EF\u4EE5\u7EE7\u7EED\u6838\u5BF9\u5019\u9009\uFF0C\u6216\u660E\u786E\u9009\u62E9\u4E3B\u52A8\u5B9A\u5236\u3002", CREATION_NOT_READY: "\u8BF7\u5148\u786E\u8BA4\u5EFA\u9020\u65B9\u6848\u5E76\u5B8C\u6210\u5F53\u524D\u9700\u6C42\u7684\u4F9B\u7ED9\u6838\u5BF9\u3002", CREATOR_ATTEMPT_CONFLICT: "Creator \u521B\u5EFA\u8BB0\u5F55\u7684\u6765\u6E90\u6216\u4F1A\u8BDD\u8EAB\u4EFD\u4E0D\u4E00\u81F4\uFF0C\u672A\u5199\u5165\uFF1B\u8BF7\u91CD\u65B0\u6253\u5F00\u539F\u5EFA\u9020\u7248\u672C\u3002" });
 Object.assign(messages, { COMMUNITY_SOURCE_UNVERIFIED: "\u6240\u9009\u63D2\u4EF6\u7684\u4F5C\u8005\u6765\u6E90\u6216\u5B89\u88C5\u7248\u672C\u5C1A\u672A\u91CD\u65B0\u6838\u5BF9\u4E00\u81F4\uFF0C\u672A\u5F00\u59CB\u6267\u884C\uFF1B\u8BF7\u91CD\u65B0\u6838\u5BF9\u8FD9\u6761\u4F7F\u7528\u65B9\u6848\u3002", COMMUNITY_ENTRY_UNAVAILABLE: "\u6240\u9009\u76EE\u5F55\u6761\u76EE\u5DF2\u4E0D\u53EF\u7528\uFF0C\u672A\u6539\u4E3A\u5176\u4ED6\u63D2\u4EF6\uFF1B\u8BF7\u8FD4\u56DE\u76EE\u5F55\u91CD\u65B0\u9009\u62E9\u3002", COMMUNITY_SELECTION_CONFLICT: "\u8FD9\u6761\u4EFB\u52A1\u5DF2\u7ECF\u7ED1\u5B9A\u53E6\u4E00\u4E2A\u63D2\u4EF6\uFF0C\u672A\u66FF\u6362\u539F\u9009\u62E9\uFF1B\u8BF7\u4ECE\u76EE\u5F55\u5F00\u542F\u65B0\u9700\u6C42\u3002" });
 Object.assign(messages, { EXECUTION_PLUGINS_NOT_READY: "\u6240\u9009\u63D2\u4EF6\u5C1A\u672A\u5B89\u88C5\u542F\u7528\u5E76\u6838\u5B9E\uFF0C\u4EFB\u52A1\u8FD8\u6CA1\u6709\u53D1\u9001\uFF1B\u8BF7\u5728\u5F53\u524D\u65B9\u6848\u7EE7\u7EED\u51C6\u5907\u3002", EXECUTION_PLUGIN_PREPARATION_FAILED: "\u63D2\u4EF6\u51C6\u5907\u5C1A\u672A\u5B8C\u6210\uFF0C\u5DF2\u4FDD\u7559\u65B9\u6848\u548C\u539F\u4F1A\u8BDD\uFF1B\u8BF7\u5728\u5F53\u524D\u9875\u91CD\u8BD5\u3002", EXECUTION_ATTEMPT_CONFLICT: "\u8FD9\u6B21\u6267\u884C\u7684\u4EFB\u52A1\u6216\u4F1A\u8BDD\u8EAB\u4EFD\u4E0D\u4E00\u81F4\uFF0C\u5DF2\u6709\u6267\u884C\u8BB0\u5F55\u4FDD\u6301\u4E0D\u53D8\u3002\u8BF7\u91CD\u65B0\u6253\u5F00\u539F\u65B9\u6848\u67E5\u770B\u8FDB\u5EA6\u3002", PLUGIN_INSTALL_UNAVAILABLE: "\u5F53\u524D\u5BBF\u4E3B\u7684\u63D2\u4EF6\u5B89\u88C5\u63A5\u53E3\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u4EFB\u52A1\u5C1A\u672A\u53D1\u9001\u3002", PLUGIN_INSTALL_INVALID: "\u6240\u9009\u63D2\u4EF6\u7684\u7CBE\u786E\u5B89\u88C5\u6765\u6E90\u4E0D\u5B8C\u6574\uFF0C\u672A\u5B89\u88C5\u6216\u6267\u884C\u3002", PLUGIN_INSTALL_CONFLICT: "\u5F53\u524D\u5DF2\u88C5\u63D2\u4EF6\u4E0E\u6240\u9009\u6765\u6E90\u6216\u7248\u672C\u4E0D\u4E00\u81F4\uFF0C\u672A\u8986\u76D6\u5DF2\u6709\u63D2\u4EF6\uFF0C\u4EFB\u52A1\u5C1A\u672A\u53D1\u9001\u3002", PLUGIN_INSTALL_FAILED: "\u6240\u9009\u63D2\u4EF6\u5B89\u88C5\u672A\u5B8C\u6210\uFF0C\u4EFB\u52A1\u5C1A\u672A\u53D1\u9001\uFF1B\u53EF\u4EE5\u5728\u5F53\u524D\u9875\u91CD\u8BD5\u3002", PLUGIN_INSTALL_PENDING: "\u63D2\u4EF6\u5B89\u88C5\u7ED3\u679C\u5C1A\u672A\u786E\u8BA4\uFF0C\u5DF2\u4FDD\u7559\u539F\u5B89\u88C5\u8BB0\u5F55\uFF0C\u672A\u91CD\u590D\u5B89\u88C5\u6216\u53D1\u9001\u4EFB\u52A1\u3002", PLUGIN_INSTALL_APPROVAL_REQUIRED: "\u6B64\u63D2\u4EF6\u7684\u6784\u5EFA\u811A\u672C\u9700\u8981\u989D\u5916\u8BB8\u53EF\uFF0C\u4EFB\u52A1\u5C1A\u672A\u6267\u884C\uFF1B\u8BF7\u5148\u6838\u5BF9\u6240\u9700\u6743\u9650\u3002", PLUGIN_INSTALL_RESTART_REQUIRED: "\u63D2\u4EF6\u5DF2\u4FDD\u5B58\uFF0C\u4F46\u5BBF\u4E3B\u63D0\u793A\u9700\u91CD\u542F\u624D\u53EF\u542F\u7528\uFF1B\u5C1A\u672A\u6267\u884C\u4EFB\u52A1\uFF0C\u4E5F\u6CA1\u6709\u81EA\u52A8\u91CD\u542F\u3002", PLUGIN_INSTALL_NOT_ACTIVE: "\u63D2\u4EF6\u5C1A\u672A\u786E\u8BA4\u5728\u5F53\u524D\u5BBF\u4E3B\u6B63\u5E38\u542F\u7528\uFF0C\u4EFB\u52A1\u8FD8\u6CA1\u6709\u53D1\u9001\u3002", PLUGIN_INCOMPATIBLE: "\u8BE5\u63D2\u4EF6\u6700\u65B0\u7248\u672C\u4E0E\u5F53\u524D DSH \u5BBF\u4E3B\u7248\u672C\u6216\u8FD0\u884C\u73AF\u5883\u4E0D\u517C\u5BB9\uFF0C\u5DF2\u505C\u6B62\u5347\u7EA7\u4EE5\u4FDD\u62A4\u73B0\u6709\u73AF\u5883\u3002" });
-Object.assign(messages, { OPPORTUNITY_SCOPE_REAUTH_REQUIRED: "\u8BE5\u673A\u4F1A\u65B9\u6848\u6765\u81EA\u5BFC\u5165\u5907\u4EFD\uFF0C\u539F\u8D44\u6599\u6388\u6743\u672A\u6062\u590D\u3002\u8BF7\u5728\u5F53\u524D\u5DE5\u4F5C\u533A\u91CD\u65B0\u9009\u62E9\u8D44\u6599\u5E76\u53D1\u73B0\u673A\u4F1A\uFF1B\u5DF2\u6709\u65B9\u6848\u4FDD\u7559\u3002", OPPORTUNITY_REVOCATION_NOT_SAVED: "\u672C\u6B21\u8FDB\u7A0B\u5DF2\u505C\u6B62\u673A\u4F1A\u5206\u6790\uFF0C\u4F46\u505C\u7528\u8BBE\u7F6E\u672A\u80FD\u53EF\u9760\u4FDD\u5B58\u3002\u8BF7\u4FDD\u6301\u505C\u7528\u5E76\u7A0D\u540E\u91CD\u8BD5\u4FDD\u5B58\uFF1B\u5DF2\u6709\u4EFB\u52A1\u4E0E\u5386\u53F2\u4FDD\u7559\u3002", OPPORTUNITY_CAPACITY: "\u673A\u4F1A\u91C7\u7EB3\u8BB0\u5F55\u5DF2\u8FBE\u5230\u672C\u673A\u4FDD\u5B58\u4E0A\u9650\uFF0C\u5DF2\u6709\u4EFB\u52A1\u4E0E\u5DE5\u4F5C\u533A\u7ED1\u5B9A\u4ECD\u4FDD\u7559\uFF1B\u672A\u5220\u9664\u65E7\u8BB0\u5F55\u3002", OPPORTUNITY_CONSENT_REQUIRED: "\u8BF7\u5148\u9009\u62E9\u5E76\u6388\u6743\u672C\u6B21\u7528\u4E8E\u53D1\u73B0\u673A\u4F1A\u7684\u4E0A\u4E0B\u6587\u3002", OPPORTUNITY_CONTEXT_EMPTY: "\u8BF7\u81F3\u5C11\u9009\u62E9\u4E00\u4EFD\u4FDD\u5B58\u7684\u65B9\u6848\u6216\u4E00\u4E2A\u5DE5\u4F5C\u533A\u6587\u672C\u6587\u4EF6\u3002", OPPORTUNITY_STALE: "\u6388\u6743\u6216\u6750\u6599\u5DF2\u7ECF\u53D8\u5316\uFF0C\u8BF7\u5728\u5F53\u524D\u8303\u56F4\u91CD\u65B0\u53D1\u73B0\u673A\u4F1A\uFF1B\u672A\u5F00\u59CB\u65B0\u4EFB\u52A1\u3002", OPPORTUNITY_NOT_FOUND: "\u8FD9\u6761\u673A\u4F1A\u5DF2\u4E0D\u53EF\u7528\uFF0C\u8BF7\u67E5\u770B\u5F53\u524D\u63A8\u8350\u3002", OPPORTUNITY_BUSY: "\u6B63\u5728\u5206\u6790\u5DF2\u6388\u6743\u7684\u4E0A\u4E0B\u6587\uFF0C\u8BF7\u7A0D\u5019\u6216\u53D6\u6D88\u3002", OPPORTUNITY_STORAGE_FAILED: "\u673A\u4F1A\u8BB0\u5F55\u672A\u80FD\u5B8C\u6574\u4FDD\u5B58\uFF0C\u5DF2\u6709\u65B9\u6848\u4E0E\u8349\u7A3F\u4ECD\u4FDD\u7559\u3002", OPPORTUNITY_INVALID_OUTPUT: "\u6A21\u578B\u8FD4\u56DE\u7684\u673A\u4F1A\u7F3A\u5C11\u53EF\u6838\u5BF9\u4F9D\u636E\uFF0C\u8BF7\u91CD\u8BD5\uFF1B\u672A\u5F00\u59CB\u4EFB\u4F55\u4EFB\u52A1\u3002", OPPORTUNITY_INTERRUPTED: "\u4E0A\u6B21\u673A\u4F1A\u53D1\u73B0\u5DF2\u505C\u6B62\uFF0C\u6CA1\u6709\u81EA\u52A8\u91CD\u53D1\u6A21\u578B\u8BF7\u6C42\u3002", OPPORTUNITY_PENDING: "\u91C7\u7EB3\u7ED3\u679C\u5C1A\u672A\u6838\u5B9E\uFF0C\u5DF2\u4FDD\u7559\u8BB0\u5F55\uFF0C\u6CA1\u6709\u91CD\u590D\u5F00\u542F\u4EFB\u52A1\u3002", OPPORTUNITY_WORKSPACE_MISMATCH: "\u8FD9\u6761\u673A\u4F1A\u7ED1\u5B9A\u4E86\u53E6\u4E00\u4E2A\u5DE5\u4F5C\u533A\uFF0C\u8BF7\u8FD4\u56DE\u539F\u5DE5\u4F5C\u533A\u7EE7\u7EED\u3002", CONTEXT_UNAVAILABLE: "\u5F53\u524D\u5DE5\u4F5C\u533A\u6750\u6599\u63A5\u53E3\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u672A\u6539\u8BFB\u5176\u4ED6\u76EE\u5F55\u3002", CONTEXT_FILE_BLOCKED: "\u6240\u9009\u6587\u4EF6\u4E0D\u7B26\u5408\u672C\u6B21\u6587\u672C\u8BFB\u53D6\u8303\u56F4\uFF0C\u8BF7\u6362\u4E00\u4EFD\u666E\u901A\u6587\u672C\u6750\u6599\u3002", CONTEXT_LIMIT: "\u6240\u9009\u6750\u6599\u8D85\u8FC7\u672C\u6B21\u8BFB\u53D6\u4E0A\u9650\uFF0C\u8BF7\u51CF\u5C11\u6587\u4EF6\u3002" });
+Object.assign(messages, { OPPORTUNITY_SCOPE_REAUTH_REQUIRED: "\u8BE5\u673A\u4F1A\u65B9\u6848\u6765\u81EA\u5BFC\u5165\u5907\u4EFD\uFF0C\u539F\u8D44\u6599\u6388\u6743\u672A\u6062\u590D\u3002\u8BF7\u5728\u5F53\u524D\u5DE5\u4F5C\u533A\u91CD\u65B0\u9009\u62E9\u8D44\u6599\u5E76\u53D1\u73B0\u673A\u4F1A\uFF1B\u5DF2\u6709\u65B9\u6848\u4FDD\u7559\u3002", OPPORTUNITY_REVOCATION_NOT_SAVED: "\u672C\u6B21\u8FDB\u7A0B\u5DF2\u505C\u6B62\u673A\u4F1A\u5206\u6790\uFF0C\u4F46\u505C\u7528\u8BBE\u7F6E\u672A\u80FD\u53EF\u9760\u4FDD\u5B58\u3002\u8BF7\u4FDD\u6301\u505C\u7528\u5E76\u7A0D\u540E\u91CD\u8BD5\u4FDD\u5B58\uFF1B\u5DF2\u6709\u4EFB\u52A1\u4E0E\u5386\u53F2\u4FDD\u7559\u3002", OPPORTUNITY_CAPACITY: "\u673A\u4F1A\u91C7\u7EB3\u8BB0\u5F55\u5DF2\u8FBE\u5230\u672C\u673A\u4FDD\u5B58\u4E0A\u9650\uFF0C\u5DF2\u6709\u4EFB\u52A1\u4E0E\u5DE5\u4F5C\u533A\u7ED1\u5B9A\u4ECD\u4FDD\u7559\uFF1B\u672A\u5220\u9664\u65E7\u8BB0\u5F55\u3002", OPPORTUNITY_CONSENT_REQUIRED: "\u8BF7\u5148\u9009\u62E9\u5E76\u6388\u6743\u672C\u6B21\u7528\u4E8E\u53D1\u73B0\u673A\u4F1A\u7684\u4E0A\u4E0B\u6587\u3002", OPPORTUNITY_CONTEXT_EMPTY: "\u8BF7\u81F3\u5C11\u9009\u62E9\u4E00\u4EFD\u4FDD\u5B58\u7684\u65B9\u6848\u6216\u4E00\u4E2A\u5DE5\u4F5C\u533A\u6587\u672C\u6587\u4EF6\u3002", OPPORTUNITY_STALE: "\u6388\u6743\u6216\u6750\u6599\u5DF2\u7ECF\u53D8\u5316\uFF0C\u8BF7\u5728\u5F53\u524D\u8303\u56F4\u91CD\u65B0\u53D1\u73B0\u673A\u4F1A\uFF1B\u672A\u5F00\u59CB\u65B0\u4EFB\u52A1\u3002", OPPORTUNITY_NOT_FOUND: "\u8FD9\u6761\u673A\u4F1A\u5DF2\u4E0D\u53EF\u7528\uFF0C\u8BF7\u67E5\u770B\u5F53\u524D\u63A8\u8350\u3002", OPPORTUNITY_BUSY: "\u6B63\u5728\u5206\u6790\u5DF2\u6388\u6743\u7684\u4E0A\u4E0B\u6587\uFF0C\u8BF7\u7A0D\u5019\u6216\u53D6\u6D88\u3002", OPPORTUNITY_STORAGE_FAILED: "\u673A\u4F1A\u8BB0\u5F55\u672A\u80FD\u5B8C\u6574\u4FDD\u5B58\uFF0C\u5DF2\u6709\u65B9\u6848\u4E0E\u8349\u7A3F\u4ECD\u4FDD\u7559\u3002", OPPORTUNITY_INVALID_OUTPUT: "\u6A21\u578B\u8FD4\u56DE\u7684\u673A\u4F1A\u7F3A\u5C11\u53EF\u6838\u5BF9\u4F9D\u636E\uFF0C\u8BF7\u91CD\u8BD5\uFF1B\u672A\u5F00\u59CB\u4EFB\u4F55\u4EFB\u52A1\u3002", OPPORTUNITY_INTERRUPTED: "\u4E0A\u6B21\u673A\u4F1A\u53D1\u73B0\u5DF2\u505C\u6B62\uFF0C\u6CA1\u6709\u81EA\u52A8\u91CD\u53D1\u6A21\u578B\u8BF7\u6C42\u3002", OPPORTUNITY_PENDING: "\u91C7\u7EB3\u7ED3\u679C\u5C1A\u672A\u6838\u5B9E\uFF0C\u5DF2\u4FDD\u7559\u8BB0\u5F55\uFF0C\u6CA1\u6709\u91CD\u590D\u5F00\u542F\u4EFB\u52A1\u3002", OPPORTUNITY_WORKSPACE_MISMATCH: "\u8FD9\u6761\u673A\u4F1A\u7ED1\u5B9A\u4E86\u53E6\u4E00\u4E2A\u5DE5\u4F5C\u533A\uFF0C\u8BF7\u8FD4\u56DE\u539F\u5DE5\u4F5C\u533A\u7EE7\u7EED\u3002", CONTEXT_UNAVAILABLE: "\u65E0\u6CD5\u6838\u5BF9\u539F\u76EE\u5F55\uFF0C\u5DF2\u505C\u6B62\u3002\u8BF7\u91CD\u65B0\u9009\u62E9\u53EA\u6709\u4E00\u4E2A\u76EE\u5F55\u7684\u5DE5\u4F5C\u533A\u548C\u6240\u9700\u6587\u4EF6\u3002", CONTEXT_FILE_BLOCKED: "\u6240\u9009\u6587\u4EF6\u4E0D\u7B26\u5408\u672C\u6B21\u6587\u672C\u8BFB\u53D6\u8303\u56F4\uFF0C\u8BF7\u6362\u4E00\u4EFD\u666E\u901A\u6587\u672C\u6750\u6599\u3002", CONTEXT_LIMIT: "\u6240\u9009\u6750\u6599\u8D85\u8FC7\u672C\u6B21\u8BFB\u53D6\u4E0A\u9650\uFF0C\u8BF7\u51CF\u5C11\u6587\u4EF6\u3002" });
 var FinderError = class extends Error {
   constructor(code, status) {
     super(messages[code] || messages.MODEL_REQUEST_FAILED);
@@ -273,7 +273,17 @@ function createOpportunityClient({ getState, publish, fetchRequest = globalThis.
   const edit = (change) => patch({ opportunityDraft: { ...draft(), ...change }, opportunityError: "" });
   async function metadata(workspaceId) {
     if (!workspaceId) return false;
-    return call("opportunity-context", { workspaceId }, (value) => patch({ opportunityFiles: choices(value.files).filter((f2) => typeof f2?.path === "string"), opportunityFilesTruncated: value.truncated === true }));
+    return call("opportunity-context", { workspaceId }, (value) => {
+      const selected = draft();
+      if (selected.workspaceId !== workspaceId || value.workspaceId !== workspaceId) return;
+      const changed = selected.paths.length && selected.directoryKey !== value.directoryKey;
+      patch({
+        opportunityDraft: { ...selected, directoryKey: value.directoryKey, paths: changed ? [] : selected.paths },
+        opportunityFiles: choices(value.files).filter((f2) => typeof f2?.path === "string"),
+        opportunityFilesTruncated: value.truncated === true,
+        ...changed ? { opportunityError: "\u5DE5\u4F5C\u533A\u76EE\u5F55\u5DF2\u53D8\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u8981\u7528\u7684\u6587\u4EF6\u3002" } : {}
+      });
+    });
   }
   const methods = {
     async refreshOpportunityStatus() {
@@ -307,7 +317,7 @@ function createOpportunityClient({ getState, publish, fetchRequest = globalThis.
     },
     async openOpportunitySettings() {
       const state = getState(), consent = state.opportunity?.consent || {};
-      patch({ opportunityEditing: true, opportunityError: "", opportunityDraft: { historyTaskIds: [...choices(consent.historyTaskIds)], workspaceId: consent.workspace?.workspaceId || state.workspaceId || "", paths: [...choices(consent.workspace?.paths)] }, opportunityFiles: [] });
+      patch({ opportunityEditing: true, opportunityError: "", opportunityDraft: { historyTaskIds: [...choices(consent.historyTaskIds)], workspaceId: consent.workspace?.workspaceId || state.workspaceId || "", paths: [...choices(consent.workspace?.paths)], directoryKey: consent.workspace?.directoryKey }, opportunityFiles: [] });
       return metadata(draft().workspaceId);
     },
     closeOpportunitySettings() {
@@ -316,7 +326,7 @@ function createOpportunityClient({ getState, publish, fetchRequest = globalThis.
     },
     async setOpportunityWorkspace(workspaceId) {
       if (pending) abort();
-      edit({ workspaceId: string(workspaceId, 200), paths: [] });
+      edit({ workspaceId: string(workspaceId, 200), paths: [], directoryKey: void 0 });
       patch({ opportunityFiles: [] });
       return metadata(workspaceId);
     },
@@ -358,7 +368,7 @@ function createOpportunityClient({ getState, publish, fetchRequest = globalThis.
         patch({ opportunityError: "\u8BF7\u5148\u9009\u62E9\u6750\u6599\u6240\u5C5E\u7684\u5DE5\u4F5C\u533A\u3002" });
         return false;
       }
-      const ok = await call("opportunity-grant", { enabled: true, historyTaskIds, ...paths.length ? { workspace: { workspaceId: scope.workspaceId, paths } } : {} }, (value) => {
+      const ok = await call("opportunity-grant", { enabled: true, historyTaskIds, ...paths.length ? { workspace: { workspaceId: scope.workspaceId, paths, directoryKey: scope.directoryKey } } : {} }, (value) => {
         rememberStop(false);
         apply2(value.opportunity);
         patch({ opportunityEditing: false, opportunityAdoption: null });
@@ -440,7 +450,8 @@ function createOpportunityClient({ getState, publish, fetchRequest = globalThis.
 }
 
 // src/creator-handoff.js
-var supportsCreatorHost = (version) => typeof version === "string" && (["0.2.1-rc.5", "0.2.2-rc.1", "0.2.2-rc.2", "0.2.2-rc.3", "0.2.2-rc.4", "0.2.2-rc.5"].includes(version) || /^0\.2\.3(?:-(?:alpha|rc)\.\d+)?$/u.test(version) || /^0\.3\.\d+(?:-rc\.\d+)?$/u.test(version));
+var creatorPresetForHost = (version) => version === "0.4.1-alpha.1" ? "ptc" : "cordis";
+var supportsCreatorHost = (version) => typeof version === "string" && (["0.2.1-rc.5", "0.2.2-rc.1", "0.2.2-rc.2", "0.2.2-rc.3", "0.2.2-rc.4", "0.2.2-rc.5", "0.4.0-rc.1", "0.4.0-rc.2", "0.4.1-alpha.1"].includes(version) || /^0\.2\.3(?:-(?:alpha|rc)\.\d+)?$/u.test(version) || /^0\.3\.\d+(?:-rc\.\d+)?$/u.test(version));
 var localAttempts = /* @__PURE__ */ new WeakMap();
 var identity = (value) => typeof value === "string" && value.trim() ? value : void 0;
 var stopped = Symbol("cancelled");
@@ -523,7 +534,7 @@ async function prepareCreatorDraft(ctx, options = {}) {
   };
   let createResult;
   try {
-    createResult = ctx.sessions.create({ workspaceId, agentPreset: "cordis" });
+    createResult = ctx.sessions.create({ workspaceId, agentPreset: creatorPresetForHost(hostVersion) });
   } catch (error) {
     createResult = Promise.reject(error);
   }
@@ -550,7 +561,7 @@ async function prepareCreatorDraft(ctx, options = {}) {
   if (!current()) return finish(cancelled({ sessionId, completion }));
   let reference;
   try {
-    reference = ctx.sessions.retain(sessionId, { source: "controllerOperation", ...signal ? { signal } : {} });
+    reference = ctx.sessions.retain(sessionId, { source: "controllerOperation", facets: { conversation: true }, ...signal ? { signal } : {} });
     const ready = await waitFor(reference.ready, signal);
     if (ready === stopped || !current()) return finish(cancelled({ sessionId, completion }));
     const binding = reference.binding;
@@ -563,7 +574,7 @@ async function prepareCreatorDraft(ctx, options = {}) {
     };
     if (!exactBinding()) return finish(await saveResult({ status: "blocked", reason: "binding-changed" }));
     const preset = binding.session?.projections?.faceOf?.("agentPreset")?.getSnapshot?.();
-    if (preset !== "cordis") return finish(await saveResult({ status: "blocked", reason: "preset-mismatch" }));
+    if (preset !== creatorPresetForHost(hostVersion)) return finish(await saveResult({ status: "blocked", reason: "preset-mismatch" }));
     const workspaces = ctx.workspaces.list.getSnapshot();
     const workspace = workspaces?.items?.find((item) => item.workspaceId === workspaceId);
     if (workspaces?.phase !== "ready" || !Array.isArray(workspace?.sessionIds) || !workspace.sessionIds.includes(sessionId)) {
@@ -614,6 +625,34 @@ var deferred = () => {
 };
 var ownsMessage = (message, requestId) => message?.source?.kind === "user" && message.source.rpcId === requestId;
 var textOf = (message) => Array.isArray(message?.content) ? message.content.filter((part) => part.type === "text").map((part) => part.text || "").join("\n") : "";
+function workspaceTarget(ctx, workspaceId) {
+  try {
+    const list3 = ctx.workspaces.list.getSnapshot();
+    const rows = list3?.phase === "ready" && list3.items.filter((ws) => ws.workspaceId === workspaceId);
+    if (!workspaceId || rows.length !== 1) return;
+    const { path, defaultEnvironmentId: id } = rows[0];
+    let environment;
+    if ("defaultEnvironmentId" in rows[0]) {
+      const matches = ctx.workspaces.environments.getSnapshot().filter((env) => env.environmentId === id);
+      if (!identity2(id) || !identity2(path) || matches.length !== 1) return;
+      const { resources, updatedAt } = matches[0];
+      if (!Array.isArray(resources) || resources.length !== 1 || resources[0]?.kind !== "dir" || resources[0].path !== path || !identity2(updatedAt)) return;
+      environment = [id, updatedAt];
+    }
+    return { workspaceId, environment, path, key: JSON.stringify([workspaceId, path, environment]) };
+  } catch {
+    return void 0;
+  }
+}
+async function checkExecutionDirectory(ctx, target) {
+  if (!target?.environment || !identity2(target.path)) return false;
+  try {
+    const answered = await ctx.workspaces.checkResources([{ kind: "dir", path: target.path }]);
+    return answered === true && ctx.workspaces.unavailableDirectories.getSnapshot().has(target.path) === false && workspaceTarget(ctx, target.workspaceId)?.key === target.key;
+  } catch {
+    return false;
+  }
+}
 function inferWorkspace(ctx, selectedId) {
   try {
     const workspaces = ctx.workspaces?.list?.getSnapshot();
@@ -703,6 +742,8 @@ function readEvidence(entries, requestId) {
 }
 async function executeInWorkspace(ctx, options = {}) {
   const { attempt = {}, acquired = false, allowSubmit = false, record: record2, prepareExecution, claimSubmission, claimCancellation, onReference, onStatus, onHandle, signal } = options;
+  const selected = options.target ?? workspaceTarget(ctx, attempt.workspaceId);
+  const unchanged = () => Boolean(selected && selected.key === workspaceTarget(ctx, attempt.workspaceId)?.key);
   const canAcquire = acquired === true && attempt.provenance === "local" && attempt.status === "claimed" && !identity2(attempt.sessionId);
   const canResume = allowSubmit === true && attempt.provenance === "local" && attempt.status === "created" && Boolean(identity2(attempt.sessionId));
   const wantsSubmission = canAcquire || canResume;
@@ -743,6 +784,15 @@ async function executeInWorkspace(ctx, options = {}) {
     if (state.terminal) finished.resolve(state);
   };
   const exact = () => !disposed && binding?.sessionId === sessionId && ctx.sessions.binding(sessionId) === binding;
+  const attached = () => {
+    try {
+      const list3 = ctx.workspaces.list.getSnapshot();
+      return unchanged() && list3?.phase === "ready" && list3.items?.some((ws) => ws.workspaceId === attempt.workspaceId && ws.sessionIds?.includes(sessionId));
+    } catch {
+      return false;
+    }
+  };
+  const lostWorkspace = "\u65E0\u6CD5\u6838\u5B9E\u4F1A\u8BDD\u4ECD\u5728\u539F\u5DE5\u4F5C\u533A\uFF0C\u4EFB\u52A1\u672A\u53D1\u9001\u3002";
   const save = async (status, message) => {
     const row = { attemptId: attempt.attemptId, requestId: attempt.requestId, taskId: attempt.taskId, revisionId: attempt.revisionId, kind: attempt.kind, workspaceId: attempt.workspaceId, status, ...sessionId ? { sessionId } : {}, ...message ? { message } : {} };
     try {
@@ -985,6 +1035,10 @@ async function executeInWorkspace(ctx, options = {}) {
         emit({ phase: "blocked", summary: "\u5BBF\u4E3B\u6267\u884C\u6216\u5B98\u65B9\u6743\u9650\u754C\u9762\u4E0D\u53EF\u7528" });
         return;
       }
+      if (wantsSubmission && !unchanged()) {
+        emit({ phase: "blocked", summary: lostWorkspace, terminal: true });
+        return;
+      }
       if (canAcquire) {
         if (cancelled || disposed) {
           emit({ phase: "cancelled", summary: "\u5DF2\u53D6\u6D88\uFF0C\u672A\u63D0\u4EA4\u6267\u884C", terminal: true });
@@ -995,7 +1049,7 @@ async function executeInWorkspace(ctx, options = {}) {
           return;
         }
         try {
-          sessionId = identity2(await ctx.sessions.create({ workspaceId: attempt.workspaceId, agentPreset: attempt.kind === "create" ? "cordis" : "standard" }));
+          sessionId = identity2(await ctx.sessions.create({ workspaceId: attempt.workspaceId, agentPreset: attempt.kind === "create" ? creatorPresetForHost(options.hostVersion) : "standard" }));
         } catch (error) {
           sessionId = identity2(error?.rpcError?.details?.sessionId);
           if (sessionId) await save("created", "\u4F1A\u8BDD\u5DF2\u521B\u5EFA\uFF0C\u4F46\u5DE5\u4F5C\u533A\u5173\u8054\u5C1A\u672A\u786E\u8BA4");
@@ -1023,13 +1077,12 @@ async function executeInWorkspace(ctx, options = {}) {
         return;
       }
       const preset = binding.session.projections?.faceOf?.("agentPreset")?.getSnapshot?.();
-      const expected = attempt.kind === "create" ? "cordis" : "standard";
+      const expected = attempt.kind === "create" ? creatorPresetForHost(options.hostVersion) : "standard";
       if (preset !== expected) {
         emit({ phase: "blocked", summary: "\u6267\u884C\u4F1A\u8BDD\u7C7B\u578B\u672A\u6838\u5B9E", details: `\u9700\u8981 ${expected}` });
         return;
       }
-      const workspaces = ctx.workspaces.list.getSnapshot();
-      if (workspaces?.phase !== "ready" || !workspaces.items?.some((ws) => ws.workspaceId === attempt.workspaceId && ws.sessionIds?.includes(sessionId))) {
+      if (!attached()) {
         emit({ phase: "blocked", summary: "\u6267\u884C\u4F1A\u8BDD\u5DE5\u4F5C\u533A\u5C1A\u672A\u6838\u5B9E" });
         return;
       }
@@ -1064,6 +1117,7 @@ async function executeInWorkspace(ctx, options = {}) {
         if (typeof prepareExecution !== "function") throw new Error("\u63D2\u4EF6\u51C6\u5907\u670D\u52A1\u4E0D\u53EF\u7528\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u539F\u65B9\u6848\u3002");
         emit({ phase: "preparing", summary: "\u6B63\u5728\u51C6\u5907\u65B9\u6848\u9700\u8981\u7684\u63D2\u4EF6", details: "\u81EA\u52A8\u5B89\u88C5\u5E76\u542F\u7528\uFF0C\u51C6\u5907\u597D\u540E\u7EE7\u7EED\u5F53\u524D\u5DE5\u4F5C\u533A\u7684\u4EFB\u52A1\u3002" });
         const row = { attemptId: attempt.attemptId, requestId: attempt.requestId, taskId: attempt.taskId, revisionId: attempt.revisionId, kind: attempt.kind, workspaceId: attempt.workspaceId, sessionId };
+        if (!attached()) throw new Error(lostWorkspace);
         installationController = new AbortController();
         let prepared;
         try {
@@ -1079,6 +1133,7 @@ async function executeInWorkspace(ctx, options = {}) {
         if (prepared?.ready !== true || !verified || Object.keys(row).some((key) => verified[key] !== row[key]) || verified.status !== "created" || verified.provenance !== "local") throw new Error("\u63D2\u4EF6\u51C6\u5907\u7ED3\u679C\u5C1A\u672A\u786E\u8BA4\uFF0C\u4EFB\u52A1\u6CA1\u6709\u53D1\u9001\u3002\u8BF7\u5728\u539F\u65B9\u6848\u91CD\u8BD5\u3002");
         if (!exact() || !mounted) throw new Error("\u6267\u884C\u754C\u9762\u8FDE\u63A5\u5DF2\u53D8\u5316\uFF0C\u4EFB\u52A1\u6CA1\u6709\u53D1\u9001\u3002");
       }
+      if (!attached()) throw new Error(lostWorkspace);
       let canonical;
       try {
         const row = { attemptId: attempt.attemptId, requestId: attempt.requestId, taskId: attempt.taskId, revisionId: attempt.revisionId, kind: attempt.kind, workspaceId: attempt.workspaceId, sessionId };
@@ -1102,6 +1157,10 @@ async function executeInWorkspace(ctx, options = {}) {
       if (await cancelledBeforeSend()) return;
       if (!exact() || !mounted) {
         emit({ phase: "blocked", summary: "\u6267\u884C\u754C\u9762\u5C1A\u672A\u5C31\u7EEA" });
+        return;
+      }
+      if (!attached()) {
+        if (await save("failed", lostWorkspace)) emit({ phase: "blocked", summary: lostWorkspace, terminal: true });
         return;
       }
       emit({ phase: "submitting", summary: "\u6B63\u5728\u63D0\u4EA4\u6267\u884C" });
@@ -5925,6 +5984,7 @@ function createExperienceView(React2) {
       "creation-start": "\u6B63\u5728\u6574\u7406\u8981\u521B\u5EFA\u7684\u63D2\u4EF6",
       "creation-update": "\u6B63\u5728\u66F4\u65B0\u63D2\u4EF6\u65B9\u6848",
       "creation-refine": "\u6B63\u5728\u6839\u636E\u4F60\u7684\u8865\u5145\u4FEE\u6539\u65B9\u6848",
+      "open-sync": "\u6B63\u5728\u6838\u5BF9\u5DF2\u4FDD\u5B58\u7684\u65B9\u6848\u7248\u672C",
       reset: "\u6B63\u5728\u4FDD\u7559\u539F\u4EFB\u52A1\u5E76\u5F00\u59CB\u65B0\u9700\u6C42"
     }[state.busy] || (state.searching ? "\u6B63\u5728\u67E5\u627E\u53EF\u884C\u8DEF\u5F84" : state.followupPending ? "\u6B63\u5728\u66F4\u65B0\u8FD9\u4EFD\u65B9\u6848" : "\u6B63\u5728\u5904\u7406");
     const waited = state.searchingSince && state.clock ? Math.max(0, Math.round((state.clock - state.searchingSince) / 1e3)) : 0;
@@ -5940,7 +6000,7 @@ function createExperienceView(React2) {
       { className: "pfv_progress", role: "status" },
       h("span", { className: "pfv_progress_dot", "aria-hidden": true }),
       h("span", null, progress),
-      button2("\u505C\u6B62", () => controller.cancel(), { className: "pfv_button pfv_quiet", "aria-label": "\u505C\u6B62\u5F53\u524D\u64CD\u4F5C\u5E76\u4FDD\u7559\u5185\u5BB9" })
+      state.busy === "open-sync" ? null : button2("\u505C\u6B62", () => controller.cancel(), { className: "pfv_button pfv_quiet", "aria-label": "\u505C\u6B62\u5F53\u524D\u64CD\u4F5C\u5E76\u4FDD\u7559\u5185\u5BB9" })
     ) : null;
     const hostVersion = typeof state.bootstrap?.hostVersion === "string" ? state.bootstrap.hostVersion : "";
     const catalogue = visibleFeatured(featuredCatalog, hostVersion);
@@ -6418,7 +6478,7 @@ function createExperienceView(React2) {
       }
     });
     const confirmOrRun = (spec, run) => {
-      if (typeof onRequestConfirm === "function") return onRequestConfirm({ ...spec, requireWorkspace: true, onConfirm: () => {
+      if (typeof onRequestConfirm === "function") return onRequestConfirm({ ...spec, requireWorkspace: true, onConfirm: (target) => {
         const latest = controller.getSnapshot?.();
         if (latest && (latest.taskId !== state.taskId || latest.revisionId !== state.revisionId)) {
           controller.reportError?.("\u5F53\u524D\u65B9\u6848\u7248\u672C\u5DF2\u53D8\u5316\uFF0C\u8BF7\u6838\u5BF9\u6700\u65B0\u5361\u7247\u540E\u518D\u786E\u8BA4\u6267\u884C\u3002");
@@ -6427,6 +6487,13 @@ function createExperienceView(React2) {
         if (latest && text13(latest.followupText).trim()) {
           controller.reportError?.("\u8F93\u5165\u6846\u8FD8\u6709\u672A\u53D1\u9001\u7684\u8865\u5145\uFF0C\u8BF7\u5148\u53D1\u9001\u6216\u6E05\u7A7A\u540E\u518D\u5F00\u59CB\u6267\u884C\u3002");
           return false;
+        }
+        if (target) {
+          if (!latest?.workspaces?.some((w) => w.workspaceId === target) || latest.workspacePhase !== "ready") {
+            controller.reportError?.("\u76EE\u6807\u5DE5\u4F5C\u533A\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u3002");
+            return false;
+          }
+          controller.selectWorkspace(target);
         }
         return run();
       } });
@@ -7056,7 +7123,7 @@ function attachDialogLightDismiss(dialog, onDismiss) {
 }
 function createConfirmDialog(React2) {
   const h = React2.createElement;
-  return function ConfirmDialog({ modal, workspaceId = "", workspaces = [], onSelectWorkspace, onDismiss }) {
+  return function ConfirmDialog({ modal, workspaceId = "", workspaces = [], onSelectWorkspace, onDismiss, checkTarget, available }) {
     const dialogRef = React2.useRef(null);
     const cancelBtnRef = React2.useRef(null);
     const closedByAction = React2.useRef("");
@@ -7090,12 +7157,17 @@ function createConfirmDialog(React2) {
     };
     const finishConfirm = () => {
       if (needWorkspace) return;
+      if (modal.requireWorkspace && checkTarget && !checkTarget(workspaceId)) {
+        onSelectWorkspace?.("");
+        return;
+      }
       closedByAction.current = "confirm";
       const dialog = dialogRef.current;
       if (dialog) dialog.returnValue = "";
       if (dialog?.open && typeof dialog.close === "function") dialog.close("confirm");
       onDismiss?.();
-      modal.onConfirm?.();
+      if (modal.requireWorkspace) modal.onConfirm?.(workspaceId);
+      else modal.onConfirm?.();
     };
     return h(
       "dialog",
@@ -7151,7 +7223,14 @@ function createConfirmDialog(React2) {
             onChange: (event) => onSelectWorkspace?.(event.target.value)
           },
           h("option", { value: "" }, "\u9009\u62E9\u76EE\u6807\u5DE5\u4F5C\u533A"),
-          ...workspaces.map((item) => h("option", { key: item.workspaceId, value: item.workspaceId }, item.title))
+          ...workspaces.map((item) => {
+            const disabled = available && !available(item.workspaceId);
+            return h(
+              "option",
+              { key: item.workspaceId, value: item.workspaceId, disabled },
+              disabled ? item.title + "\uFF08\u65E0\u6CD5\u786E\u5B9A\u552F\u4E00\u76EE\u5F55\uFF09" : item.title
+            );
+          })
         )
       ) : modal.showWorkspacePicker && modal.requireWorkspace && !hasWorkspaces ? h("p", { className: "pf_modal_ws pf8_fine", role: "status" }, "\u5F53\u524D DSH \u5C1A\u672A\u6253\u5F00\u4EFB\u4F55\u5DE5\u4F5C\u533A\uFF0C\u8BF7\u5148\u5728\u5DE6\u4FA7\u6DFB\u52A0\u6216\u6253\u5F00\u5DE5\u4F5C\u533A\u540E\u518D\u6267\u884C\u3002") : null,
       h(
@@ -9911,7 +9990,7 @@ function presetOf(ctx, sessionId) {
     return null;
   }
 }
-async function openCreatorContinuation(ctx, sessionId, prompt) {
+async function openCreatorContinuation(ctx, sessionId, prompt, preset = CREATOR_PRESET) {
   const fail2 = (message) => {
     const error = new Error(message);
     error.safeForUser = true;
@@ -9921,13 +10000,15 @@ async function openCreatorContinuation(ctx, sessionId, prompt) {
   const workspaceId = Array.isArray(items9) ? items9.find((item) => Array.isArray(item?.sessionIds) && item.sessionIds.includes(sessionId))?.workspaceId : void 0;
   if (!workspaceId) throw fail2("\u6CA1\u627E\u5230\u8FD9\u4E2A\u4F1A\u8BDD\u6240\u5728\u7684\u5DE5\u4F5C\u533A\uFF0C\u8BF7\u4ECE\u5DE6\u4FA7\u65B0\u5EFA\u521B\u9020\u6A21\u5F0F\u4F1A\u8BDD\u3002");
   if (typeof ctx.sessions?.create !== "function" || typeof ctx.sessions?.retain !== "function" || typeof ctx.uiWorkspace?.openSession !== "function") throw fail2("\u5F53\u524D DSH \u7248\u672C\u4E0D\u652F\u6301\u81EA\u52A8\u5F00\u65B0\u7A97\u53E3\u3002");
-  const created = await ctx.sessions.create({ workspaceId, agentPreset: CREATOR_PRESET });
+  const agentPreset = preset === "ptc" ? "ptc" : CREATOR_PRESET;
+  const created = await ctx.sessions.create({ workspaceId, agentPreset });
   const nextId = typeof created === "string" ? created : text14(created?.sessionId) || text14(created?.id);
   if (!nextId) throw fail2("\u65B0\u7A97\u53E3\u7684\u521B\u5EFA\u7ED3\u679C\u5C1A\u672A\u786E\u8BA4\uFF0C\u8BF7\u5230\u5DE6\u4FA7\u4F1A\u8BDD\u5217\u8868\u67E5\u770B\u3002");
-  const reference = ctx.sessions.retain(nextId, { source: "controllerOperation" });
+  const reference = ctx.sessions.retain(nextId, { source: "controllerOperation", facets: { conversation: true } });
   try {
     await reference.ready;
     const binding = reference.binding;
+    if (agentPreset === "ptc" && (presetOf(ctx, nextId) !== agentPreset || ctx.sessions.binding(nextId) !== binding)) throw fail2("\u65B0\u7A97\u53E3\u7C7B\u578B\u8FD8\u6CA1\u6838\u5B9E\uFF0C\u4EA4\u63A5\u5185\u5BB9\u672A\u5199\u5165\u3002");
     const conversation = binding?.ctx?.get?.("conversation", false);
     const status = typeof conversation?.input?.requestDraftInitialization === "function" ? conversation.input.requestDraftInitialization(binding, { prompt, clearPreviousDraft: false }) : "unavailable";
     ctx.uiWorkspace.openSession(nextId);
@@ -10008,7 +10089,19 @@ function createCreatorStrip(React2, { ctx, request, openSettings }) {
         if (typeof stop === "function") stop();
       };
     }, [sessionId]);
-    const creator = preset === CREATOR_PRESET;
+    React2.useEffect(() => {
+      if (preset !== "ptc" || !sessionId) return void 0;
+      let live = true;
+      void request("creator-session", { sessionId }).then((value) => {
+        if (live && value?.sessionId === sessionId) setData(value);
+      }).catch(() => {
+        if (live) setData(null);
+      });
+      return () => {
+        live = false;
+      };
+    }, [preset, sessionId]);
+    const creator = preset === CREATOR_PRESET || preset === "ptc" && data?.sessionId === sessionId && data.finderCreator === true;
     React2.useEffect(() => {
       if (!creator || !sessionId) return void 0;
       let live = true, timer = null, seen = -1;
@@ -10084,7 +10177,7 @@ function createCreatorStrip(React2, { ctx, request, openSettings }) {
     const openNext = () => {
       setBusy("next");
       showNotice("");
-      void openCreatorContinuation(ctx, sessionId, creatorHandoffPrompt(data.steps)).then((result) => {
+      void openCreatorContinuation(ctx, sessionId, creatorHandoffPrompt(data.steps), preset).then((result) => {
         if (result.draft !== "applied") showNotice("\u65B0\u7A97\u53E3\u5DF2\u6253\u5F00\uFF0C\u4EA4\u63A5\u5185\u5BB9\u6CA1\u80FD\u653E\u8FDB\u8F93\u5165\u6846\uFF0C\u53EF\u4EE5\u624B\u52A8\u8BF4\u660E\u8FDB\u5C55\u3002");
       }).catch((error) => showNotice(error?.safeForUser ? error.message : "\u6CA1\u80FD\u5F00\u65B0\u7A97\u53E3\uFF0C\u8BF7\u4ECE\u5DE6\u4FA7\u65B0\u5EFA\u521B\u9020\u6A21\u5F0F\u4F1A\u8BDD\u3002")).finally(() => setBusy(""));
     };
@@ -10266,6 +10359,24 @@ async function prepareSessionDraft(ctx, workspaceId, prompt, signal, stillCurren
     reference.release();
   }
 }
+function workspaceLabels(items9) {
+  const count2 = (values) => {
+    const tally = /* @__PURE__ */ new Map();
+    for (const value of values) tally.set(value, (tally.get(value) || 0) + 1);
+    return tally;
+  };
+  const titles = count2(items9.map((w) => w.title.trim()));
+  const labels = items9.map((w) => {
+    if (titles.get(w.title.trim()) === 1) return w.title;
+    const suffix = text15(w.path).split(/[\\/]/).filter(Boolean).slice(-2).join("/");
+    return suffix ? w.title.trim() + " \xB7 " + suffix : w.title.trim();
+  });
+  const copies = count2(labels);
+  return items9.map((w, i) => {
+    const title = copies.get(labels[i]) > 1 ? labels[i] + " \xB7 " + w.workspaceId : labels[i];
+    return title === w.title ? w : { ...w, title };
+  });
+}
 function createFinderController(ctx, options = {}) {
   const fetchRequest = options.fetch ?? globalThis.fetch;
   const progressFetch = options.progressFetch ?? (options.fetch ? null : globalThis.fetch);
@@ -10428,18 +10539,23 @@ function createFinderController(ctx, options = {}) {
     }
   };
   let chosenWorkspace = null;
+  const pendingTarget = (snapshot) => {
+    const attempts = snapshot.executions.filter((a) => a?.provenance === "local" && a.taskId === snapshot.taskId && a.revisionId === snapshot.revisionId);
+    if (!attempts.some((a) => a.status === "claimed" && !a.sessionId)) return null;
+    return attempts.length === 1 ? attempts[0].workspaceId : "";
+  };
   const syncWorkspaces = () => {
     const value = workspaceSnapshot();
-    const items9 = Array.isArray(value?.items) ? value.items.filter((item) => typeof item?.workspaceId === "string" && typeof item?.title === "string") : [];
+    const items9 = workspaceLabels(Array.isArray(value?.items) ? value.items.filter((item) => typeof item?.workspaceId === "string" && typeof item?.title === "string") : []);
     const inferred = inferWorkspace(ctx, state.workspaceId);
-    const explicit = chosenWorkspace?.taskId && chosenWorkspace.taskId === state.taskId ? chosenWorkspace.workspaceId : null;
+    const explicit = chosenWorkspace?.taskId && chosenWorkspace.taskId === state.taskId ? chosenWorkspace.key && chosenWorkspace.key === workspaceTarget(ctx, chosenWorkspace.workspaceId)?.key ? chosenWorkspace.workspaceId : "" : pendingTarget(state);
     const workspaceId = explicit !== null ? items9.some((item) => item.workspaceId === explicit) ? explicit : "" : inferred?.workspaceId || (inferred?.reason === "pending" && items9.some((item) => item.workspaceId === state.workspaceId) ? state.workspaceId : "");
     const labelWorkspaceId = state.execution && executionSource?.taskId === state.taskId && executionSource?.revisionId === state.revisionId ? executionSource.workspaceId : workspaceId;
     const executionWorkspaceLabel = items9.find((item) => item.workspaceId === labelWorkspaceId)?.title || "";
     publish({ workspaces: items9, workspacePhase: value?.phase === "ready" ? "ready" : "pending", workspaceId, executionWorkspaceLabel, preservedTarget: state.preservedTarget?.workspaceId === workspaceId ? state.preservedTarget : null });
   };
   syncWorkspaces();
-  let stopWorkspaces;
+  let stopWorkspaces, stopEnvironments;
   let stopSessions;
   try {
     stopSessions = ctx.sessions?.list?.subscribe(syncWorkspaces);
@@ -10449,13 +10565,18 @@ function createFinderController(ctx, options = {}) {
     stopWorkspaces = ctx.workspaces?.list?.subscribe(syncWorkspaces);
   } catch {
   }
+  try {
+    stopEnvironments = ctx.workspaces?.environments?.subscribe(syncWorkspaces);
+  } catch {
+  }
   const run = async (kind, path, body, applyValue) => {
     if (closed || operation) return false;
     const id = ++sequence;
     const controller = new AbortController();
-    const turnId = ["analyze", "refine", "recommend", "creation-start", "creation-update", "creation-refine"].includes(kind) && globalThis.crypto?.getRandomValues ? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("") : "";
+    const switching = kind === "open" && state.view === "find" && body.taskId === state.taskId && state.planRevisions.some((rev) => rev.revisionId === body.revisionId);
+    const turnId = (switching || ["analyze", "refine", "recommend", "creation-start", "creation-update", "creation-refine"].includes(kind)) && globalThis.crypto?.getRandomValues ? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("") : "";
     const isActionTurn = ["creation-start", "creation-update"].includes(kind);
-    operation = { id, controller, kind, turnId };
+    operation = { id, controller, kind, turnId, switching };
     if (turnId) controller.signal.addEventListener("abort", async () => {
       const userStop = controller.signal.reason === "cancelled";
       if (!userStop && controller.signal.reason !== "timeout") return;
@@ -10479,17 +10600,28 @@ function createFinderController(ctx, options = {}) {
         }
       } catch {
       }
+      if (switching && userStop && !closed && sequence === token) {
+        operation = null;
+        await run("open-sync", "history", {}, (value) => {
+          const w = value?.workflow;
+          if (!validSavedWorkflow(w) || w.taskId !== body.taskId || ![state.revisionId, body.revisionId].includes(w.revisionId))
+            throw handoffFailure("\u672A\u786E\u8BA4\u5207\u6362\u540E\u7684\u7248\u672C\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u65B9\u6848\u6838\u5BF9\u3002");
+          const moved = w.revisionId !== state.revisionId;
+          if (moved) applyValue(value);
+          publish({ notice: !stopped2 && !lateCommitted ? "\u505C\u6B62\u8BF7\u6C42\u672A\u786E\u8BA4\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u65B9\u6848\u6838\u5BF9\u7248\u672C\u3002" : moved ? "\u5207\u6362\u5DF2\u4FDD\u5B58\uFF0C\u5DF2\u663E\u793A\u5BF9\u5E94\u7248\u672C\u3002" : "\u5DF2\u505C\u6B62\u5207\u6362\uFF0C\u4ECD\u4FDD\u7559\u539F\u65B9\u6848\u3002" });
+        });
+        return;
+      }
       if (userStop && !closed && sequence === token && state.notice === "\u6B63\u5728\u505C\u6B62\u2026") {
         if (!isActionTurn && !stopped2 && lateCommitted && state.taskId && !operation) {
           const preservedDraft = state.followupText;
-          const synced = await run("open", "open", { taskId: state.taskId }, (value) => {
+          const synced = await run("history", "history", {}, (value) => {
             if (!validSavedWorkflow(value?.workflow) || value.workflow.taskId !== state.taskId) throw handoffFailure("\u7ED3\u679C\u540C\u6B65\u672A\u786E\u8BA4");
             applyEnvelope(value, {
               view: "find",
               stayOnPlanCard: true,
-              transitionKind: "updated",
-              notice: "\u4FEE\u6539\u5728\u505C\u6B62\u524D\u5DF2\u5B8C\u6210\uFF0C\u5DF2\u540C\u6B65\u5230\u6700\u65B0\u65B9\u6848\uFF1B\u5982\u9700\u9000\u56DE\u53EF\u70B9\u300C\u64A4\u56DE\u8FD9\u6B21\u4FEE\u6539\u300D\u3002",
-              ...preservedDraft.trim() ? { followupText: preservedDraft } : {}
+              notice: "\u5DF2\u540C\u6B65\u5F53\u524D\u4FDD\u5B58\u7684\u65B9\u6848\uFF0C\u8BF7\u6838\u5BF9\u5361\u7247\u548C\u4FDD\u7559\u7684\u8F93\u5165\u3002",
+              ...!readFollowup(state.taskId, value.workflow.revisionId).followupText.trim() && preservedDraft.trim() ? { followupText: preservedDraft } : {}
             });
           });
           if (synced) return;
@@ -10502,7 +10634,7 @@ function createFinderController(ctx, options = {}) {
       }
     }, { once: true });
     publish({ busy: kind, error: "", lastErrorCode: "", lastErrorDetails: null, notice: "", telemetryWarning: "" });
-    const timer = setTimeout(() => controller.abort("timeout"), ["recommend", "creation-start", "creation-update", "creation-refine", "opportunity-adopt"].includes(kind) ? 3e5 : 125e3);
+    const timer = setTimeout(() => controller.abort("timeout"), kind === "open-sync" ? 8e3 : ["recommend", "creation-start", "creation-update", "creation-refine", "opportunity-adopt"].includes(kind) ? 3e5 : 125e3);
     timer?.unref?.();
     try {
       const response = await fetchRequest(endpoint2 + path, {
@@ -10827,15 +10959,21 @@ function createFinderController(ctx, options = {}) {
   const saveFollowup = (value, taskId = state.taskId, revisionId = state.revisionId) => {
     const key = followupKey(taskId, revisionId);
     if (!key) return;
-    followupCache.set(key, value);
     let followupWarning = "";
     try {
       if (!draftStorage?.setItem) throw new Error("unavailable");
       draftStorage.setItem(key, value);
+      followupCache.delete(key);
     } catch {
+      followupCache.set(key, value);
       followupWarning = "\u8C03\u6574\u5185\u5BB9\u4ECD\u4FDD\u7559\u5728\u5F53\u524D\u7A97\u53E3\uFF0C\u6682\u65F6\u65E0\u6CD5\u4FDD\u5B58\u5230\u672C\u673A\u3002";
     }
     if (taskId === state.taskId && revisionId === state.revisionId) publish({ followupText: value, followupWarning });
+  };
+  const clearSentDraft = (note, { taskId, revisionId }) => {
+    const saved = readFollowup(taskId, revisionId);
+    if (saved.followupText.trim() === note) saveFollowup("", taskId, revisionId);
+    else if (taskId === state.taskId && revisionId === state.revisionId && !saved.followupWarning) publish(saved);
   };
   const homeInputKey = "dsh.plugin-finder.home-input.v2";
   try {
@@ -11010,6 +11148,8 @@ function createFinderController(ctx, options = {}) {
       planChange: workflow.planChange ?? null,
       reviewedProposal: workflow.reviewedProposal ?? null,
       expertAdoption: workflow.expertAdoption ?? null,
+      // Do not carry an interrupted claim into another version via inferWorkspace.
+      ...changed && pendingTarget(state) !== null ? { workspaceId: "" } : {},
       ...changed ? { execution: null, executionReference: null, scopeChange: "", transitionKind: "", transitionMeta: null, turnReceipt: null, lastFailedAction: "" } : {},
       creation: workflow.creation ?? null,
       creationForm: editor ?? creationForm(workflow.creation),
@@ -11136,8 +11276,16 @@ function createFinderController(ctx, options = {}) {
     if (closed || operation || executionStarting || !state.taskId || !state.revisionId) return false;
     if (kind === "use" && (!state.plan || ["gap", "hybrid"].includes(state.plan.kind))) return false;
     if ((!resumeAttempt || continueCreated) && expertPending()) return false;
-    if (!resumeAttempt && (state.followupPending || state.followupText.trim())) {
-      publish({ error: "\u8FD8\u6709\u672A\u63D0\u4EA4\u7684\u8865\u5145\u3002\u8BF7\u5148\u53D1\u9001\u6216\u6E05\u7A7A\uFF0C\u518D\u4F7F\u7528\u5F53\u524D\u65B9\u6848\u3002" });
+    const savedDraft = readFollowup(state.taskId, state.revisionId);
+    const draft = state.followupText.trim() ? state.followupText : savedDraft.followupText;
+    if ((!resumeAttempt || resumeAttempt.status === "created") && (state.followupPending || draft.trim())) {
+      if (continueCreated) {
+        executionSource = null;
+        executionHandle?.dispose();
+        executionHandle = null;
+        publish({ execution: null, executionReference: null });
+      }
+      publish({ followupText: draft, error: "\u8FD8\u6709\u672A\u63D0\u4EA4\u7684\u8865\u5145\u3002\u8BF7\u5148\u53D1\u9001\u6216\u6E05\u7A7A\uFF0C\u518D\u4F7F\u7528\u5F53\u524D\u65B9\u6848\u3002" });
       return false;
     }
     const expectedWorkspace = state.workspaceId;
@@ -11151,8 +11299,14 @@ function createFinderController(ctx, options = {}) {
       publish({ error: resumeAttempt ? "\u539F\u4EFB\u52A1\u5DE5\u4F5C\u533A\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\uFF0C\u6267\u884C\u8BB0\u5F55\u4ECD\u4FDD\u7559\u3002" : "\u8BF7\u9009\u62E9\u8FD9\u6B21\u4EFB\u52A1\u4F7F\u7528\u7684\u5DE5\u4F5C\u533A\u3002" });
       return false;
     }
+    const environmentHost = ["0.4.0-rc.1", "0.4.0-rc.2", "0.4.1-alpha.1"].includes(state.bootstrap?.hostVersion);
     if (!supportsCreatorHost(state.bootstrap?.hostVersion) || typeof ctx.uiSession?.pendingInteractions?.getSnapshot !== "function" && typeof ctx.uiSession?.sessionStatus?.getSnapshot !== "function") {
       publish({ error: "\u5F53\u524D\u5BBF\u4E3B\u7F3A\u5C11\u672C\u9875\u6267\u884C\u6240\u9700\u63A5\u53E3\uFF0C\u8BF7\u5347\u7EA7\u5230\u652F\u6301\u7684 Harness \u7248\u672C\u3002" });
+      return false;
+    }
+    const target = workspaceTarget(ctx, workspaceId);
+    if (!target && (!resumeAttempt || continueCreated)) {
+      publish({ error: "\u65E0\u6CD5\u786E\u5B9A\u552F\u4E00\u7684\u4EFB\u52A1\u76EE\u5F55\uFF0C\u8BF7\u9009\u62E9\u53EA\u6709\u4E00\u4E2A\u76EE\u5F55\u7684\u5DE5\u4F5C\u533A\u3002" });
       return false;
     }
     executionStarting = true;
@@ -11175,7 +11329,21 @@ function createFinderController(ctx, options = {}) {
     });
     const current = () => !closed && executionSource === source && state.taskId === source.taskId && state.revisionId === source.revisionId;
     try {
-      const claim = resumeAttempt ? { claim: "existing", attempt: resumeAttempt } : await executionPost("execution-claim", source, controller.signal);
+      if (environmentHost && (!resumeAttempt || continueCreated)) {
+        const available = await waitForHandoff(
+          checkExecutionDirectory(ctx, target),
+          AbortSignal.any([controller.signal, AbortSignal.timeout(1e4)])
+        ).catch(() => false);
+        if (!current() || controller.signal.aborted || !available || workspaceTarget(ctx, workspaceId)?.key !== target.key) {
+          if (current()) publish({ execution: null, error: controller.signal.aborted ? "\u5DF2\u505C\u6B62\u68C0\u67E5\uFF0C\u4EFB\u52A1\u672A\u53D1\u9001\u3002" : "\u65E0\u6CD5\u786E\u8BA4\u539F\u6587\u4EF6\u5939\u4ECD\u53EF\u7528\uFF0C\u4EFB\u52A1\u672A\u53D1\u9001\u3002\u8BF7\u68C0\u67E5\u5DE5\u4F5C\u533A\u540E\u91CD\u8BD5\u3002" });
+          if (operation?.id === id) {
+            operation = null;
+            publish({ busy: null });
+          }
+          return false;
+        }
+      }
+      const claim = resumeAttempt ? { claim: "existing", attempt: resumeAttempt } : await executionPost("execution-claim", target.environment ? { ...source, environment: target.environment } : source, controller.signal);
       const attempt = claim.attempt;
       if (!attempt || !["acquired", "existing"].includes(claim.claim) || Object.keys(source).some((key) => attempt[key] !== source[key]) || !attempt.requestId || !attempt.attemptId) throw handoffFailure("\u6267\u884C\u8BB0\u5F55\u4E0D\u4E00\u81F4\uFF0C\u5C1A\u672A\u53D1\u9001\u4EFB\u52A1\u3002");
       executionAttempt = attempt;
@@ -11227,6 +11395,8 @@ function createFinderController(ctx, options = {}) {
       } catch {
       }
       const handle = await (options.executeInWorkspace || executeInWorkspace)(ctx, {
+        hostVersion: state.bootstrap?.hostVersion,
+        target,
         attempt: recovered,
         acquired: claim.claim === "acquired",
         allowSubmit: !resumeAttempt || continueCreated,
@@ -11654,18 +11824,18 @@ function createFinderController(ctx, options = {}) {
           if (exchange && ["answer", "clarify"].includes(exchange.action)) {
             saveExchange(exchange);
             appendQaHistory(exchange);
-            if (exchange.action === "answer" && !retry) saveFollowup("");
+            if (exchange.action === "answer" && !retry) clearSentDraft(note, source);
             publish({ pendingOutcome: retry ? previous : null, turnReceipt: null, focusFollowupNonce: state.focusFollowupNonce + 1 });
             return true;
           }
           if (exchange && exchange.action === "confirm") {
-            saveFollowup("");
+            clearSentDraft(note, source);
+            if (state.followupText.trim()) return false;
             publish({ pendingOutcome: null, followupRetry: null, turnReceipt: null, pendingConfirmRequest: state.pendingConfirmRequest + 1 });
             return true;
           }
           if (exchange && exchange.action === "restore" && exchange.needsRecommend === false) {
-            for (const key of draftKeys) if (readFollowup(key.taskId, key.revisionId).followupText.trim() === note) saveFollowup("", key.taskId, key.revisionId);
-            saveFollowup("");
+            clearSentDraft(note, source);
             publish({ pendingOutcome: null, followupRetry: null, turnReceipt: null, focusFollowupNonce: state.focusFollowupNonce + 1 });
             return true;
           }
@@ -11688,7 +11858,7 @@ function createFinderController(ctx, options = {}) {
           }
           const refined = identity3();
           draftKeys.push(refined);
-          saveFollowup(note);
+          if (refined.revisionId !== source.revisionId) saveFollowup(note);
           const recovery = {
             ...refined,
             note,
@@ -11701,6 +11871,7 @@ function createFinderController(ctx, options = {}) {
           const recommendOk = isStagedFlow ? await this.recommend({
             taskId: source.taskId,
             revisionId: baseRevisionId,
+            expectedRevisionId: source.revisionId,
             intent: staged,
             feedbackText: note,
             excludedPackages,
@@ -11713,8 +11884,7 @@ function createFinderController(ctx, options = {}) {
           saveExchange(exchange);
           if (recovery.draftSource?.taskId === source.taskId && typeof recovery.draftSource.revisionId === "string") draftKeys.push(recovery.draftSource);
         }
-        for (const key of draftKeys) if (readFollowup(key.taskId, key.revisionId).followupText.trim() === note) saveFollowup("", key.taskId, key.revisionId);
-        saveFollowup("");
+        for (const key of draftKeys) clearSentDraft(note, key);
         publish({ followupRetry: null, pendingOutcome: null, turnReceipt: null });
         return true;
       } finally {
@@ -12160,7 +12330,7 @@ function createFinderController(ctx, options = {}) {
       const body = {
         intent,
         ...targetIdentity,
-        ...typeof override?.feedbackText === "string" && override.feedbackText.trim() ? { feedbackText: override.feedbackText.trim() } : {},
+        ...typeof override?.feedbackText === "string" && override.feedbackText.trim() ? { feedbackText: override.feedbackText.trim(), expectedRevisionId: override.expectedRevisionId ?? state.revisionId } : {},
         ...Array.isArray(override?.excludedPackages) && override.excludedPackages.length ? { excludedPackages: strings3(override.excludedPackages) } : {}
       };
       const nextTransition = override?.transitionKind || (state.followupPending ? "updated" : "");
@@ -12294,7 +12464,8 @@ function createFinderController(ctx, options = {}) {
         return startExecution(useExisting ? "use" : "create", null, false, useExisting ? "find" : "create");
       });
     },
-    runCurrentPlan() {
+    async runCurrentPlan() {
+      if (closed || operation || executionStarting || state.followupPending || state.searching) return false;
       return withActionProgress("use", () => startExecution("use"));
     },
     continueExecution() {
@@ -12333,12 +12504,17 @@ function createFinderController(ctx, options = {}) {
         publish({ notice: "\u5F53\u524D\u5BBF\u4E3B\u5C1A\u4E0D\u80FD\u53EF\u9760\u521B\u5EFA\u5B98\u65B9 Creator\u3002\u8BF7\u590D\u5236\u84DD\u56FE\uFF0C\u5728\u539F\u751F Creator \u4E2D\u7EE7\u7EED\u3002" });
         return false;
       }
+      const target = workspaceTarget(ctx, workspaceId);
+      if (!target) {
+        publish({ error: "\u65E0\u6CD5\u786E\u5B9A\u552F\u4E00\u7684\u521B\u5EFA\u76EE\u5F55\uFF0C\u8BF7\u9009\u62E9\u53EA\u6709\u4E00\u4E2A\u76EE\u5F55\u7684\u5DE5\u4F5C\u533A\u3002" });
+        return false;
+      }
       const source = { ...identity3(), contentHash: state.creation.contentHash, workspaceId };
       const prompt = state.creation.draft;
       const id = ++sequence, controller = new AbortController();
       operation = { id, controller, kind: "creator" };
       publish({ busy: "creator", workspaceId, error: "", notice: "" });
-      const stillCurrent = () => !closed && id === sequence && state.taskId === source.taskId && state.revisionId === source.revisionId && state.workspaceId === workspaceId && !controller.signal.aborted;
+      const stillCurrent = () => !closed && id === sequence && state.taskId === source.taskId && state.revisionId === source.revisionId && state.workspaceId === workspaceId && workspaceTarget(ctx, workspaceId)?.key === target.key && !controller.signal.aborted;
       const post = async (path, body, signal) => {
         const response = await fetchRequest(endpoint2 + path, { method: "POST", credentials: "same-origin", redirect: "error", cache: "no-store", ...signal ? { signal } : {}, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
         const value = await response.json();
@@ -12346,10 +12522,10 @@ function createFinderController(ctx, options = {}) {
         return value;
       };
       const record2 = async (record3) => {
-        const target = { ...source, ...record3 };
-        const value = await post("creator-record", target, AbortSignal.timeout(15e3));
-        if (!validCreatorRecord(value, target)) throw handoffFailure("Creator \u5173\u8054\u56DE\u8BFB\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u91CD\u8BD5\u4FDD\u5B58\u3002");
-        saveCreatorRecovery(target, true);
+        const target2 = { ...source, ...record3 };
+        const value = await post("creator-record", target2, AbortSignal.timeout(15e3));
+        if (!validCreatorRecord(value, target2)) throw handoffFailure("Creator \u5173\u8054\u56DE\u8BFB\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u91CD\u8BD5\u4FDD\u5B58\u3002");
+        saveCreatorRecovery(target2, true);
         if (!closed && state.taskId === source.taskId && state.revisionId === source.revisionId && value.workflow?.revisionId === source.revisionId) applyEnvelope(value);
         return value;
       };
@@ -12359,7 +12535,7 @@ function createFinderController(ctx, options = {}) {
       };
       const timer = setTimeout(() => controller.abort("timeout"), 6e4);
       try {
-        const claim = await post("creator-claim", source, controller.signal);
+        const claim = await post("creator-claim", target.environment ? { ...source, environment: target.environment } : source, controller.signal);
         if (!stillCurrent()) return false;
         if (!claim.attempt || !["acquired", "existing"].includes(claim.claim)) throw handoffFailure("Creator \u63A5\u7EED\u72B6\u6001\u672A\u786E\u8BA4\uFF0C\u672A\u521B\u5EFA\u4F1A\u8BDD\u3002");
         if (claim.workflow) applyEnvelope(claim);
@@ -12396,7 +12572,7 @@ function createFinderController(ctx, options = {}) {
     selectWorkspace(workspaceId) {
       if (!closed && !["execution", "handoff", "creator"].includes(operation?.kind)) {
         const nextId = state.workspaces.some((item) => item.workspaceId === workspaceId) ? workspaceId : "";
-        chosenWorkspace = { taskId: state.taskId, workspaceId: nextId };
+        chosenWorkspace = { taskId: state.taskId, workspaceId: nextId, key: workspaceTarget(ctx, nextId)?.key };
         publish({ workspaceId: nextId, executionWorkspaceLabel: state.workspaces.find((item) => item.workspaceId === nextId)?.title || "", error: "", lastFailedAction: "", notice: "", handoffRequested: false, preservedTarget: nextId === state.workspaceId ? state.preservedTarget : null });
       }
     },
@@ -12890,6 +13066,13 @@ function createFinderController(ctx, options = {}) {
       return this.newRequest();
     },
     cancel() {
+      if (operation?.kind === "open-sync") return;
+      if (operation?.switching && operation.turnId) {
+        operation = { ...operation, kind: "open-sync", id: ++sequence };
+        operation.controller.abort("cancelled");
+        publish({ busy: "open-sync" });
+        return;
+      }
       const cancelledKind = operation?.kind, awaitingStop = Boolean(operation?.turnId);
       const isActionCancel = ["creation-start", "creation-update"].includes(cancelledKind) && !state.followupText.trim();
       sequence += 1;
@@ -12938,6 +13121,7 @@ function createFinderController(ctx, options = {}) {
       operation?.controller.abort("disposed");
       operation = null;
       if (typeof stopSessions === "function") stopSessions();
+      if (typeof stopEnvironments === "function") stopEnvironments();
       if (typeof stopWorkspaces === "function") stopWorkspaces();
       listeners.clear();
     }
@@ -13156,7 +13340,12 @@ function apply(ctx) {
     const [feedbackNote, setFeedbackNote] = import_react.default.useState("");
     const [confirmModal, setConfirmModal] = import_react.default.useState(null);
     const [ledgerOpen, setLedgerOpen] = import_react.default.useState(false);
-    const onRequestConfirm = typeof HTMLDialogElement !== "undefined" ? (spec) => setConfirmModal(spec) : null;
+    const [confirmTarget, setConfirmTarget] = import_react.default.useState(null);
+    const chooseTarget = (id) => setConfirmTarget(workspaceTarget(ctx, id));
+    const onRequestConfirm = typeof HTMLDialogElement !== "undefined" ? (spec) => {
+      chooseTarget(state.workspaceId);
+      setConfirmModal(spec);
+    } : null;
     const onOpenLedger = typeof HTMLDialogElement !== "undefined" ? () => setLedgerOpen(true) : null;
     const active = import_react.default.useRef(true);
     const importInput = import_react.default.useRef(null);
@@ -13480,7 +13669,15 @@ function apply(ctx) {
       h("div", { className: "pfv_catalog_background", style: { display: state.catalogOpen ? "none" : void 0 }, "aria-hidden": state.catalogOpen ? true : void 0 }, state.view === "featured" ? renderFeaturedView({ h, state, controller, copyText, busy, mode: "detail" }) : state.view === "history" ? h("div", null, h(HistoryView, { state, controller, busy, drafts: renderFeaturedView({ h, state, controller, copyText, busy, mode: "drafts" }) })) : h(ExperienceView, { state, controller, busy, modelReady, copyText, more: moreMenu, onRequestConfirm, onOpenLedger, sections: { executionConversation: state.executionReference && SessionProvider && renderSlot ? h("div", { className: "pf_execution_conversation", style: { minHeight: 400, height: "min(68vh, 720px)", display: "flex", flexDirection: "column", position: "relative" } }, h(SessionProvider, { session: state.executionReference }, renderSlot("plugin-finder.execution", {}))) : null, workspacePicker: !state.workspaceId ? h("label", { className: "pf_label" }, "\u5728\u54EA\u4E2A\u5DE5\u4F5C\u533A\u5B8C\u6210", h("select", { "aria-label": "\u4EFB\u52A1\u5DE5\u4F5C\u533A", value: state.workspaceId, disabled: busy || state.workspacePhase !== "ready", onChange: (event) => controller.selectWorkspace(event.target.value) }, h("option", { value: "" }, "\u9009\u62E9\u4EFB\u52A1\u6750\u6599\u6240\u5728\u7684\u5DE5\u4F5C\u533A"), ...state.workspaces.map((item) => h("option", { key: item.workspaceId, value: item.workspaceId }, item.title)))) : null, searchEvidence, candidateView, taskHistory, selectedInstallGuide, ordinaryHandoff, creatorHandoff: creatorHandoffView, feedback: feedbackView, creationGuide: renderCreationGuide({ h, state, controller, busy }) } })),
       state.catalogOpen ? renderPluginDetailView({ h, state, controller, onRequestConfirm }) : null,
       state.telemetrySettingsOpen ? telemetryView : null,
-      h(ConfirmDialog, { modal: confirmModal, workspaceId: state.workspaceId, workspaces: state.workspaces, onSelectWorkspace: (id) => controller.selectWorkspace(id), onDismiss: () => setConfirmModal(null) }),
+      h(ConfirmDialog, {
+        modal: confirmModal,
+        workspaces: state.workspaces,
+        checkTarget: (id) => workspaceTarget(ctx, id)?.key === confirmTarget?.key && Boolean(confirmTarget),
+        available: (id) => Boolean(workspaceTarget(ctx, id)),
+        workspaceId: state.workspacePhase === "ready" && confirmTarget && workspaceTarget(ctx, confirmTarget.workspaceId)?.key === confirmTarget.key ? confirmTarget.workspaceId : "",
+        onSelectWorkspace: chooseTarget,
+        onDismiss: () => setConfirmModal(null)
+      }),
       h(TokenLedgerDialog, { open: ledgerOpen, tokenSavings: state.tokenSavings, onDismiss: () => setLedgerOpen(false) }),
       h("footer", { className: "pf_footer" }, h(CreatorSettings), h(
         "details",

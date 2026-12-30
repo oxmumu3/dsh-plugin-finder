@@ -106,7 +106,10 @@ for (const fixtureCase of [
   execFileSync('/usr/bin/tar',['--format=ustar','--no-xattrs','-czf',path.join(root,'source.tgz'),'-C',root,'package'],{env:{...process.env,COPYFILE_DISABLE:'1'}});
   const bytes=await readFile(path.join(root,'source.tgz')),calls=[];
   const spec=entry.install.spec;
-  const resolve=createCatalogDetailResolver({featured:featuredCatalog.map(item=>item.id===fixtureCase.id?{...item,install:{...item.install,sha256:sum(bytes)}}:item),archiveHome:root,archiveRoot:path.join(root,'cache'),hostVersion:fixtureCase.hostVersion,fetchImpl:async url=>{
+  // A synthetic, verified package is exercised inside its recorded freshness window.
+  // Keep expiry enforced by the resolver and cover the stale case separately.
+  const verified=Math.max(Date.parse(entry.install.verifiedAt),Date.parse(entry.checkedAt));
+  const resolve=createCatalogDetailResolver({now:()=>verified,featured:featuredCatalog.map(item=>item.id===fixtureCase.id?{...item,install:{...item.install,sha256:sum(bytes)}}:item),archiveHome:root,archiveRoot:path.join(root,'cache'),hostVersion:fixtureCase.hostVersion,fetchImpl:async url=>{
    calls.push(String(url));
    if(fixtureCase.mode==='npm'){
     const metaUrl=`https://registry.npmjs.org/${encodeURIComponent(fixtureCase.packageName).replace('%40','@').replace(/%2F/gi,'/')}/${entry.version}`;
@@ -121,6 +124,9 @@ for (const fixtureCase of [
    if(url===spec)return new Response(bytes);
    throw Error('unexpected fetch '+url);
   }});
+  const stale=createCatalogDetailResolver({now:()=>verified+366*86400000,archiveRoot:path.join(root,'cache'),hostVersion:fixtureCase.hostVersion,fetchImpl:async url=>{calls.push(String(url));throw Error('expired');}});
+  assert.equal((await stale({collection:'featured',entryId:fixtureCase.id})).candidate,null);
+  assert.deepEqual(calls,[]);
   const value=await resolve({collection:'featured',entryId:fixtureCase.id});
   assert.ok(value.candidate,'a verified published plugin must reach inventory and installation');
   assert.equal(value.candidate.install.packageName,fixtureCase.packageName);

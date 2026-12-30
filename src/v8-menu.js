@@ -57,7 +57,7 @@ export function attachDialogLightDismiss(dialog, onDismiss) {
 /** 原生 <dialog closedby="any"> 确认框：复用宿主顶部栈与 Esc/点外关闭，不自造遮罩或 focus trap。 */
 export function createConfirmDialog(React) {
   const h = React.createElement;
-  return function ConfirmDialog({ modal, workspaceId = '', workspaces = [], onSelectWorkspace, onDismiss }) {
+  return function ConfirmDialog({ modal, workspaceId = '', workspaces = [], onSelectWorkspace, onDismiss, checkTarget, available }) {
     const dialogRef = React.useRef(null);
     const cancelBtnRef = React.useRef(null);
     const closedByAction = React.useRef('');
@@ -95,12 +95,17 @@ export function createConfirmDialog(React) {
 
     const finishConfirm = () => {
       if (needWorkspace) return;
+      if (modal.requireWorkspace && checkTarget && !checkTarget(workspaceId)) {
+        onSelectWorkspace?.('');
+        return;
+      }
       closedByAction.current = 'confirm';
       const dialog = dialogRef.current;
       if (dialog) dialog.returnValue = '';
       if (dialog?.open && typeof dialog.close === 'function') dialog.close('confirm');
       onDismiss?.();
-      modal.onConfirm?.();
+      if (modal.requireWorkspace) modal.onConfirm?.(workspaceId);
+      else modal.onConfirm?.();
     };
 
     return h('dialog', {
@@ -136,7 +141,11 @@ export function createConfirmDialog(React) {
         onChange: event => onSelectWorkspace?.(event.target.value),
       },
       h('option', { value: '' }, '选择目标工作区'),
-      ...workspaces.map(item => h('option', { key: item.workspaceId, value: item.workspaceId }, item.title))))
+      ...workspaces.map(item => {
+        const disabled = available && !available(item.workspaceId);
+        return h('option', { key: item.workspaceId, value: item.workspaceId, disabled },
+          disabled ? item.title + '（无法确定唯一目录）' : item.title);
+      })))
       : modal.showWorkspacePicker && modal.requireWorkspace && !hasWorkspaces
         ? h('p', { className: 'pf_modal_ws pf8_fine', role: 'status' }, '当前 DSH 尚未打开任何工作区，请先在左侧添加或打开工作区后再执行。')
         : null,

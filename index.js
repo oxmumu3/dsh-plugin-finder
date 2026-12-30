@@ -26,7 +26,7 @@ import {createGeneratedPluginInstaller,createGeneratedArtifactReviewer} from './
 import {createAgentModelAdapter} from './src/agent-model.js';
 import {safePlanValidationIssue,FinderError} from './src/contracts.js';
 import {createExpertSessions,registerExpertSession,verifyExpertSession} from './src/expert-session.js';
-import {createCreatorAssist,registerCreatorAssist,hostPresetReader} from './src/creator-assist.js';
+import {createCreatorAssist,registerCreatorAssist,hostPresetReader,creatorOwnership} from './src/creator-assist.js';
 import {createCommunityRefresher} from './src/community-refresh.js';
 import {browseCommunity,getActiveCommunityCatalog,getCommunityOverview} from './src/community-catalog.js';
 import {summarizeTokenSavingsLedger} from './src/token-savings.js';
@@ -84,7 +84,8 @@ export async function apply(ctx){
   const workflowTable=store.table('workflow');
   const workflowStore={read:()=>workflowTable.get('current'),write:row=>workflowTable.put('current',workflow.parse(row)),clear:()=>workflowTable.delete('current')};
   const tasks=historyStoreHandle.table('tasks');
-  const historyStore={read:id=>tasks.get(id),write:row=>tasks.put(row.id,historyRow.parse(row)),list:()=>[...tasks.entries()].map(([,row])=>row),readPointer:()=>historyStoreHandle.global.get(),writePointer:value=>historyStoreHandle.global.set(historyPointer.parse(value))};
+  const creatorScope=creatorOwnership(ctx,getDshRuntimeVersion(),()=>readSerializedRows(tasks));
+  const historyStore={read:id=>tasks.get(id),write:async row=>{await tasks.put(row.id,historyRow.parse(row));creatorScope.invalidate();},list:()=>[...tasks.entries()].map(([,row])=>row),readPointer:()=>historyStoreHandle.global.get(),writePointer:value=>historyStoreHandle.global.set(historyPointer.parse(value))};
   const searchRecords=searchHistoryHandle.table('records');
   const searchHistoryStore={
     list:()=>[...searchRecords.entries()].map(([,row])=>row),
@@ -105,7 +106,8 @@ export async function apply(ctx){
   const onPlanValidationIssue=issue=>{const safe=safePlanValidationIssue(issue);if(safe)try{ctx.logger?.info?.('finder.plan_validation_issue '+JSON.stringify(safe));}catch{}};
   const runtimeContext=createRuntimeContextReader(ctx,{signal:lifetime.signal});
   const readInstalledPlugins=createInstalledPluginsReader(ctx,{signal:lifetime.signal});
-  core=createFinderService({readExpert:taskId=>experts.state({taskId}).expert,discovery,model,feedbackStore,workflowStore,historyStore,searchHistoryStore,telemetry,onPlanValidationIssue,hostVersion:getDshRuntimeVersion(),runtimeContext,readInstalledPlugins,preparePlugins:createPluginInstaller(ctx,{signal:lifetime.signal})});
+  const readWorkspaceContext=createOpportunityContextReader(ctx,{signal:lifetime.signal});
+  core=createFinderService({workspaceBinding:readWorkspaceContext.binding,readExpert:taskId=>experts.state({taskId}).expert,discovery,model,feedbackStore,workflowStore,historyStore,searchHistoryStore,telemetry,onPlanValidationIssue,hostVersion:getDshRuntimeVersion(),runtimeContext,readInstalledPlugins,preparePlugins:createPluginInstaller(ctx,{signal:lifetime.signal})});
   const opportunityStore={read:async()=>JSON.parse((await opportunityHandle.global.get()).serialized),write:value=>opportunityHandle.global.set({serialized:JSON.stringify(value)})};
   const installations=catalogHandle.table('installations');
   const catalogService=createCatalogInstallService({
@@ -126,13 +128,13 @@ export async function apply(ctx){
     store:{readEnabled:()=>creatorEnabled,writeEnabled:value=>creatorHandle.global.set(creatorGlobal.parse({enabled:value})),
       listNotes:()=>[...creatorNotes.entries()].map(([,row])=>row),putNote:row=>creatorNotes.put(row.id,creatorRow.parse(row)),deleteNote:id=>creatorNotes.delete(id),
       listSteps:()=>[...creatorSteps.entries()].map(([,row])=>row),putSteps:row=>creatorSteps.put(row.id,creatorRow.parse(row))},
-    presetOf:hostPresetReader(ctx),
+    presetOf:hostPresetReader(ctx,{hostVersion:getDshRuntimeVersion(),ownsSession:creatorScope.owns}),
   });
   const creatorApi={
     creatorSettings:()=>creator.settings(),
     creatorConfigure:body=>creator.setEnabled(body.enabled),
     creatorNoteDelete:body=>creator.deleteNote(body.id),
-    creatorSession:body=>creator.session({sessionId:body.sessionId}),
+    creatorSession:body=>({...creator.session({sessionId:body.sessionId}),finderCreator:creatorScope.owns(body.sessionId)}),
   };
   const expertApi={
     expertAttach:async body=>{const result=await experts.attach(body);return{...result,verification:await verifyExpertSession(ctx,experts,result.expert.sessionId,{signal:body.signal})};},
@@ -163,7 +165,7 @@ export async function apply(ctx){
     }
   };
   const withTokenSavings=fn=>typeof fn==='function'?async(...args)=>{const value=await fn(...args);return value&&typeof value==='object'&&!Array.isArray(value)?{...value,tokenSavings:computeTokenSavings()}:value;}:undefined;
-  const baseService={...creatorApi,...expertApi,...withOpportunityApi(withTelemetryApi(core,telemetry),{model,store:opportunityStore,historyStore,readWorkspaceContext:createOpportunityContextReader(ctx,{signal:lifetime.signal})}),
+  const baseService={...creatorApi,...expertApi,...withOpportunityApi(withTelemetryApi(core,telemetry),{model,store:opportunityStore,historyStore,readWorkspaceContext}),
     catalogDetail:body=>catalogService.detail(body),catalogInstall:body=>catalogService.install(body),catalogStatus:body=>catalogService.status(body)};
   const savingsWrapped=Object.fromEntries(['history','open','reset','importBackup','feedback','handoff','creatorClaim','creatorRecord','executionClaim','executionPrepare','executionSubmitClaim','executionCancelClaim','executionRecord','catalogInstall','catalogStatus'].filter(key=>typeof baseService[key]==='function').map(key=>[key,withTokenSavings(baseService[key].bind(baseService))]));
   const withInventory=async(result,signal)=>({...await result,installedPlugins:await readInstalledPlugins(signal)});
@@ -232,9 +234,9 @@ export async function apply(ctx){
     prepareGeneratedPlugins:createGeneratedPluginInstaller(ctx,{signal:lifetime.signal}),
     reviewGeneratedArtifact:createGeneratedArtifactReviewer(ctx,{signal:lifetime.signal}),
   });
-  const stopAgentTools=registerAgentTools(ctx,agentService,{defineTool,approveEscalation,signal:lifetime.signal});
+  const stopAgentTools=registerAgentTools(ctx,agentService,{defineTool,approveEscalation,signal:lifetime.signal,hostVersion:getDshRuntimeVersion()});
   const stopExpert=registerExpertSession(ctx,experts,{defineTool});
-  const stopCreator=registerCreatorAssist(ctx,creator,{defineTool});
+  const stopCreator=registerCreatorAssist(ctx,creator,{defineTool,hostVersion:getDshRuntimeVersion()});
   telemetry.committed();
   const stopRoutes=registerFinderRoutes(ctx,service);
   return async()=>{

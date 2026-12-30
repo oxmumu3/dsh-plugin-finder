@@ -1,3 +1,4 @@
+import {creatorPresetForHost} from './creator-handoff.js';
 /** Official DSH 0.2.1-rc.2 session adapter. No navigation, clipboard or permission answers. */
 const acquisitions = new WeakMap();
 const identity = value => typeof value === 'string' && value.trim() ? value : undefined;
@@ -8,6 +9,38 @@ const messageOf = (error, fallback = '未知错误') => {
 const deferred = () => { let resolve; const promise = new Promise(yes => { resolve = yes; }); return { promise, resolve }; };
 const ownsMessage = (message, requestId) => message?.source?.kind === 'user' && message.source.rpcId === requestId;
 const textOf = message => Array.isArray(message?.content) ? message.content.filter(part => part.type === 'text').map(part => part.text || '').join('\n') : '';
+
+// WorkspaceView.path alone can hide additional directories. Keep the path
+// local to the view and only send the environment revision to the host.
+export function workspaceTarget(ctx, workspaceId) {
+  try {
+    const list = ctx.workspaces.list.getSnapshot();
+    const rows = list?.phase === 'ready' && list.items.filter(ws => ws.workspaceId === workspaceId);
+    if (!workspaceId || rows.length !== 1) return;
+    const { path, defaultEnvironmentId: id } = rows[0];
+    let environment;
+    if ('defaultEnvironmentId' in rows[0]) {
+      const matches = ctx.workspaces.environments.getSnapshot().filter(env => env.environmentId === id);
+      if (!identity(id) || !identity(path) || matches.length !== 1) return;
+      const { resources, updatedAt } = matches[0];
+      if (!Array.isArray(resources) || resources.length !== 1 || resources[0]?.kind !== 'dir' ||
+          resources[0].path !== path || !identity(updatedAt)) return;
+      environment = [id, updatedAt];
+    }
+    return { workspaceId, environment, path, key: JSON.stringify([workspaceId, path, environment]) };
+  } catch { return undefined; }
+}
+
+// Workspaces.checkResources answers whether the RPC succeeded. A successful
+// response can still list the requested directory as unavailable.
+export async function checkExecutionDirectory(ctx, target) {
+  if (!target?.environment || !identity(target.path)) return false;
+  try {
+    const answered = await ctx.workspaces.checkResources([{ kind: 'dir', path: target.path }]);
+    return answered === true && ctx.workspaces.unavailableDirectories.getSnapshot().has(target.path) === false &&
+      workspaceTarget(ctx, target.workspaceId)?.key === target.key;
+  } catch { return false; }
+}
 
 /** Resolve current main-view membership, an explicit fallback, or the sole workspace. */
 export function inferWorkspace(ctx, selectedId) {
@@ -83,6 +116,8 @@ function readEvidence(entries, requestId) {
  */
 export async function executeInWorkspace(ctx, options = {}) {
   const { attempt = {}, acquired = false, allowSubmit = false, record, prepareExecution, claimSubmission, claimCancellation, onReference, onStatus, onHandle, signal } = options;
+  const selected = options.target ?? workspaceTarget(ctx, attempt.workspaceId);
+  const unchanged = () => Boolean(selected && selected.key === workspaceTarget(ctx, attempt.workspaceId)?.key);
   const canAcquire = acquired === true && attempt.provenance === 'local' && attempt.status === 'claimed' && !identity(attempt.sessionId);
   const canResume = allowSubmit === true && attempt.provenance === 'local' && attempt.status === 'created' && Boolean(identity(attempt.sessionId));
   const wantsSubmission = canAcquire || canResume;
@@ -110,6 +145,16 @@ export async function executeInWorkspace(ctx, options = {}) {
     if (state.terminal) finished.resolve(state);
   };
   const exact = () => !disposed && binding?.sessionId === sessionId && ctx.sessions.binding(sessionId) === binding;
+  // A retained session can outlive its membership. Recheck after each wait
+  // that separates the initial verification from an irreversible action.
+  const attached = () => {
+    try {
+      const list = ctx.workspaces.list.getSnapshot();
+      return unchanged() && list?.phase === 'ready' && list.items?.some(ws =>
+        ws.workspaceId === attempt.workspaceId && ws.sessionIds?.includes(sessionId));
+    } catch { return false; }
+  };
+  const lostWorkspace = '无法核实会话仍在原工作区，任务未发送。';
   const save = async (status, message) => {
     const row = { attemptId: attempt.attemptId, requestId: attempt.requestId, taskId: attempt.taskId, revisionId: attempt.revisionId, kind: attempt.kind, workspaceId: attempt.workspaceId, status, ...(sessionId ? { sessionId } : {}), ...(message ? { message } : {}) };
     try {
@@ -310,10 +355,11 @@ export async function executeInWorkspace(ctx, options = {}) {
       if (!identity(attempt.attemptId) || !identity(attempt.requestId) || !identity(attempt.workspaceId) || !['use', 'create'].includes(attempt.kind)) { emit({ phase: 'blocked', summary: '执行关联信息不完整' }); return; }
       if (wantsSubmission && (typeof record !== 'function' || typeof claimSubmission !== 'function')) { emit({ phase: 'blocked', summary: '首次执行授权服务不可用' }); return; }
       if (!ctx.sessions?.retain || !ctx.sessions?.binding || !ctx.workspaces?.list?.getSnapshot || typeof onReference !== 'function') { emit({ phase: 'blocked', summary: '宿主执行或官方权限界面不可用' }); return; }
+      if (wantsSubmission && !unchanged()) { emit({ phase: 'blocked', summary: lostWorkspace, terminal: true }); return; }
       if (canAcquire) {
         if (cancelled || disposed) { emit({ phase: 'cancelled', summary: '已取消，未提交执行', terminal: true }); return; }
         if (typeof ctx.sessions.create !== 'function') { emit({ phase: 'blocked', summary: '宿主不支持创建执行会话' }); return; }
-        try { sessionId = identity(await ctx.sessions.create({ workspaceId: attempt.workspaceId, agentPreset: attempt.kind === 'create' ? 'cordis' : 'standard' })); }
+        try { sessionId = identity(await ctx.sessions.create({ workspaceId: attempt.workspaceId, agentPreset: attempt.kind === 'create' ? creatorPresetForHost(options.hostVersion) : 'standard' })); }
         catch (error) {
           sessionId = identity(error?.rpcError?.details?.sessionId);
           if (sessionId) await save('created', '会话已创建，但工作区关联尚未确认');
@@ -332,10 +378,9 @@ export async function executeInWorkspace(ctx, options = {}) {
       binding = reference.binding;
       if (!exact()) { emit({ phase: 'blocked', summary: '执行会话绑定已变化' }); return; }
       const preset = binding.session.projections?.faceOf?.('agentPreset')?.getSnapshot?.();
-      const expected = attempt.kind === 'create' ? 'cordis' : 'standard';
+      const expected = attempt.kind === 'create' ? creatorPresetForHost(options.hostVersion) : 'standard';
       if (preset !== expected) { emit({ phase: 'blocked', summary: '执行会话类型未核实', details: `需要 ${expected}` }); return; }
-      const workspaces = ctx.workspaces.list.getSnapshot();
-      if (workspaces?.phase !== 'ready' || !workspaces.items?.some(ws => ws.workspaceId === attempt.workspaceId && ws.sessionIds?.includes(sessionId))) { emit({ phase: 'blocked', summary: '执行会话工作区尚未核实' }); return; }
+      if (!attached()) { emit({ phase: 'blocked', summary: '执行会话工作区尚未核实' }); return; }
       if (typeof binding.session.prompt !== 'function' || typeof binding.session.cancel !== 'function' || !binding.eventSource?.getSnapshot || !binding.session.getSnapshot) { emit({ phase: 'blocked', summary: '宿主缺少执行或进度接口' }); return; }
       subscribe(binding.session); subscribe(binding.eventSource); subscribe(binding.session.projections.faceOf('inbox')); subscribe(typeof ctx.uiSession?.pendingInteractions?.subscribe === 'function' ? ctx.uiSession.pendingInteractions : ctx.uiSession?.sessionStatus);
       if (cancelled && !submissionOwned) { await recoverHistory(); observe(); await cancelActivity(); return; }
@@ -353,6 +398,7 @@ export async function executeInWorkspace(ctx, options = {}) {
         if (typeof prepareExecution !== 'function') throw new Error('插件准备服务不可用，请重新打开原方案。');
         emit({ phase: 'preparing', summary: '正在准备方案需要的插件', details: '自动安装并启用，准备好后继续当前工作区的任务。' });
         const row = { attemptId: attempt.attemptId, requestId: attempt.requestId, taskId: attempt.taskId, revisionId: attempt.revisionId, kind: attempt.kind, workspaceId: attempt.workspaceId, sessionId };
+        if (!attached()) throw new Error(lostWorkspace);
         installationController = new AbortController();
         let prepared;
         try { prepared = await waitOrAbort(Promise.resolve(prepareExecution(row, installationController.signal)), signal); }
@@ -363,6 +409,7 @@ export async function executeInWorkspace(ctx, options = {}) {
         if (prepared?.ready !== true || !verified || Object.keys(row).some(key => verified[key] !== row[key]) || verified.status !== 'created' || verified.provenance !== 'local') throw new Error('插件准备结果尚未确认，任务没有发送。请在原方案重试。');
         if (!exact() || !mounted) throw new Error('执行界面连接已变化，任务没有发送。');
       }
+      if (!attached()) throw new Error(lostWorkspace);
       let canonical;
       try {
         const row = { attemptId: attempt.attemptId, requestId: attempt.requestId, taskId: attempt.taskId, revisionId: attempt.revisionId, kind: attempt.kind, workspaceId: attempt.workspaceId, sessionId };
@@ -384,6 +431,11 @@ export async function executeInWorkspace(ctx, options = {}) {
       }
       if (await cancelledBeforeSend()) return;
       if (!exact() || !mounted) { emit({ phase: 'blocked', summary: '执行界面尚未就绪' }); return; }
+      if (!attached()) {
+        // The one-time submission claim is already consumed. Never replay it.
+        if (await save('failed', lostWorkspace)) emit({ phase: 'blocked', summary: lostWorkspace, terminal: true });
+        return;
+      }
       emit({ phase: 'submitting', summary: '正在提交执行' });
       promptAttempted = true;
       let result;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp, realpath, rm,mkdir,symlink} from 'node:fs/promises';
+import {mkdtemp, realpath, rm,mkdir,symlink,rename} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {deriveAgentCaller, registerAgentTools} from '../src/agent-tools.js';
@@ -238,4 +238,47 @@ test('plugin shutdown awaits exact Creator disposal and its durable settlement b
   assert.equal(result.creation.runStatus,'unknown');assert.equal(storageClosed,true);
   assert.ok(events.indexOf('record:unknown')<events.indexOf('storage-closed'));
   assert.ok(events.indexOf('dispose-end')<events.indexOf('guard-removed'));
+});
+
+test('environment-backed tools require one physical root at entry and after approval',async t=>{
+  const f=await fixture(t),activate=()=>f.definitions.get('finder_activate').execute({requestId:'request-1'},f.exec);
+  const second=join(f.directory,'other');await mkdir(second);
+  delete f.workspace.path;
+  f.workspace.defaultEnvironmentId='e';
+  let roots=[f.directory],stamp='one';
+  f.ctx.workspaceRegistry.environments={
+    mainDirectory:()=>roots[0],
+    get:id=>({id,updatedAt:stamp,resources:roots.map(path=>({kind:'dir',path}))}),
+  };
+  const invalid={code:'AGENT_CALLER_INVALID'};
+  const original=await deriveAgentCaller(f.ctx,f.exec);
+  assert.equal(original.directory,f.directory);
+  for(const candidate of [[f.directory,second],[second,f.directory],[second],[]]){
+    roots=candidate;await assert.rejects(activate(),invalid);
+  }
+  assert.equal(f.approvals.length,0);
+  roots=[f.directory];
+  f.approvalDecision.run=async()=>{roots.push(second);};
+  await assert.rejects(activate(),invalid);
+  roots=[f.directory];
+  f.approvalDecision.run=async()=>{stamp='after-replacement';};
+  await assert.rejects(activate(),invalid);
+  assert.equal(f.mutations.length,0);
+  f.approvalDecision.run=async()=>{};
+  await activate();assert.equal(f.mutations.length,1);
+  f.ctx.workspaceRegistry.list=()=>[f.workspace,{...f.workspace,id:'other',defaultEnvironmentId:'e2',sessionIds:[]}];
+  await assert.rejects(activate(),invalid);
+  assert.equal(f.mutations.length,1);
+});
+
+test('same path on disk cannot redirect a pending legacy approval to a replacement folder',async t=>{
+  const f=await fixture(t),saved=f.directory+'-saved';
+  t.after(()=>rm(saved,{recursive:true,force:true}));
+  f.approvalDecision.run=async()=>{
+    await rename(f.directory,saved);
+    await mkdir(f.directory);
+  };
+  await assert.rejects(f.definitions.get('finder_activate').execute({requestId:'request-1'},f.exec),{code:'AGENT_CALLER_INVALID'});
+  assert.equal(f.approvals.length,1);
+  assert.equal(f.mutations.length,0);
 });

@@ -1,3 +1,4 @@
+import {workspaceDirectories,workspaceDirectory} from './opportunity-context.js';
 import {realpath} from 'node:fs/promises';
 import {isAbsolute,relative,sep} from 'node:path';
 import {runAgentCreation,observeAgentCreation} from './agent-creator.js';
@@ -36,6 +37,12 @@ function requestInput(args,creation=false) {
 
 /** Derive a caller from a real runtime Session and a unique registered current workspace. */
 export async function deriveAgentCaller(ctx,exec) {
+  return (await callerSnapshot(ctx,exec)).caller;
+}
+
+// Preserve the old public caller shape while pinning its physical directory
+// across a pending approval, even if another folder is moved into its place.
+async function callerSnapshot(ctx,exec) {
   const agent=exec?.agent,session=agent?.session;
   if(!clean(agent?.id,200)||!session||session.id!==agent.id||!ctx.workspaceRegistry||!ctx.workingDirectory)throw error('AGENT_CALLER_INVALID');
   const cwd=ctx.workingDirectory.get(session);
@@ -46,17 +53,26 @@ export async function deriveAgentCaller(ctx,exec) {
     const memberships=rows.filter(row=>Array.isArray(row.sessionIds)&&row.sessionIds.includes(agent.id));
     if(memberships.length>1)throw error('AGENT_CALLER_INVALID');
     const workspace=memberships[0]??await ctx.workspaceRegistry.resolveByPath(currentDirectory);
-    if(!workspace||!clean(workspace.id,200)||typeof workspace.path!=='string')throw error('AGENT_CALLER_INVALID');
-    const directory=await realpath(workspace.path),local=relative(directory,currentDirectory);
+    if(!workspace||!clean(workspace.id,200))throw error('AGENT_CALLER_INVALID');
+    const {root:directory,directoryKey,environment}=await workspaceDirectory(ctx.workspaceRegistry,workspace);
+    const local=relative(directory,currentDirectory);
     if(local==='..'||local.startsWith('..'+sep)||isAbsolute(local))throw error('AGENT_CALLER_INVALID');
-    const samePath=rows.filter(row=>row.path===workspace.path);
+    const latest=ctx.workspaceRegistry.list();
+    const owners=latest.filter(row=>row.sessionIds?.includes(agent.id));
+    if(owners.length!==memberships.length||owners[0]?.id!==memberships[0]?.id)throw error('AGENT_CALLER_INVALID');
+    const samePath=latest.filter(row=>workspaceDirectories(ctx.workspaceRegistry,row).paths.includes(directory));
     if(samePath.length!==1||samePath[0].id!==workspace.id)throw error('AGENT_CALLER_INVALID');
-    return{sessionId:agent.id,workspaceId:workspace.id,directory};
+    if(environment){
+      const current=await workspaceDirectory(ctx.workspaceRegistry,samePath[0]);
+      if(current.directoryKey!==directoryKey||ctx.workingDirectory.get(session)!==cwd)throw error('AGENT_CALLER_INVALID');
+    }
+    const caller={sessionId:agent.id,workspaceId:workspace.id,directory,...(environment?{directoryKey}:{})};
+    return{caller,directoryKey};
   } catch {throw error('AGENT_CALLER_INVALID');}
 }
 
 /** Register the four Agent entry tools and scoped task routing through official registry effects. */
-export function registerAgentTools(ctx,service,{defineTool,approveEscalation,signal}={}) {
+export function registerAgentTools(ctx,service,{defineTool,approveEscalation,signal,hostVersion}={}) {
   if(typeof defineTool!=='function'||typeof approveEscalation!=='function'||typeof ctx.tools?.register!=='function')throw error('AGENT_CALLER_INVALID');
   let closed=false,shutdown;
   const disposers=[],active=new Set(),lifetime=new AbortController();
@@ -74,7 +90,13 @@ export function registerAgentTools(ctx,service,{defineTool,approveEscalation,sig
     if(closed)throw error('AGENT_CALLER_INVALID');
     const control=AbortSignal.any([exec.signal,lifetime.signal,...signal?[signal]:[]]);
     control.throwIfAborted();
-    return{caller:await deriveAgentCaller(ctx,exec),signal:control};
+    const snapshot=await callerSnapshot(ctx,exec);
+    const verifyCaller=async()=>{
+      const current=await callerSnapshot(ctx,exec);
+      control.throwIfAborted();
+      if(JSON.stringify(current)!==JSON.stringify(snapshot))throw error('AGENT_CALLER_INVALID');
+    };
+    return{caller:snapshot.caller,signal:control,verifyCaller};
   };
   const definition=(name,description,parameters,execute,title)=>defineTool({name,description,parameters,
     output:{schema:{type:'string'},render:(_args,value)=>[{type:'text',text:value}]},
@@ -107,11 +129,10 @@ export function registerAgentTools(ctx,service,{defineTool,approveEscalation,sig
             justification:'Finder 安装或启用插件会影响当前 profile 的所有会话；Host 插件代码在工作区沙箱外运行。'},
           {approver:ctx.get?.('approval'),agent:exec.agent,callId:exec.callId,toolName:names[1],signal:context.signal});
           context.signal.throwIfAborted();
-          const current=await deriveAgentCaller(ctx,exec);
-          if(JSON.stringify(current)!==JSON.stringify(context.caller))throw error('AGENT_CALLER_INVALID');
+          await context.verifyCaller();
           return true;
         };
-        const result=await service.activate(request,context.caller,{signal:context.signal,authorize});
+        const result=await service.activate(request,context.caller,{signal:context.signal,authorize,verifyCaller:context.verifyCaller});
         const visibleTools=typeof ctx.tools.schemas==='function'?ctx.tools.schemas(exec.agent):ctx.tools.getAll(exec.agent);
         return{...result,availableTools:visibleTools.map(tool=>tool.name)};
       },'准备方案能力'),
@@ -119,11 +140,11 @@ export function registerAgentTools(ctx,service,{defineTool,approveEscalation,sig
         requestId:{type:'string',required:true},answers:{type:'array',description:'仅在返回 creation.questions 后补答；最多3项，逐字用已返回 id，不发明或重复 id。',items:{type:'object',additionalProperties:false,properties:{id:{type:'string',required:true},answer:{type:'string',required:true}}}},feedback:{type:'string',description:'对已完成未安装产物的调用方源码审查意见，或已知创建/安装失败回执，最多3000字。'},
       },async(args,exec)=>{
         const request=requestInput(args,true),context=await invocation(exec);
-        return runAgentCreation(ctx,service,request,context.caller,exec,{signal:context.signal});
+        return runAgentCreation(ctx,service,request,context.caller,exec,{hostVersion,signal:context.signal,verifyCaller:context.verifyCaller});
       },'创建缺失能力'),
       definition(names[3],'按原 requestId 回读本会话请求与创建进度，再按返回 nextTool 接续；不重复安装、创建或发送。',{requestId:{type:'string',required:true}},async(args,exec)=>{
         const request=requestInput(args),context=await invocation(exec);
-        return observeAgentCreation(ctx,service,request,context.caller,exec,{signal:context.signal});
+        return observeAgentCreation(ctx,service,request,context.caller,exec,{hostVersion,signal:context.signal});
       },'查看方案进度'),
       definition(names[4],'只读检索公开插件来源（不调模型、不改工作区、不安装、不写历史）；仅返回作者自述与索引线索，不代表已核实可用。',{
         need:{type:'string',required:true,description:'要查找的能力或需求描述，1—6000字。'},

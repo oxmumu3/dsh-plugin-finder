@@ -26,9 +26,9 @@ export function withOpportunityApi(core,options={}){
     const operation=(async()=>{
       const {opportunity,consent,sourceRestrictions}=await engine.currentOpportunity(opportunityId,{signal:own.signal});
       if(consent.workspace&&consent.workspace.workspaceId!==workspaceId)fail('OPPORTUNITY_WORKSPACE_MISMATCH',409);
-      await engine.validateWorkspace(workspaceId,own.signal);
+      const directoryKey=await engine.validateWorkspace(workspaceId,own.signal,consent.workspace?.directoryKey);
       if(own.signal.aborted)fail('MODEL_ABORTED',499);
-      const claim=await engine.claimAdoption(opportunity,workspaceId,{sourceRestrictions});let adoption=claim.adoption;
+      const claim=await engine.claimAdoption(opportunity,workspaceId,{sourceRestrictions,directoryKey});let adoption=claim.adoption;
       if(adoption.status==='ready')return adoptionResult(adoption);
       // Only an explicitly recorded pre-append model failure permits a user-triggered retry.
       // Unknown outcomes still cannot be resolved by matching text or guessing a new task id.
@@ -64,10 +64,16 @@ export function withOpportunityApi(core,options={}){
     active.set(opportunityId,{workspaceId,own,promise:operation});
     try{return await operation;}finally{input.signal?.removeEventListener('abort',stop);if(active.get(opportunityId)?.promise===operation)active.delete(opportunityId);}
   };
-  const boundWorkspace=async input=>{const adoption=await engine.adoptionForTask(input?.taskId);if(adoption&&input?.workspaceId!==adoption.workspaceId)fail('OPPORTUNITY_WORKSPACE_MISMATCH',409);};
+  const boundWorkspace=async input=>{
+    const adoption=await engine.adoptionForTask(input?.taskId);
+    if(!adoption)return input;
+    if(input?.workspaceId!==adoption.workspaceId)fail('OPPORTUNITY_WORKSPACE_MISMATCH',409);
+    await engine.validateWorkspace(adoption.workspaceId,input.signal,adoption.directoryKey??null);
+    return {...input,directoryKey:adoption.directoryKey};
+  };
   return{...core,
-    async executionClaim(input){await boundWorkspace(input);return core.executionClaim(input);},
-    async creatorClaim(input){await boundWorkspace(input);return core.creatorClaim(input);},
+    async executionClaim(input){return core.executionClaim(await boundWorkspace(input));},
+    async creatorClaim(input){return core.creatorClaim(await boundWorkspace(input));},
     async bootstrap(){return{...await core.bootstrap(),...await status()};},
     opportunityStatus:status,
     async opportunityGrant(input){if(typeof input?.enabled==='boolean')for(const item of active.values())item.own.abort();const result=await engine.grant(input);return{opportunity:{...result,historyChoices:(await engine.status()).historyChoices}};},

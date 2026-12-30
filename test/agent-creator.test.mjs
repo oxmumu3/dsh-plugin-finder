@@ -334,3 +334,22 @@ test('real service prepared to claimed/running/unknown projections preserve the 
   const recovered=await observeAgentCreation(f.ctx,service,{requestId:found.requestId},caller,f.exec);
   assert.equal(recovered.creation.runStatus,'completed');assert.equal(f.starts.length,0);
 });
+
+test('a target change during reservation prevents Creator activation',async()=>{
+  const f=fixture();
+  let checks=0;
+  await runAgentCreation(f.ctx,f.service,{requestId:'request-a'},caller,f.exec,{verifyCaller:async()=>{
+    if(++checks===2)throw Object.assign(new Error('changed'),{code:'AGENT_CALLER_INVALID'});
+  }});
+  assert.equal(checks,2);
+  assert.equal(f.starts.length,0);
+  assert.equal(f.records.at(-1).status,'failed');
+});
+
+test('creator activation uses the exact host preset independent of a caller-supplied version',async()=>{
+  for(const [hostVersion,expected] of [['0.3.0-rc.4','cordis'],['0.4.0-rc.1','cordis'],['0.4.0-rc.2','cordis'],['0.4.1-alpha.1','ptc']]){
+    const f=fixture();
+    await runAgentCreation(f.ctx,f.service,{requestId:'request-a'},caller,f.exec,{hostVersion});
+    assert.equal(f.starts[0].request.agentPreset,expected);
+  }
+});

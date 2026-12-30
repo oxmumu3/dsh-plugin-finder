@@ -306,3 +306,18 @@ test('errors releasing a retained reference do not hide a saved Creator identity
   assert.equal(result.status, 'applied');
   assert.equal(result.sessionId, 'creator-session');
 });
+
+for(const [hostVersion,expected] of [['0.3.0-rc.4','cordis'],['0.4.0-rc.1','cordis'],['0.4.0-rc.2','cordis'],['0.4.1-alpha.1','ptc']]){
+  test(hostVersion+' checks the committed creator preset before initializing a draft',async()=>{
+    for(const actual of [expected,'standard']){
+      const f=fixture({hostVersion});
+      f.binding.session.projections.faceOf=()=>({getSnapshot:()=>actual});
+      const value=await prepareCreatorDraft(f.ctx,f.options);
+      assert.equal(f.calls.create[0].agentPreset,expected);
+      assert.equal(f.calls.retain[0].options.facets.conversation,true);
+      assert.equal(value.status,actual===expected?'applied':'blocked');
+      assert.equal(f.calls.draft.length,actual===expected?1:0);
+      assert.equal(f.calls.release,1);
+    }
+  });
+}
