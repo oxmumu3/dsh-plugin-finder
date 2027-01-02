@@ -141,8 +141,8 @@ export async function buildMarketIndex() {
         },
         versions: [
           versionEntry({
-            version: '0.45.30',
-            publishedAt: '2026-12-30T02:33:30.894Z',
+            version: '0.45.31',
+            publishedAt: '2027-01-02T16:58:24.405Z',
             dsh: '0.2.0-rc.2 || 0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.2.3-alpha.2 || 0.2.3-alpha.3 || >=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1 || 0.4.0-rc.2',
           }),
         ],
